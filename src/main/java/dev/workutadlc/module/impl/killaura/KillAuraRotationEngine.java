@@ -18,6 +18,7 @@ public final class KillAuraRotationEngine {
     private final SmoothAim smoothAim;
     private final TrackingAim trackingAim;
     private final InterpolatedAim interpolatedAim;
+    private final CustomAim customAim;
     private AuraAimStrategy active;
     private String lastMode = "";
     private LocalPlayer trackedPlayer;
@@ -30,6 +31,7 @@ public final class KillAuraRotationEngine {
         this.smoothAim = new SmoothAim(env);
         this.trackingAim = new TrackingAim(env);
         this.interpolatedAim = new InterpolatedAim(env);
+        this.customAim = new CustomAim(env);
     }
 
     public static String resolveModeKey(String mode) {
@@ -59,6 +61,7 @@ public final class KillAuraRotationEngine {
             case "shard" -> this.shieldAwareAim;
             case "spookytime" -> this.trackingAim;
             case "spacetime" -> this.interpolatedAim;
+            case "custom" -> this.customAim;
             default -> this.smoothAim;
         };
     }

@@ -2586,7 +2586,13 @@ class BindAndModuleTest {
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime"), ka.getRotationSetting().getModes());
+        assertEquals(List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom"), ka.getRotationSetting().getModes());
+        ka.getRotationSetting().setValue("Custom");
+        assertTrue(ka.getCustomPointsSetting().isVisible());
+        assertTrue(ka.getCustomPointHoldSetting().isVisible());
+        assertTrue(ka.getCustomPointsSetting().isSelected("Head"));
+        ka.getRotationSetting().setValue("FunTime");
+        assertFalse(ka.getCustomPointsSetting().isVisible());
         // Rotation engine accepts legacy aliases for the ported Celestial strategies
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Matrix"));
         assertEquals("funtime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));

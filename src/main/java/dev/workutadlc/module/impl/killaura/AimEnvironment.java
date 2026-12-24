@@ -4,6 +4,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
+import java.util.Set;
+
 /**
  * Bridge between the ported Celestial aim strategies and WorkutaDLC's KillAura module.
  */
@@ -45,6 +47,12 @@ public interface AimEnvironment {
     LivingEntity target();
 
     boolean hasSword(LocalPlayer player);
+
+    CustomRotationProfile customProfile();
+
+    Set<String> customAimPoints();
+
+    int customPointHold();
 
     boolean isFuntimeServer();
 

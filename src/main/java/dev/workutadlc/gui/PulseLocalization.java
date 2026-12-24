@@ -572,6 +572,8 @@ public final class PulseLocalization {
             Map.entry("Pause On Use", "Пауза при еде"),
             Map.entry("Render", "Визуализация"),
             Map.entry("Rotation", "Ротация"),
+            Map.entry("Custom Points", "Точки наведения"),
+            Map.entry("Point Hold", "Задержка точки"),
             Map.entry("Pre-Aim Range", "Дист. доводки"),
             Map.entry("Sort", "Сортировка"),
             Map.entry("Sprint Reset", "Сброс спринта"),
@@ -962,7 +964,13 @@ public final class PulseLocalization {
             Map.entry("Keep Y", "Держать Y"),
             Map.entry("Swing", "Взмах"),
             Map.entry("SpearMace", "Спирмейс"),
-            Map.entry("Elytra", "Элитра")
+            Map.entry("Elytra", "Элитра"),
+            Map.entry("Head", "Голова"),
+            Map.entry("Torso", "Корпус"),
+            Map.entry("Arms", "Руки"),
+            Map.entry("Legs", "Ноги"),
+            Map.entry("Feet", "Ступни"),
+            Map.entry("Sides", "Бока")
     );
 
     private static final Map<String, String> OPTION_LABELS_EN = Map.ofEntries(

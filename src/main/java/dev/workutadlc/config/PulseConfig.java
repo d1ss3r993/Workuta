@@ -18,6 +18,7 @@ import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.PanicManager;
 import dev.workutadlc.module.impl.AutoSwapModule;
 import dev.workutadlc.module.impl.DiscordRpcModule;
+import dev.workutadlc.module.impl.killaura.CustomRotationProfile;
 import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ColorSetting;
 import dev.workutadlc.module.setting.KeybindSetting;
@@ -288,6 +289,7 @@ public final class PulseConfig {
             modulesObj.add(module.getId(), mObj);
         }
         root.add("modules", modulesObj);
+        root.add("customRotation", CustomRotationProfile.get().toJson());
 
         AutoSwapModule autoSwap = ModuleManager.getInstance().getAutoSwap();
         if (autoSwap != null) {
@@ -638,6 +640,14 @@ public final class PulseConfig {
                     }
                 }
                 autoSwap.setEntriesQuiet(loadedEntries);
+            }
+        }
+
+        if (root.has("customRotation") && root.get("customRotation").isJsonObject()) {
+            try {
+                CustomRotationProfile.get().fromJson(root.getAsJsonObject("customRotation"));
+            } catch (Exception e) {
+                dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Failed to deserialize custom rotation section", e);
             }
         }
     }
