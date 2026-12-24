@@ -401,21 +401,22 @@ public final class MiddleClickFunctionModule extends Module {
                     }
                     inv.setSelectedSlot(hotbarSlot);
                 }
-                if (!player.getMainHandItem().is(expectedItem)) {
-                    return;
-                }
                 if (returnSlot.get()) {
                     pendingInvSlot = swapSlot;
                     pendingHotbarSlot = hotbarSlot;
                 }
+                if (!player.getMainHandItem().is(expectedItem)) {
+                    if (returnSlot.get()) {
+                        restoreTicks = nextRestoreTicks(restoreTicks, true, 1);
+                    }
+                    return;
+                }
                 useHand(mc, player, InteractionHand.MAIN_HAND);
                 int d = returnDelay.getInt();
                 if (returnSlot.get()) {
-                    if (d <= 0 && !keepForSpam) {
-                        executePendingRestore(mc);
-                    } else {
-                        restoreTicks = nextRestoreTicks(restoreTicks, true, Math.max(1, d));
-                    }
+                    // Wait at least 1 tick after inventory swap + useItem so the server processes
+                    // the item use before the swap-back packet arrives.
+                    restoreTicks = nextRestoreTicks(restoreTicks, true, Math.max(1, d));
                 }
             };
             Runnable onCancel = () -> pendingSwapInFlight = false;
