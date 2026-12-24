@@ -799,6 +799,13 @@ public final class FuntimeHelperModule extends Module {
             }
         }
 
+        if (restoreTicksRemaining > 0 && activeConsumeItem == null) {
+            restoreTicksRemaining--;
+            if (restoreTicksRemaining == 0) {
+                executePendingRestore(mc);
+            }
+        }
+
         if (queuedItem != null && !pendingSwapInFlight) {
             HelperItem toUse = queuedItem;
             Bind toUseBind = queuedItemBind;
@@ -807,13 +814,6 @@ public final class FuntimeHelperModule extends Module {
             triggerItem(mc, toUse, toUseBind);
         } else if (activeConsumeItem != null) {
             tickActiveConsume(mc);
-        }
-
-        if (restoreTicksRemaining > 0 && activeConsumeItem == null) {
-            restoreTicksRemaining--;
-            if (restoreTicksRemaining == 0) {
-                executePendingRestore(mc);
-            }
         }
     }
 
@@ -904,25 +904,22 @@ public final class FuntimeHelperModule extends Module {
                     if (!isEnabled() || actionEpoch.get() != expectedEpoch || mc.player != player || mc.gameMode == null) {
                         return;
                     }
-                    if (!target.matches(player.getItemInHand(InteractionHand.MAIN_HAND))) {
-                        if (player.containerMenu == player.inventoryMenu) {
-                            if (guiMove != null) {
-                                guiMove.executeImmediateClick(
-                                        mc, player.inventoryMenu.containerId, swapSlot, hotbarSlot, ContainerInput.SWAP
-                                );
-                            } else {
-                                mc.gameMode.handleContainerInput(
-                                        player.inventoryMenu.containerId, swapSlot, hotbarSlot, ContainerInput.SWAP, player
-                                );
-                            }
+                    int curSel = inv.getSelectedSlot();
+                    if (curSel != hotbarSlot && target.matches(inv.getItem(hotbarSlot))) {
+                        if (restoreHotbarSlot < 0) {
+                            restoreHotbarSlot = curSel;
                         }
+                        inv.setSelectedSlot(hotbarSlot);
+                    }
+                    pendingInvSlot = swapSlot;
+                    pendingHotbarSlot = hotbarSlot;
+                    if (!target.matches(player.getItemInHand(InteractionHand.MAIN_HAND))) {
+                        executePendingRestore(mc);
                         return;
                     }
                     if (isWind && player.onGround()) {
                         pendingWindJumpInput = true;
                     }
-                    pendingInvSlot = swapSlot;
-                    pendingHotbarSlot = hotbarSlot;
                     if (silentPitch) {
                         float sp = player.getXRot();
                         float spo = player.xRotO;
@@ -988,7 +985,11 @@ public final class FuntimeHelperModule extends Module {
         } else {
             useHand(mc, player, hand);
             if (swappedSlot) {
-                if (shouldRestoreImmediately(returnDelay.getInt(), false)) {
+                if (pendingInvSlot >= 0) {
+                    // Wait at least 1 tick after inventory swap + useItem so the server processes
+                    // the item use before the swap-back packet arrives.
+                    restoreTicksRemaining = Math.max(1, returnDelay.getInt());
+                } else if (shouldRestoreImmediately(returnDelay.getInt(), false)) {
                     executePendingRestore(mc);
                 } else {
                     restoreTicksRemaining = returnDelay.getInt();
