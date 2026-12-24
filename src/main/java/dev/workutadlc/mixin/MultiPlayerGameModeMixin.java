@@ -50,11 +50,6 @@ public final class MultiPlayerGameModeMixin {
     @Unique
     private boolean pulse$wasWindCharge;
 
-    @Inject(method = {"startDestroyBlock", "continueDestroyBlock"}, at = @At("HEAD"), cancellable = true)
-    private void neuro$protect(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> ci) {
-        if (dev.workutadlc.neuro.Neuro.obstacle(pos)) ci.setReturnValue(false);
-    }
-
     @Inject(method = "startDestroyBlock", at = @At("HEAD"))
     private void pulse$autoToolStart(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         AutoToolModule autoTool = ModuleManager.getInstance().getAutoTool();
@@ -140,10 +135,6 @@ public final class MultiPlayerGameModeMixin {
 
     @Inject(method = "attack", at = @At("HEAD"), cancellable = true)
     private void pulse$onPreAttack(Player player, Entity target, CallbackInfo ci) {
-        if (dev.workutadlc.neuro.Neuro.hit(target)) {
-            ci.cancel();
-            return;
-        }
         NoFriendDamageModule nfd = ModuleManager.getInstance().getNoFriendDamage();
         if (nfd != null && nfd.shouldBlockAttack(target)) {
             nfd.onAttackBlocked(target);

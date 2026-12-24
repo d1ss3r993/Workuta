@@ -59,7 +59,6 @@ public final class WorkutaDLCClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ModuleManager.getInstance().init();
-        dev.workutadlc.neuro.Neuro.init();
         BindManager.getInstance().init();
         local.killeffect.WorkutaDLCKillEffectBridge.init();
         dev.workutadlc.module.impl.TccBusKillEffect.init();

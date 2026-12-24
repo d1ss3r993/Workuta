@@ -51,13 +51,6 @@ public abstract class CameraMixin {
         if (VisualStealth.isWorldVisualSuppressed()) {
             return;
         }
-        var trainingEye = dev.workutadlc.neuro.Neuro.cameraPosition();
-        if (trainingEye != null) {
-            this.detached = true;
-            this.setRotation(dev.workutadlc.neuro.Neuro.cameraYaw(), dev.workutadlc.neuro.Neuro.cameraPitch());
-            this.setPosition(trainingEye.x, trainingEye.y, trainingEye.z);
-            return;
-        }
         FreecamModule freecam = ModuleManager.getInstance().getFreecam();
         if (freecam != null && freecam.isEnabled()) {
             this.detached = true;

@@ -1,6 +1,5 @@
 package dev.workutadlc.module.impl;
 
-import dev.workutadlc.neuro.Neuro;
 import dev.workutadlc.bind.Bind;
 import dev.workutadlc.friend.FriendManager;
 import dev.workutadlc.module.Category;
@@ -406,10 +405,6 @@ public final class KillAuraModule extends Module {
 
     @Override
     public void onTick(Minecraft mc) {
-        if (Neuro.recording()) {
-            resetState();
-            return;
-        }
         if (mc == null || mc.player == null || mc.level == null || mc.gameMode == null || mc.options == null) {
             resetState();
             lastPlayer = null;

@@ -140,7 +140,7 @@ public final class AimAssistModule extends Module {
 
     @Override
     public void onFrameUpdate(Minecraft mc, float dt) {
-        if (dev.workutadlc.neuro.Neuro.recording() || !isEnabled() || mc == null || mc.player == null || mc.level == null || mc.gui == null || mc.options == null) {
+        if (!isEnabled() || mc == null || mc.player == null || mc.level == null || mc.gui == null || mc.options == null) {
             resetMotionState();
             lastLevel = null;
             return;

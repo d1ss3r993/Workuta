@@ -94,7 +94,6 @@ class BindAndModuleTest {
         assertNull(mm.getById("elytra_recast"));
         assertNotNull(mm.getTap());
         assertNotNull(mm.getNoFriendDamage());
-        assertNull(mm.getById("neuro_aura"));
         assertNull(mm.getById("hitbox"));
         assertNotNull(mm.getAutoSprint());
         assertNotNull(mm.getNoJumpDelay());

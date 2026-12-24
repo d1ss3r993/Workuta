@@ -143,7 +143,7 @@ public final class TriggerBotModule extends Module {
 
     @Override
     public void onTick(Minecraft mc) {
-        if (dev.workutadlc.neuro.Neuro.recording() || mc == null || mc.player == null || mc.level == null || mc.gameMode == null
+        if (mc == null || mc.player == null || mc.level == null || mc.gameMode == null
                 || mc.gui == null || mc.options == null || mc.gui.screen() != null) {
             extraWaitTicks = 0;
             useGraceTicks = 0;

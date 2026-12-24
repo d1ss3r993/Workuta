@@ -37,7 +37,7 @@ public abstract class KeyboardInputMixin extends ClientInput {
     private void pulse$modifyMovementInput(CallbackInfo ci) {
         ModuleManager mm = ModuleManager.getInstance();
         FreecamModule freecam = mm.getFreecam();
-        if (dev.workutadlc.neuro.Neuro.cameraPosition() != null || (freecam != null && freecam.isEnabled())) {
+        if (freecam != null && freecam.isEnabled()) {
             this.keyPresses = Input.EMPTY;
             this.moveVector = Vec2.ZERO;
             return;

@@ -86,12 +86,6 @@ public final class MouseHandlerMixin {
         }
         Minecraft mc = Minecraft.getInstance();
         double sens = mc != null && mc.options != null ? mc.options.sensitivity().get() : 0.5;
-        if (dev.workutadlc.neuro.Neuro.turnCamera(this.accumulatedDX, this.accumulatedDY, sens)) {
-            this.accumulatedDX = 0.0;
-            this.accumulatedDY = 0.0;
-            ci.cancel();
-            return;
-        }
         FreecamModule freecam = mm.getFreecam();
         if (freecam != null && freecam.isEnabled()) {
             freecam.onMouseDelta(this.accumulatedDX, this.accumulatedDY, sens);

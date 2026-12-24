@@ -38,10 +38,6 @@ public final class MinecraftMixin {
         if (self.player == null || self.level == null) {
             return;
         }
-        if (dev.workutadlc.neuro.Neuro.trainingClick(self.player)) {
-            cir.setReturnValue(false);
-            return;
-        }
         FreecamModule freecam = ModuleManager.getInstance().getFreecam();
         if (freecam != null && freecam.isEnabled()) {
             cir.setReturnValue(false);
