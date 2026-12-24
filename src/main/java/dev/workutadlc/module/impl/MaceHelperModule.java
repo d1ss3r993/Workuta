@@ -36,14 +36,14 @@ import java.util.List;
 public final class MaceHelperModule extends Module {
     public static final int FUNTIME_DELAY_MS = 60;
     public static final double FUNTIME_DELAY_SECONDS = FUNTIME_DELAY_MS / 1000.0;
-    public static final double MIN_MACE_HEIGHT = 3.0;
+    public static final double MIN_MACE_HEIGHT = 5.0;
     public static final double ELY_HELPER_MAX_HEIGHT = 3.0;
     public static final double ELY_HELPER_MAX_XZ = 1.5;
     public static final long LAST_ATTACK_TIMEOUT_MS = 8000L;
     public static final double MAX_TARGET_RANGE = 20.0;
 
     private final ModeSetting mode = addSetting(new ModeSetting(
-            "Mode", "Funtime: equips Mace on 3+ blocks above target Y & >= 60ms fall; Other: 1-tick Mace swap & Axe StunSlam on 3+ blocks above target Y",
+            "Mode", "Funtime: equips Mace on 5+ blocks above target Y & >= 60ms fall; Other: 1-tick Mace swap & Axe StunSlam on 5+ blocks above target Y",
             List.of("Funtime", "Other"), "Funtime"
     ));
     private final BooleanSetting swapBack = addSetting(new BooleanSetting(
@@ -62,6 +62,8 @@ public final class MaceHelperModule extends Module {
     private int groundGraceTicks;
     private long airborneStartMs;
     private double peakHeightAboveTarget;
+    private double actualPeakAboveTarget;
+    private int lastHeightTargetId = -1;
 
     private boolean inStunSlam;
 
@@ -116,6 +118,8 @@ public final class MaceHelperModule extends Module {
         inStunSlam = false;
         airborneStartMs = 0L;
         peakHeightAboveTarget = 0.0;
+        actualPeakAboveTarget = 0.0;
+        lastHeightTargetId = -1;
         lastAttackedTarget = null;
         lastAttackedMs = 0L;
         lastPlayer = null;
@@ -129,6 +133,8 @@ public final class MaceHelperModule extends Module {
         groundGraceTicks = 0;
         airborneStartMs = 0L;
         peakHeightAboveTarget = 0.0;
+        actualPeakAboveTarget = 0.0;
+        lastHeightTargetId = -1;
         inStunSlam = false;
         lastAttackedTarget = null;
         lastAttackedMs = 0L;
@@ -177,16 +183,11 @@ public final class MaceHelperModule extends Module {
             resetElyHelperState();
         }
 
-        if (!mode.is("Funtime")) {
-            if (equippedMaceForFall) {
-                restoreMace(mc);
-            }
-            return;
-        }
-
         if (shouldResetFuntimeForState(player.onGround(), player.isInWater(), player.onClimbable(), player.isFallFlying())) {
             airborneStartMs = 0L;
             peakHeightAboveTarget = 0.0;
+            actualPeakAboveTarget = 0.0;
+            lastHeightTargetId = -1;
             if (equippedMaceForFall) {
                 if (player.isFallFlying() || groundGraceTicks <= 0) {
                     restoreMace(mc);
@@ -201,11 +202,32 @@ public final class MaceHelperModule extends Module {
         if (airborneStartMs == 0L) {
             airborneStartMs = nowMs;
             peakHeightAboveTarget = 0.0;
+            actualPeakAboveTarget = 0.0;
+            lastHeightTargetId = -1;
         }
 
         groundGraceTicks = 4;
         LivingEntity target = findTargetForHeight(mc, player, nowMs);
         if (target == null) {
+            peakHeightAboveTarget = 0.0;
+            actualPeakAboveTarget = 0.0;
+            lastHeightTargetId = -1;
+            if (equippedMaceForFall) {
+                restoreMace(mc);
+            }
+            return;
+        }
+
+        if (target.getId() != lastHeightTargetId) {
+            lastHeightTargetId = target.getId();
+            peakHeightAboveTarget = 0.0;
+            actualPeakAboveTarget = 0.0;
+        }
+
+        double actualHeightAboveEnemy = heightAboveTarget(player.getY(), target.getY());
+        actualPeakAboveTarget = Math.max(actualPeakAboveTarget, actualHeightAboveEnemy);
+
+        if (!mode.is("Funtime")) {
             if (equippedMaceForFall) {
                 restoreMace(mc);
             }
@@ -240,7 +262,7 @@ public final class MaceHelperModule extends Module {
         }
         double elapsedAirSec = Math.max(0.0, (nowMs - airborneStartMs) / 1000.0);
         double totalLoopSec = computeTotalLoopSeconds(elapsedAirSec, player.getY(), player.getDeltaMovement().y, targetY);
-        if (effectiveHeight >= MIN_MACE_HEIGHT
+        if (actualPeakAboveTarget >= MIN_MACE_HEIGHT
                 && player.getY() >= targetY - 0.5
                 && totalLoopSec >= FUNTIME_DELAY_SECONDS) {
             equipMace(mc);
@@ -508,26 +530,24 @@ public final class MaceHelperModule extends Module {
     public static boolean hasRequiredMaceHeight(
             boolean onGround, boolean inWater, boolean onClimbable, double fallDistance, double heightAboveTarget
     ) {
-        if (onGround || inWater || onClimbable || heightAboveTarget <= 0.0) {
+        if (onGround || inWater || onClimbable) {
             return false;
         }
-        return Math.max(fallDistance, heightAboveTarget) >= MIN_MACE_HEIGHT;
+        return heightAboveTarget >= MIN_MACE_HEIGHT;
     }
 
     private boolean hasRequiredMaceHeight(LocalPlayer player, LivingEntity target) {
         if (target == null || player.onGround() || player.isInWater() || player.onClimbable() || player.isFallFlying()) {
             return false;
         }
-        double targetY = target.getY();
-        if (predictTarget.get()) {
-            double fallSeconds = predictFallTimeSeconds(player.getY(), player.getDeltaMovement().y, targetY);
-            targetY = predictVerticalEntityY(targetY, target.getDeltaMovement().y, target.onGround(), fallSeconds * 20.0);
-        }
-        double heightAboveEnemy = heightAboveTarget(player.getY(), targetY);
+        double actualHeight = heightAboveTarget(player.getY(), target.getY());
+        double effectiveHeight = target.getId() == lastHeightTargetId
+                ? Math.max(actualHeight, actualPeakAboveTarget)
+                : actualHeight;
         if (player.fallDistance <= 1.5 && player.getDeltaMovement().y >= -0.08) {
             return false;
         }
-        return hasRequiredMaceHeight(false, false, false, false, player.fallDistance, heightAboveEnemy);
+        return hasRequiredMaceHeight(false, false, false, false, player.fallDistance, effectiveHeight);
     }
 
     private static boolean isValidEnemy(LocalPlayer self, LivingEntity living) {

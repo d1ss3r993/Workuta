@@ -408,16 +408,17 @@ class BindAndModuleTest {
         assertTrue(shortFall < 2.0, "Short fall should be < 2.0s, was " + shortFall);
         assertTrue(longFall >= 2.0, "Long fall should be >= 2.0s, was " + longFall);
 
-        assertEquals(3.0, MaceHelperModule.MIN_MACE_HEIGHT, 1e-6);
+        assertEquals(5.0, MaceHelperModule.MIN_MACE_HEIGHT, 1e-6);
         assertEquals(3.5, MaceHelperModule.heightAboveTarget(67.5, 64.0), 1e-6);
         assertEquals(0.0, MaceHelperModule.heightAboveTarget(50.0, 64.0), 1e-6);
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(true, false, false, 6.0, 6.0));
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, true, false, 6.0, 6.0));
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, true, 6.0, 6.0));
-        assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 2.5, 2.9));
+        assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 2.5, 4.9));
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 15.0, 0.0));
-        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 0.2, 3.0));
-        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 4.5, 1.0));
+        assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 15.0, 4.9));
+        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 0.2, 5.0));
+        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 4.5, 6.2));
 
         assertTrue(MaceHelperModule.shouldSwapBeforeAttack(true, true, false, false, false, true));
         assertTrue(MaceHelperModule.shouldSwapBeforeAttack(true, true, false, true, false, true));
