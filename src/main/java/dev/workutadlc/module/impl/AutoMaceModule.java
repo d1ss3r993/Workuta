@@ -104,6 +104,9 @@ public final class AutoMaceModule extends Module {
     private boolean spearMaceActive;
     private int spearDashCdTicks;
     private int windLaunchCdTicks;
+    private int pendingWindThrowTicks;
+    private int windSlotRestoreSlot = -1;
+    private int windSlotRestoreDelayTicks;
     private int spearJumpCdTicks;
     private int spearSavedWeaponSlot = -1;
     private boolean dropSteerActive;
@@ -199,10 +202,22 @@ public final class AutoMaceModule extends Module {
 
     @Override
     protected void onDisable() {
+        restoreWindChargeSlot(lastPlayer);
         stopAutoEat(Minecraft.getInstance(), lastPlayer);
         resetState();
         lastPlayer = null;
         lastLevel = null;
+    }
+
+    private void restoreWindChargeSlot(LocalPlayer player) {
+        if (player != null && windSlotRestoreSlot >= 0 && windSlotRestoreSlot < 9) {
+            Inventory inv = player.getInventory();
+            if (inv.getSelectedSlot() != windSlotRestoreSlot && inv.getSelectedItem().is(Items.WIND_CHARGE)) {
+                inv.setSelectedSlot(windSlotRestoreSlot);
+            }
+        }
+        windSlotRestoreSlot = -1;
+        windSlotRestoreDelayTicks = 0;
     }
 
     private void resetState() {
@@ -219,6 +234,9 @@ public final class AutoMaceModule extends Module {
         spearMaceActive = false;
         spearDashCdTicks = 0;
         windLaunchCdTicks = 0;
+        pendingWindThrowTicks = 0;
+        windSlotRestoreSlot = -1;
+        windSlotRestoreDelayTicks = 0;
         spearJumpCdTicks = 0;
         spearSavedWeaponSlot = -1;
         autoEating = false;
@@ -421,6 +439,16 @@ public final class AutoMaceModule extends Module {
         }
         if (windLaunchCdTicks > 0) {
             windLaunchCdTicks--;
+        }
+        if (windSlotRestoreDelayTicks > 0) {
+            windSlotRestoreDelayTicks--;
+            if (windSlotRestoreDelayTicks == 0 && windSlotRestoreSlot >= 0) {
+                Inventory inv = player.getInventory();
+                if (inv.getSelectedSlot() != windSlotRestoreSlot && inv.getSelectedItem().is(Items.WIND_CHARGE)) {
+                    inv.setSelectedSlot(windSlotRestoreSlot);
+                }
+                windSlotRestoreSlot = -1;
+            }
         }
         if (spearJumpCdTicks > 0) {
             spearJumpCdTicks--;
@@ -781,6 +809,7 @@ public final class AutoMaceModule extends Module {
         if (target == null) {
             spearMaceActive = false;
             flightActive = false;
+            pendingWindThrowTicks = 0;
             clearDropSteer();
             relaxSilentRotation(player, mc);
             return true;
@@ -789,6 +818,11 @@ public final class AutoMaceModule extends Module {
         spearMaceActive = true;
         flightActive = false;
         phase = Phase.IDLE;
+
+        // Keep the wind charge selected briefly after throwing before swapping back to a weapon.
+        if (windSlotRestoreDelayTicks > 0) {
+            return true;
+        }
 
         double horizDist = Math.hypot(target.getX() - player.getX(), target.getZ() - player.getZ());
         if (ElytraArmorUtil.isWearingElytra(player)
@@ -804,7 +838,18 @@ public final class AutoMaceModule extends Module {
             player.stopFallFlying();
         }
 
-        // B. Full-auto Wind Charge launch beneath player when grounded
+        // B. Full-auto Wind Charge launch beneath player when grounded.
+        // Rotate silently one tick before throwing so the server sees the same look
+        // rotation in the preceding movement packet as in the UseItem packet.
+        if (pendingWindThrowTicks > 0) {
+            silentActive = true;
+            silentPitch = 88.5f;
+            pendingWindThrowTicks--;
+            if (pendingWindThrowTicks == 0 && fireWindChargeAtFeet(mc, player, inv)) {
+                windLaunchCdTicks = 22;
+            }
+            return true;
+        }
         boolean hasWind = player.getOffhandItem().is(Items.WIND_CHARGE)
                 || ElytraArmorUtil.findAnyItem(inv, Items.WIND_CHARGE) >= 0;
         if (shouldAutoWindLaunch(autoWind.get(), player.onGround(), player.isInWater(),
@@ -814,11 +859,8 @@ public final class AutoMaceModule extends Module {
             silentActive = true;
             silentYaw = player.getYRot();
             silentPitch = 88.5f;
-            if (fireWindChargeAtFeet(mc, player, inv)) {
-                windLaunchCdTicks = 22;
-                equipBestSpear(mc, player, inv);
-                return true;
-            }
+            pendingWindThrowTicks = 1;
+            return true;
         }
 
         // C. Priority Mace Smash whenever airborne & falling into attack reach
@@ -919,22 +961,21 @@ public final class AutoMaceModule extends Module {
         if (windSlot < 0) {
             return false;
         }
-        if (windSlot != prevSlot) {
+        boolean swapped = windSlot != prevSlot;
+        if (swapped) {
             inv.setSelectedSlot(windSlot);
         }
         boolean[] used = {false};
-        try {
-            withSilentPacketRotation(player, () -> {
-                var res = mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
-                if (res.consumesAction()) {
-                    used[0] = true;
-                }
-            });
-        } finally {
-            if (inv.getSelectedSlot() != prevSlot) {
-                inv.setSelectedSlot(prevSlot);
+        withSilentPacketRotation(player, () -> {
+            var res = mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+            if (res.consumesAction()) {
+                used[0] = true;
             }
+        });
+        if (swapped) {
+            windSlotRestoreSlot = prevSlot;
         }
+        windSlotRestoreDelayTicks = 2;
         return used[0];
     }
 

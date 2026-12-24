@@ -292,6 +292,11 @@ public final class FuntimeHelperModule extends Module {
         return !holdUse && returnDelayTicks <= 0;
     }
 
+    public static int effectiveReturnDelay(HelperItem target, int configuredDelayTicks) {
+        int delay = Math.max(0, configuredDelayTicks);
+        return target == HelperItem.WIND_CHARGE ? Math.max(1, delay) : delay;
+    }
+
     public static boolean requiresHoldUse(HelperItem item, ItemStack stack) {
         if (item == HelperItem.CHORUS || item == HelperItem.CHARGA || item == HelperItem.GOLDEN_APPLE) {
             return true;
@@ -679,8 +684,10 @@ public final class FuntimeHelperModule extends Module {
                 if (player.onGround() && isWindReadyInHotbarOrOffhand(player)) {
                     pendingWindJumpInput = true;
                 }
-                executeSilentWindCharge(mc);
-                windPitchState = WindPitchState.POST_THROW_HOLD;
+                // Send the look-down rotation in this tick's movement packet first;
+                // the UseItem packet is sent next tick with the matching rotation.
+                windChargeDelayTicks = 1;
+                windPitchState = WindPitchState.WAITING_THROW;
             } else {
                 windPitchState = WindPitchState.READY_TO_JUMP;
             }
@@ -771,13 +778,8 @@ public final class FuntimeHelperModule extends Module {
                         pendingWindJumpInput = true;
                     }
                     int delayTicks = getWindChargeDelayTicks();
-                    if (delayTicks == 0) {
-                        executeSilentWindCharge(mc);
-                        windPitchState = WindPitchState.POST_THROW_HOLD;
-                    } else {
-                        windChargeDelayTicks = delayTicks;
-                        windPitchState = WindPitchState.WAITING_THROW;
-                    }
+                    windChargeDelayTicks = Math.max(1, delayTicks);
+                    windPitchState = WindPitchState.WAITING_THROW;
                 }
                 case WAITING_THROW -> {
                     if (windChargeDelayTicks > 0) {
@@ -985,14 +987,15 @@ public final class FuntimeHelperModule extends Module {
         } else {
             useHand(mc, player, hand);
             if (swappedSlot) {
+                int delay = effectiveReturnDelay(target, returnDelay.getInt());
                 if (pendingInvSlot >= 0) {
                     // Wait at least 1 tick after inventory swap + useItem so the server processes
                     // the item use before the swap-back packet arrives.
-                    restoreTicksRemaining = Math.max(1, returnDelay.getInt());
-                } else if (shouldRestoreImmediately(returnDelay.getInt(), false)) {
+                    restoreTicksRemaining = Math.max(1, delay);
+                } else if (shouldRestoreImmediately(delay, false)) {
                     executePendingRestore(mc);
                 } else {
-                    restoreTicksRemaining = returnDelay.getInt();
+                    restoreTicksRemaining = delay;
                 }
             }
         }

@@ -1604,6 +1604,9 @@ class BindAndModuleTest {
         assertTrue(FuntimeHelperModule.shouldRestoreImmediately(0, false));
         assertFalse(FuntimeHelperModule.shouldRestoreImmediately(0, true));
         assertFalse(FuntimeHelperModule.shouldRestoreImmediately(1, false));
+        assertEquals(1, FuntimeHelperModule.effectiveReturnDelay(FuntimeHelperModule.HelperItem.WIND_CHARGE, 0));
+        assertEquals(2, FuntimeHelperModule.effectiveReturnDelay(FuntimeHelperModule.HelperItem.WIND_CHARGE, 2));
+        assertEquals(0, FuntimeHelperModule.effectiveReturnDelay(FuntimeHelperModule.HelperItem.TRAPKA, 0));
         assertEquals(0, MiddleClickFunctionModule.nextRestoreTicks(0, true, 0));
 
         ModuleManager mm = ModuleManager.getInstance();
