@@ -665,6 +665,10 @@ public final class ModuleManager {
                 m.onTick(mc);
             }
         }
+        KillAuraModule killAura = getKillAura();
+        if (killAura != null && !killAura.isEnabled() && killAura.hasPendingReturn()) {
+            killAura.tickPendingReturn(mc);
+        }
     }
 
     public void frameUpdate(Minecraft mc, float dt) {

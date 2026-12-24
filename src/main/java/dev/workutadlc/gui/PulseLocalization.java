@@ -743,7 +743,9 @@ public final class PulseLocalization {
             Map.entry("Predict BPS", "Предикт от BPS"),
             Map.entry("Predict Strength", "Сила предикта"),
             Map.entry("Pursuit Mode", "Мод перегона"),
-            Map.entry("Predict Target", "Предикт цели")
+            Map.entry("Predict Target", "Предикт цели"),
+            Map.entry("Return", "Возвращение"),
+            Map.entry("Instant", "Мгновенно")
     );
 
     private static final Map<String, String> SETTING_LABELS_EN = Map.ofEntries(

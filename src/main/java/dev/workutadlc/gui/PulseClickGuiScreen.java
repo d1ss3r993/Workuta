@@ -1123,6 +1123,14 @@ public final class PulseClickGuiScreen extends Screen {
         if (setting instanceof ModeSetting mode && "Rotation".equals(mode.getName()) && "Custom".equals(option)) {
             return PulseLocalization.ui("Кастомная", "Custom");
         }
+        if (setting instanceof ModeSetting mode && "Return".equals(mode.getName())) {
+            return switch (option) {
+                case "Instant" -> PulseLocalization.ui("Мгновенно", "Instant");
+                case "Camera" -> PulseLocalization.ui("Камеру", "Camera");
+                case "Smooth" -> PulseLocalization.ui("Плавно", "Smooth");
+                default -> PulseLocalization.optionLabel(option);
+            };
+        }
         return PulseLocalization.optionLabel(option);
     }
 

@@ -91,6 +91,11 @@ public final class KillAuraModule extends Module {
             "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Off",
             List.of("Free", "Target", "Focused", "Off"), "Free"
     ));
+    private final ModeSetting returnMode = addSetting(new ModeSetting(
+            "Return",
+            "Rotation return mode: Instant (snap back to camera), Camera (move player camera into the rotation), Smooth (ease back using the selected rotation's speed)",
+            List.of("Instant", "Camera", "Smooth"), "Smooth"
+    ));
     private final MultiSelectSetting targets = addSetting(new MultiSelectSetting(
             "Targets", "Select which entity groups KillAura pursues",
             List.of("Players", "Mobs", "Animals", "Invisibles", "Ignore Friends"),
@@ -114,6 +119,7 @@ public final class KillAuraModule extends Module {
     private long tickCounter;
     private long lastAttackTick = -1000L;
     private long lastAttackMs;
+    private boolean returnPending;
     private final KillAuraRotationEngine rotationEngine = new KillAuraRotationEngine(new KillAuraAimEnvironment());
 
     public KillAuraModule() {
@@ -142,6 +148,50 @@ public final class KillAuraModule extends Module {
         return moveFix;
     }
 
+    public ModeSetting getReturnModeSetting() {
+        return returnMode;
+    }
+
+    public boolean hasPendingReturn() {
+        return returnPending;
+    }
+
+    public void tickPendingReturn(Minecraft mc) {
+        if (!returnPending) {
+            return;
+        }
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || player != lastPlayer || !silentActive) {
+            silentActive = false;
+            returnPending = false;
+            return;
+        }
+        relaxSilentRotation(player, mc);
+        if (!silentActive) {
+            returnPending = false;
+        }
+    }
+
+    /**
+     * Smooth return speed/smoothness per selected KillAura rotation.
+     */
+    public static float[] resolveReturnSmoothParams(String rotMode) {
+        String mode = rotMode == null ? "" : rotMode;
+        return switch (mode) {
+            case "FunTime", "Funtime" -> new float[]{86.0f, 0.24f};
+            case "SpookyTime", "Spookytime" -> new float[]{72.0f, 0.28f};
+            case "Shard" -> new float[]{96.0f, 0.20f};
+            case "Matrix" -> new float[]{135.0f, 0.12f};
+            case "Snap" -> new float[]{170.0f, 0.06f};
+            case "SpaceTime", "Spacetime" -> new float[]{110.0f, 0.16f};
+            case "Custom" -> {
+                float speedCurve = CustomRotationProfile.get().evaluate(CustomRotationProfile.SPEED_CURVE, 0.5f);
+                yield new float[]{Math.clamp(120.0f * speedCurve + 30.0f, 45.0f, 170.0f), 0.18f};
+            }
+            default -> new float[]{85.0f, 0.25f};
+        };
+    }
+
     public double getEffectiveAttackRange(LocalPlayer player) {
         double baseRange = range.get();
         if (player == null) {
@@ -153,7 +203,7 @@ public final class KillAuraModule extends Module {
     }
 
     public boolean isSilentRotationActive() {
-        return isEnabled() && silentActive;
+        return (isEnabled() || returnPending) && silentActive;
     }
 
     public float getSilentYaw() {
@@ -177,15 +227,15 @@ public final class KillAuraModule extends Module {
     }
 
     public boolean isMoveFixActive() {
-        return isSilentRotationActive() && !"Off".equals(getEffectiveMoveFixMode());
+        return isEnabled() && isSilentRotationActive() && !"Off".equals(getEffectiveMoveFixMode());
     }
 
     public boolean isMoveFixFree() {
-        return isSilentRotationActive() && "Free".equals(getEffectiveMoveFixMode());
+        return isEnabled() && isSilentRotationActive() && "Free".equals(getEffectiveMoveFixMode());
     }
 
     public boolean isMoveFixTarget() {
-        return isSilentRotationActive() && "Target".equals(getEffectiveMoveFixMode());
+        return isEnabled() && isSilentRotationActive() && "Target".equals(getEffectiveMoveFixMode());
     }
 
     public float getTargetYaw(LocalPlayer player) {
@@ -199,6 +249,28 @@ public final class KillAuraModule extends Module {
 
     @Override
     protected void onDisable() {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null && mc.player != null ? mc.player : lastPlayer;
+        if (silentActive && player != null && "Smooth".equals(returnMode.get())) {
+            rotationEngine.reset();
+            activeTarget = null;
+            returnPending = true;
+            lastPlayer = player;
+            if (mc != null) {
+                lastLevel = mc.level;
+            }
+            tickCounter = 0L;
+            lastAttackTick = -1000L;
+            return;
+        }
+        if (silentActive && player != null) {
+            if ("Camera".equals(returnMode.get())) {
+                applyCameraReturn(player);
+            } else {
+                silentActive = false;
+                AimRotation.resetForPlayer(player);
+            }
+        }
         resetState();
         lastPlayer = null;
         lastLevel = null;
@@ -206,10 +278,26 @@ public final class KillAuraModule extends Module {
 
     private void resetState() {
         silentActive = false;
+        returnPending = false;
         activeTarget = null;
         tickCounter = 0L;
         lastAttackTick = -1000L;
         rotationEngine.reset();
+    }
+
+    private void applyCameraReturn(LocalPlayer player) {
+        float yaw = silentYaw;
+        float pitch = Mth.clamp(silentPitch, -90.0f, 90.0f);
+        player.setYRot(yaw);
+        player.yRotO = yaw;
+        player.setXRot(pitch);
+        player.xRotO = pitch;
+        player.yHeadRot = yaw;
+        player.yBodyRot = yaw;
+        player.yBodyRotO = yaw;
+        silentActive = false;
+        returnPending = false;
+        AimRotation.resetForPlayer(player);
     }
 
     // ---- Pure testable rotation, MoveFix, raytrace & crit math ----
@@ -336,6 +424,7 @@ public final class KillAuraModule extends Module {
             lastLevel = level;
         }
         tickCounter++;
+        returnPending = false;
 
         if (!player.isAlive() || player.isSpectator()
                 || Module.isScreenBlocking(mc, workInGui.get())
@@ -361,15 +450,15 @@ public final class KillAuraModule extends Module {
         }
         AutoPotionModule autoPotion = ModuleManager.getInstance().getAutoPotion();
         if (autoPotion != null && autoPotion.isSilentRotationActive()) {
-            silentActive = false;
             rotationEngine.clearTarget(player);
+            relaxSilentRotation(player, mc);
             return;
         }
         AutoMaceModule autoMaceMod = ModuleManager.getInstance().getAutoMace();
         if (autoMaceMod != null && autoMaceMod.isActive()) {
             activeTarget = autoMaceMod.getActiveTarget();
-            silentActive = false;
             rotationEngine.clearTarget(player);
+            relaxSilentRotation(player, mc);
             return;
         }
         ElytraTargetModule etTotem = ModuleManager.getInstance().getElytraTarget();
@@ -381,8 +470,8 @@ public final class KillAuraModule extends Module {
                     || etTotem.isAutoHoldingSpear()
                     || (!etInMeleeReach && etTotem.usedItemThisTick(player))) {
                 activeTarget = etTarget;
-                silentActive = false;
                 rotationEngine.clearTarget(player);
+                relaxSilentRotation(player, mc);
                 return;
             }
         }
@@ -422,8 +511,8 @@ public final class KillAuraModule extends Module {
                 } else {
                     // Let ElytraTarget steer silent flight unobstructed while far away
                     activeTarget = et;
-                    silentActive = false;
                     rotationEngine.clearTarget(player);
+                    relaxSilentRotation(player, mc);
                     return;
                 }
             }
@@ -457,7 +546,7 @@ public final class KillAuraModule extends Module {
 
         Rotation next = rotationEngine.update(rotMode, mc, player, target);
         if (next == null) {
-            silentActive = false;
+            relaxSilentRotation(player, mc);
             return;
         }
         silentActive = true;
@@ -846,10 +935,21 @@ public final class KillAuraModule extends Module {
             silentActive = false;
             return;
         }
+        if ("Instant".equals(returnMode.get())) {
+            silentActive = false;
+            returnPending = false;
+            AimRotation.resetForPlayer(player);
+            return;
+        }
+        if ("Camera".equals(returnMode.get())) {
+            applyCameraReturn(player);
+            return;
+        }
         double sens = mc.options != null ? mc.options.sensitivity().get() : 0.5;
+        float[] params = resolveReturnSmoothParams(rotation.get());
         float[] next = CrystalAuraModule.stepSmoothRotation(
                 silentYaw, silentPitch, player.getYRot(), player.getXRot(),
-                85.0f, 0.25f, sens
+                params[0], params[1], sens
         );
         silentYaw = next[0];
         silentPitch = next[1];
@@ -857,6 +957,7 @@ public final class KillAuraModule extends Module {
         if (Math.abs(Mth.wrapDegrees(player.getYRot() - silentYaw)) < 1.5f
                 && Math.abs(player.getXRot() - silentPitch) < 1.5f) {
             silentActive = false;
+            returnPending = false;
             AimRotation.resetForPlayer(player);
         }
     }
