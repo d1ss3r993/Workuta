@@ -52,7 +52,7 @@ public final class KillAuraModule extends Module {
     private final ModeSetting rotation = addSetting(new ModeSetting(
             "Rotation",
             "Spookytime (MX+Grim humanized OU), Funtime (FunAC+Polar Fitts/pink noise), Holyworld (NetVision 360 smooth), Reallyworld (Grim+Matrix snaps), Shard (ShardAC/Spacetimes multi-point continuous)",
-            List.of("Spookytime", "Funtime", "Holyworld", "Reallyworld", "Shard"), "Spookytime"
+            List.of("Spookytime", "Funtime", "Holyworld", "Grim", "Shard", "Matrix"), "Spookytime"
     ));
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
@@ -143,7 +143,7 @@ public final class KillAuraModule extends Module {
     }
 
     public static String resolveEffectiveMoveFixMode(String rotationMode, String configuredMoveFix) {
-        if ("Reallyworld".equalsIgnoreCase(rotationMode) && "Off".equalsIgnoreCase(configuredMoveFix)) {
+        if ("Grim".equalsIgnoreCase(rotationMode) && "Off".equalsIgnoreCase(configuredMoveFix)) {
             return "Free";
         }
         return configuredMoveFix == null ? "Free" : configuredMoveFix;
@@ -382,7 +382,14 @@ public final class KillAuraModule extends Module {
                     stepPitch = Math.signum(dPitchRaw) * Mth.clamp(Math.abs(stepPitch), 1.0, maxPitch);
                 }
             }
-            case "Reallyworld" -> {
+            case "Matrix" -> {
+                float dYaw = Mth.wrapDegrees(tgtYaw - curYaw);
+                float dPitch = Mth.clamp(tgtPitch, -89.0f, 89.0f) - curPitch;
+                float qYaw = (float) (Math.round(dYaw / gcd) * gcd);
+                float qPitch = (float) (Math.round(dPitch / gcd) * gcd);
+                return new float[]{curYaw + qYaw, Mth.clamp(curPitch + qPitch, -89.0f, 89.0f)};
+            }
+            case "Grim" -> {
                 // Grim + Matrix: default snaps on attack readiness, smooth capped tracking otherwise,
                 // exact GCD grid with tiny jitter to avoid duplicate deltas.
                 double gainYaw = Mth.clamp(0.42 + 0.14 * Math.sin(tickSeed * 0.17)
@@ -646,7 +653,7 @@ public final class KillAuraModule extends Module {
                             ? TriggerBotModule.distanceToBox(player.getEyePosition(), resolvedBox)
                             : boxD;
                     d = Math.min(boxD, resD);
-                    maxSyncRange = "Reallyworld".equals(rotation.get())
+                    maxSyncRange = "Grim".equals(rotation.get())
                             ? effectiveAttackRange + 0.70
                             : effectiveAttackRange + 0.95;
                 } else {
@@ -698,7 +705,7 @@ public final class KillAuraModule extends Module {
                 && maceHelper.isReadyForKillAuraSmash(player, target);
         boolean maceSmash = holdingMace || maceHelperReady;
 
-        if ("Reallyworld".equals(rotMode)
+        if ("Grim".equals(rotMode)
                 && ((strength < 0.85f && !maceSmash) || checkDist > effectiveAttackRange + 0.25)) {
             if (elytraControlling && player.isFallFlying()) {
                 silentActive = false;
@@ -717,7 +724,7 @@ public final class KillAuraModule extends Module {
                 : (elytraControlling && elytraTarget.isSilentRotationActive() ? elytraTarget.getSilentPitch() : player.getXRot());
         int ticksSinceAttack = lastAttackTick < 0L || tickCounter - lastAttackTick > 100L
                 ? 99 : (int) (tickCounter - lastAttackTick);
-        float[] next = (elytraControlling && player.isFallFlying() && !"Reallyworld".equals(rotMode))
+        float[] next = (elytraControlling && player.isFallFlying() && !"Grim".equals(rotMode))
                 ? CrystalAuraModule.stepSmoothRotation(
                         curY, curP, desired[0], desired[1],
                         Math.max(105.0f, elytraTarget.getRotationSpeed()),
@@ -743,7 +750,8 @@ public final class KillAuraModule extends Module {
             case "Shard" -> 0.91f + 0.05f * (float) Math.abs(Math.sin(tickCounter * 1.73));
             case "Holyworld" -> 0.92f;
             case "Spookytime" -> 0.93f;
-            case "Reallyworld" -> 0.93f;
+            case "Grim" -> 0.93f;
+            case "Matrix" -> 0.90f;
             default -> 0.93f;
         };
         if (elytraControlling && player.isFallFlying()) {

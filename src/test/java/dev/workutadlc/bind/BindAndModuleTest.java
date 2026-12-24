@@ -2586,7 +2586,7 @@ class BindAndModuleTest {
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("Spookytime", "Funtime", "Holyworld", "Reallyworld", "Shard"), ka.getRotationSetting().getModes());
+        assertEquals(List.of("Spookytime", "Funtime", "Holyworld", "Grim", "Shard", "Matrix"), ka.getRotationSetting().getModes());
 
         double sVal = Math.clamp(0.5, 0.05, 2.0) * 0.6 + 0.2;
         double expectedGcd = sVal * sVal * sVal * 1.2;
@@ -2615,14 +2615,14 @@ class BindAndModuleTest {
             assertTrue(Math.abs(25.0f - convergePitch) < 3.0f, "Mode " + rotMode + " did not converge pitch: " + convergePitch);
         }
 
-        // Reallyworld (Grim+Matrix): default snap locks in 1 tick when attack-ready, capped tracking otherwise
+        // Grim: default snap locks in 1 tick when attack-ready, capped tracking otherwise
         float[] rwSnap = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Reallyworld", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
         );
         assertEquals(60.0f, rwSnap[0], 0.5f);
         assertEquals(25.0f, rwSnap[1], 0.5f);
         float[] rwTrack = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Reallyworld", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5, 17L
+                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5, 17L
         );
         assertTrue(rwTrack[0] < rwSnap[0] - 1.0f);
         assertTrue(rwTrack[0] - 10.0f <= 66.5f);
@@ -2861,9 +2861,9 @@ class BindAndModuleTest {
         // KillAura MoveFix 3-mode + automatic Reallyworld Free + MaceHelper integration (no inline Auto Mace in KillAura)
         assertNull(ka.getSettings().stream().filter(s -> s.getName().equals("Auto Mace")).findFirst().orElse(null));
         assertEquals(List.of("Free", "Target", "Focused", "Off"), ka.getMoveFixSetting().getModes());
-        assertEquals("Free", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Reallyworld", "Off"));
+        assertEquals("Free", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Grim", "Off"));
         assertEquals("Off", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Shard", "Off"));
-        assertEquals("Target", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Reallyworld", "Target"));
+        assertEquals("Target", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Grim", "Target"));
         assertEquals("Focused", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Shard", "Focused"));
         assertEquals("kaEnemy", MaceHelperModule.selectFuntimeTarget(null, "kaEnemy", "lastHit", "crosshair"));
 
