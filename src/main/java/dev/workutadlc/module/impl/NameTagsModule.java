@@ -174,7 +174,8 @@ public final class NameTagsModule extends Module {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || mc.gameRenderer == null || mc.gui.screen() != null) {
+        if (mc.level == null || mc.player == null || mc.gameRenderer == null
+                || (mc.gui.screen() != null && !(mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen))) {
             animTracker.clear();
             return;
         }

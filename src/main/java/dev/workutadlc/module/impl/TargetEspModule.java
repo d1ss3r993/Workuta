@@ -1,8 +1,10 @@
 package dev.workutadlc.module.impl;
 
 import dev.workutadlc.bind.Bind;
+import dev.workutadlc.friend.FriendManager;
 import dev.workutadlc.module.Category;
 import dev.workutadlc.module.Module;
+import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ColorSetting;
 import dev.workutadlc.module.setting.ModeSetting;
@@ -107,7 +109,8 @@ public final class TargetEspModule extends Module {
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.player == attacker && target instanceof LivingEntity living
-                && living.isAlive() && !living.isSpectator()) {
+                && living.isAlive() && !living.isSpectator()
+                && !FriendManager.getInstance().isFriend(living)) {
             this.activeTarget = living;
             this.lastTargetPos = living.position();
             this.lastInteractionMs = System.currentTimeMillis();
@@ -125,11 +128,25 @@ public final class TargetEspModule extends Module {
     }
 
     private LivingEntity updateTargetState(Minecraft mc, float dt, long now) {
-        if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living
-                && living.isAlive() && !living.isSpectator()) {
-            activeTarget = living;
-            lastTargetPos = living.position();
+        KillAuraModule aura = ModuleManager.getInstance().getKillAura();
+        LivingEntity auraTarget = (aura != null && aura.isEnabled()) ? aura.getActiveTarget() : null;
+        if (auraTarget != null && auraTarget.isAlive() && !auraTarget.isSpectator()
+                && !FriendManager.getInstance().isFriend(auraTarget)) {
+            activeTarget = auraTarget;
+            lastTargetPos = auraTarget.position();
             lastInteractionMs = now;
+        } else if (mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living
+                && living.isAlive() && !living.isSpectator()
+                && !FriendManager.getInstance().isFriend(living)) {
+            if (activeTarget == null || (now - lastInteractionMs) >= 1200L) {
+                activeTarget = living;
+                lastTargetPos = living.position();
+                lastInteractionMs = now;
+            }
+        }
+        if (activeTarget != null && FriendManager.getInstance().isFriend(activeTarget)) {
+            activeTarget = null;
+            lastTargetPos = null;
         }
         if (activeTarget != null && lastTargetPos != null
                 && lastTargetPos.distanceToSqr(activeTarget.position()) > 16.0 * 16.0) {
