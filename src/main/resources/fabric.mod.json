@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "workutadlc",
+  "version": "${version}",
+  "name": "WorkutaDLC",
+  "description": "Material You Expressive client mod for Fabric 26.3 with full custom RenderPearl SDF rendering, DPI scaling, bind system, and PvP/visual modules.",
+  "authors": [
+    "WorkutaDLC"
+  ],
+  "license": "MIT",
+  "icon": "assets/workutadlc/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.workutadlc.WorkutaDLCClient"
+    ]
+  },
+  "mixins": [
+    "workutadlc.mixins.json",
+    "killeffect.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

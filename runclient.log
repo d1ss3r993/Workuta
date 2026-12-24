@@ -1,0 +1,297 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :
+Fabric Loom: 1.19.7
+
+> Task :generateLog4jConfig UP-TO-DATE
+> Task :generateDLIConfig UP-TO-DATE
+> Task :configureLaunch UP-TO-DATE
+> Task :downloadAssets UP-TO-DATE
+> Task :configureClientLaunch UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :snapshotClient
+
+> Task :runClient
+[16:37:22] [main/INFO] (FabricLoader/GameProvider) Loading Minecraft 26.3 with Fabric Loader 0.20.1
+[16:37:22] [main/INFO] (FabricLoader/Mappings) Mappings not present!
+[16:37:23] [main/INFO] (FabricLoader) Loading 122 mods:
+	- appleskin 3.0.10+mc26.3
+	- badoptimizations 3.0.2
+	- c2me 0.4.2-alpha.0.126+26.3
+	   |-- c2me-base 0.4.2-alpha.0.126+26.3
+	   |-- c2me-client-uncapvd 0.4.2-alpha.0.126+26.3
+	   |-- c2me-fixes-chunkio-threading-issues 0.4.2-alpha.0.126+26.3
+	   |-- c2me-fixes-general-threading-issues 0.4.2-alpha.0.126+26.3
+	   |-- c2me-fixes-worldgen-threading-issues 0.4.2-alpha.0.126+26.3
+	   |-- c2me-fixes-worldgen-vanilla-bugs 0.4.2-alpha.0.126+26.3
+	   |-- c2me-notickvd 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-allocs 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-chunkio 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-math 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-natives-math 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-scheduling 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-worldgen-general 0.4.2-alpha.0.126+26.3
+	   |-- c2me-opts-worldgen-vanilla 0.4.2-alpha.0.126+26.3
+	   |-- c2me-rewrites-chunk-serializer 0.4.2-alpha.0.126+26.3
+	   |-- c2me-rewrites-chunk-system 0.4.2-alpha.0.126+26.3
+	   |-- c2me-rewrites-chunkio 0.4.2-alpha.0.126+26.3
+	   |-- c2me-server-utils 0.4.2-alpha.0.126+26.3
+	   |-- c2me-threading-lighting 0.4.2-alpha.0.126+26.3
+	   |-- com_electronwill_night-config_core 3.6.5
+	   |-- com_electronwill_night-config_toml 3.6.5
+	   |-- com_github_ben-manes_caffeine_caffeine 3.2.1
+	   |-- com_ibm_async_asyncutil 0.1.0
+	   |-- io_reactivex_rxjava3_rxjava 3.1.12
+	   |-- mixinsquared 0.3.7-beta.1
+	   |-- net_objecthunter_exp4j 0.4.8
+	   |-- org_jctools_jctools-core 4.0.5
+	   \-- org_reactivestreams_reactive-streams 1.0.4
+	- cloth-config 26.3.161
+	   \-- cloth-basic-math 0.6.1
+	- dynamic_fps 3.11.11
+	   |-- dynamic_fps_common 3.11.11
+	   \-- net_lostluma_battery 2.1.0
+	- entity_model_features 3.3.16
+	- entity_texture_features 7.2.9
+	- entityculling 1.12.3
+	   |-- transition 1.0.29
+	   \-- trender 1.0.18
+	- fabric-advancement-api-v1 1.0.3+38c7a2d55d
+	- fabric-api 0.168.0+26.3
+	- fabric-api-base 2.1.0+83db0abb5d
+	- fabric-api-lookup-api-v1 2.0.26+3434d6d95d
+	- fabric-biome-api-v1 20.2.2+423307765d
+	- fabric-block-api-v1 3.1.2+0ae6f9115d
+	- fabric-block-getter-api-v2 2.0.11+ac417a8a5d
+	- fabric-client-gametest-api-v1 6.0.14+131f8d475d
+	- fabric-command-api-v2 3.1.4+fcdff87f5d
+	- fabric-content-registries-v0 15.0.9+74ed1ea55d
+	- fabric-convention-tags-v2 4.10.7+187b64905d
+	- fabric-crash-report-info-v1 1.0.8+fcdff87f5d
+	- fabric-creative-tab-api-v1 5.0.24+fcdff87f5d
+	- fabric-data-attachment-api-v1 2.2.37+af2d4d095d
+	- fabric-data-generation-api-v1 27.4.5+187b64905d
+	- fabric-debug-api-v1 1.0.7+5af7744b5d
+	- fabric-dimensions-v1 5.1.22+5af7744b5d
+	- fabric-entity-events-v1 6.0.6+3434d6d95d
+	- fabric-events-interaction-v0 5.3.12+b9b88df45d
+	- fabric-game-rule-api-v1 4.0.12+3434d6d95d
+	- fabric-gametest-api-v1 4.0.38+3434d6d95d
+	- fabric-item-api-v1 14.8.3+8f511c9f5d
+	- fabric-key-mapping-api-v1 2.1.1+eef706a05d
+	- fabric-lifecycle-events-v1 4.1.11+ffef5f675d
+	- fabric-loot-api-v3 4.0.11+4068fd645d
+	- fabric-menu-api-v1 2.0.33+ed66f0a35d
+	- fabric-message-api-v1 7.1.2+3e5b46335d
+	- fabric-mod-protocol-api-v1 1.0.1+35b73b605d
+	- fabric-model-loading-api-v1 8.1.3+54bb04825d
+	- fabric-networking-api-v1 6.4.3+c58129785d
+	- fabric-object-builder-api-v1 24.1.15+e2f63d3e5d
+	- fabric-particles-v1 5.0.30+3434d6d95d
+	- fabric-permission-api-v1 1.0.10+fcdff87f5d
+	- fabric-recipe-api-v1 10.0.14+b9b88df45d
+	- fabric-registry-sync-v0 8.0.7+1ca9f6365d
+	- fabric-renderer-api-v1 17.0.21+79385d0b5d
+	- fabric-renderer-indigo 9.1.29+b9d63e335d
+	- fabric-rendering-fluids-v1 6.0.8+3434d6d95d
+	- fabric-rendering-v1 27.3.3+934dc7515d
+	- fabric-resource-conditions-api-v1 6.2.2+fd3b1d565d
+	- fabric-resource-loader-v0 3.3.29+4fc5413f5d
+	- fabric-resource-loader-v1 3.1.2+5d24f3835d
+	- fabric-screen-api-v1 5.2.6+48607d035d
+	- fabric-serialization-api-v1 2.0.9+bb0d41e65d
+	- fabric-sound-api-v1 2.0.8+3434d6d95d
+	- fabric-tag-api-v1 2.1.13+fcdff87f5d
+	- fabric-transfer-api-v1 8.0.29+c8357e785d
+	- fabric-transitive-access-wideners-v1 8.1.18+e2f63d3e5d
+	- fabricloader 0.20.1
+	- ferritecore 9.0.0
+	- ias 9.0.8+26.3-fabric
+	- immediatelyfast 1.17.1+26.3
+	- java 25
+	- krypton 0.3.2
+	   \-- com_velocitypowered_velocity-native 3.4.0-SNAPSHOT
+	- lithium 0.26.6+mc26.3
+	- minecraft 26.3
+	- mixinextras 0.5.5
+	- modmenu 21.0.3
+	- moreculling 1.9.2
+	   \-- conditional-mixin 0.6.3
+	- placeholder-api 3.2.0+26.3
+	- scalablelux 0.3.0-alpha.0.7+26.3
+	- sodium 0.9.4+mc26.3
+	- sodium-extra 0.9.7+mc26.3
+	   \-- me_flashyreese_mods_greenlight-api 0.1.0+mc26.3
+	- viafabricplus 5.1.4
+	   |-- com_seedfinding_mc_biome 1.171.1
+	   |-- com_seedfinding_mc_core 1.210.0
+	   |-- com_seedfinding_mc_math 1.171.0
+	   |-- com_seedfinding_mc_noise 1.171.1
+	   |-- com_seedfinding_mc_seed 1.171.2
+	   |-- com_viaversion_viaaprilfools-common 4.2.4
+	   |-- com_viaversion_viabackwards-common 5.12.3
+	   |-- com_viaversion_viaversion-common 5.12.3
+	   |-- de_florianreuth_classic4j 2.3.1
+	   |-- net_lenni0451_commons_unchecked 1.9.2
+	   |-- net_lenni0451_reflect 1.6.4
+	   |-- net_raphimc_vialegacy 3.1.1-SNAPSHOT
+	   \-- viafabricplus-api 5.1.4
+	- workutadlc 1.0.0
+[16:37:23] [main/INFO] (FabricLoader/Mixin) SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/C:/Users/D1ss3r993/.gradle/caches/modules-2/files-2.1/net.fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/cef8519a91129d0c21fa03bb9378f0e8ca810e5/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=CLIENT
+[16:37:23] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.fixes.worldgen.vanilla_bugs.mixin
+[16:37:23] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.fixes.general.threading_issues.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.rewrites.chunk_serializer.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Disabling com.ishland.c2me.rewrites.chunk_serializer.mixin
+[16:37:24] [main/INFO] (BadOptimizations) Config version: 6
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.client.uncapvd.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.rewrites.chunkio.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.allocs.mixin
+[16:37:24] [main/INFO] (Sodium Extra Config) Loaded configuration file for Sodium Extra: 26 options available, 0 override(s) found
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.fixes.worldgen.threading_issues.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.worldgen.vanilla.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.math.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.chunkio.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.scheduling.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.fixes.chunkio.threading_issues.mixin
+[16:37:24] [main/INFO] (Sodium) Loaded configuration file for Sodium: 37 options available, 0 override(s) found
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.natives_math.mixin
+[16:37:24] [main/INFO] (NativeLoader) Attempting to call native library. If your game crashes right after this point, native acceleration may not be available for your system.
+[16:37:24] [main/INFO] (NativeLoader) Detected maximum supported ISA target: ICL_AVX512
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.opts.worldgen.general.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.base.mixin
+[16:37:24] [main/INFO] (ModuleEntryPoint) CPU name: AMD Ryzen 7 250 w/ Radeon 780M Graphics        
+[16:37:24] [main/INFO] (ModuleEntryPoint) Detected 8 available physical CPUs, 16 available logical CPUs
+[16:37:24] [main/INFO] (ModuleEntryPoint) Detected 8 available physical CPUs, 16 available logical CPUs
+[16:37:24] [main/INFO] (C2ME Config System) Global Executor Parallelism: 7 configured, 7 evaluated, 7 default evaluated
+[16:37:24] [main/WARN] (FabricLoader/Mixin) Reference map 'entityculling.refmap.mixins.json' for entityculling.mixins.json could not be read. If this is a development environment you can ignore this message
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.server.utils.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.rewrites.chunksystem.mixin
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.threading.lighting.mixin
+[16:37:24] [main/INFO] (Lithium) Loaded configuration file for Lithium: 170 options available, 0 override(s) found.
+[16:37:24] [main/INFO] (C2ME Modules Manager) Initializing com.ishland.c2me.notickvd.mixin
+[16:37:24] [main/WARN] (FabricLoader/Mixin) Error loading class: mezz/jei/fabric/platform/RenderHelper (java.lang.ClassNotFoundException: mezz/jei/fabric/platform/RenderHelper)
+[16:37:24] [main/WARN] (FabricLoader/Mixin) @Mixin target mezz.jei.fabric.platform.RenderHelper was not found appleskin.jei.mixins.json:JEIRenderHelperMixin from mod appleskin
+[16:37:25] [main/WARN] (FabricLoader/Mixin) Error loading class: net/vulkanmod/config/option/Options (java.lang.ClassNotFoundException: net/vulkanmod/config/option/Options)
+[16:37:25] [main/WARN] (FabricLoader/Mixin) Error loading class: net/irisshaders/iris/layer/OuterWrappedRenderType (java.lang.ClassNotFoundException: net/irisshaders/iris/layer/OuterWrappedRenderType)
+[16:37:26] [main/INFO] (Sodium-GraphicsAdapterProbe) Searching for graphics cards...
+[16:37:26] [main/INFO] (Sodium-GraphicsAdapterProbe) Found graphics adapter: AdapterInfo{vendor=AMD, description='AMD Radeon(TM) 780M Graphics', adapterType=0x00002323, openglIcdFilePath='C:\WINDOWS\System32\DriverStore\FileRepository\u0205472.inf_amd64_f0ad0f427889771e\B026630\atig6pxx.dll', openglIcdVersion=32.0.31056.16}
+[16:37:26] [main/INFO] (Sodium-GraphicsAdapterProbe) Found graphics adapter: AdapterInfo{vendor=NVIDIA, description='NVIDIA GeForce RTX 5060 Laptop GPU', adapterType=0x0000231B, openglIcdFilePath='C:\WINDOWS\System32\DriverStore\FileRepository\nvlti.inf_amd64_0af3eeda4b82dde0\nvoglv64.dll', openglIcdVersion=32.0.16.2147}
+[16:37:26] [main/WARN] (Sodium-Workarounds) Sodium has applied one or more workarounds to prevent crashes or other issues on your system: [NVIDIA_THREADED_OPTIMIZATIONS_BROKEN, AMD_GAME_OPTIMIZATION_BROKEN]
+[16:37:26] [main/WARN] (Sodium-Workarounds) This is not necessarily an issue, but it may result in certain features or optimizations being disabled. You can sometimes fix these issues by upgrading your graphics driver.
+[16:37:26] [main/INFO] (FabricLoader/MixinExtras|Service) Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
+[16:37:28] [Via-Mappingloader-1/INFO] (ViaVersion) Loading block connection mappings ...
+[16:37:28] [Worker-Main-1/INFO] (ViaBackwards) Loading translations...
+[16:37:28] [Worker-Main-1/INFO] (ViaBackwards) Registering protocols...
+[16:37:29] [Datafixer Bootstrap #0/INFO] (Minecraft) 307 Datafixer optimizations took 428 milliseconds
+[16:37:29] [Worker-Main-1/INFO] (ViaVersion) ViaVersion detected lowest supported version by the proxy: c0.0.15a-1 (0)
+[16:37:29] [Worker-Main-1/INFO] (ViaVersion) Highest supported version by the proxy: 26.3 (777)
+[16:37:29] [Worker-Main-1/INFO] (Minecraft) Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[16:37:29] [Via Async Scheduler 0/INFO] (ViaVersion) Finished mapping loading, shutting down loader executor.
+[16:37:35] [Render thread/INFO] (Minecraft) Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[16:37:35] [Render thread/INFO] (Minecraft) Setting user: Player304
+[16:37:36] [Render thread/INFO] (KryptonSharedInitializer) Compression will use Java, encryption will use Java
+[16:37:36] [Render thread/INFO] (Indigo) [Indigo] Different rendering plugin detected; not applying Indigo.
+[16:37:36] [Render thread/INFO] (killeffect_java) Kill Effect: enabled=true, mode=SHAHED, targets=[PLAYERS, ANIMALS, MOBS], requireNetherite=false
+[16:37:37] [WorkutaDLC-DiscordRPC/INFO] (WorkutaDLC) Discord RPC connected (client_id=450485984333660181)
+[16:37:37] [Render thread/INFO] (WorkutaDLC) WorkutaDLC initialized for Fabric 26.3 (os=Windows 11)
+[16:37:37] [Render thread/INFO] (Entity Texture Features) [ETF]: Modifying ETF Render State constructor because: for EMF
+[16:37:37] [Render thread/INFO] (EMF) Loading Entity Model Features, is this 'EPF' in the room with us now?
+[16:37:37] [Render thread/INFO] (Entity Texture Features) [ETF]: 6 new ETF Random Properties registered by entity_model_features
+[16:37:38] [Render thread/INFO] (Entity Texture Features) Loading Entity Texture Features, Paranormal ResourcePacktivity.
+[16:37:38] [Render thread/INFO] (IAS/IFabric) IAS: Loading... (platform: fabric)
+[16:37:38] [Render thread/INFO] (IAS) IAS: Initializing IAS...
+[16:37:38] [Render thread/INFO] (IAS) IAS: IAS has been loaded.
+[16:37:38] [Render thread/INFO] (IAS/IFabric) IAS: Loaded. (33 ms)
+[16:37:38] [Render thread/INFO] (Minecraft) [STDOUT]: [TRender] Initializing Client...
+[16:37:38] [Render thread/INFO] (Mod Menu/Update Checker) Checking mod updates...
+[16:37:38] [Render thread/INFO] (KryptonClientInitializer) Krypton is now accelerating your Minecraft client's networking stack 🚀
+[16:37:38] [Render thread/INFO] (KryptonClientInitializer) Note that Krypton is most effective on servers, not the client.
+[16:37:38] [Download-1/INFO] (Mod Menu/Update Checker) Update available for 'viafabricplus@5.1.4', (-> 5.1.5)
+[16:37:38] [Download-1/INFO] (Mod Menu/Update Checker) Update available for 'entity_texture_features@7.2.9', (-> 7.2.11-fabric-26.3)
+[16:37:38] [Download-1/INFO] (Mod Menu/Update Checker) Update available for 'cloth-config@26.3.161', (-> 26.3.172+fabric)
+[16:37:38] [Download-1/INFO] (Mod Menu/Update Checker) Update available for 'entity_model_features@3.3.16', (-> 3.3.17-fabric-26.3)
+[16:37:38] [Download-1/INFO] (Mod Menu/Update Checker) Update available for 'fabric-api@0.168.0+26.3', (-> 0.170.0+26.3)
+[16:37:38] [Download-1/INFO] (Mod Menu/Update Checker) Update available for 'immediatelyfast@1.17.1+26.3', (-> 1.17.2+26.3-fabric)
+[16:37:38] [Render thread/INFO] (Minecraft) Backend library: LWJGL version 3.4.3-snapshot
+[16:37:38] [Render thread/INFO] (Minecraft) SDL [SYSTEM]: App name: Minecraft
+[16:37:38] [Render thread/INFO] (Minecraft) SDL [SYSTEM]: App version: 26.3
+[16:37:38] [Render thread/INFO] (Minecraft) SDL [SYSTEM]: App ID: com.mojang.minecraft
+[16:37:38] [Render thread/INFO] (Minecraft) SDL [SYSTEM]: SDL revision: SDL-3.4.14-62f10da
+[16:37:39] [Render thread/INFO] (Minecraft) Enabling optional FeatureSet [Calibrated Timestamps]
+[16:37:39] [Render thread/INFO] (Minecraft) Enabling optional FeatureSet [AMD Buffer Marker]
+[16:37:39] [Render thread/INFO] (Minecraft) Enabling optional FeatureSet [EXT MultiDraw]
+[16:37:39] [Render thread/INFO] (Minecraft) Optional FeatureSet [NV Diagnostic Checkpoint] supported but device condition failed and will not be enabled
+[16:37:39] [Render thread/INFO] (Minecraft) Enabling optional FeatureSet [Wireframe]
+[16:37:39] [Render thread/INFO] (ImmediatelyFast) Initializing ImmediatelyFast 1.17.1+26.3 on NVIDIA GeForce RTX 5060 Laptop GPU (NVIDIA) with Vulkan 1.4.357 NVIDIA 621.47
+[16:37:39] [Render thread/INFO] (Minecraft) Using graphics backend Vulkan, using drivers: 1.4.357 NVIDIA 621.47
+[16:37:39] [Render thread/INFO] (Minecraft) Using graphics device: NVIDIA GeForce RTX 5060 Laptop GPU (NVIDIA)
+[16:37:39] [Render thread/INFO] (Minecraft) Using graphics device extensions: VK_EXT_calibrated_timestamps (D), VK_KHR_synchronization2 (D), VK_EXT_multi_draw (D), VK_AMD_buffer_marker (D), VK_EXT_vertex_attribute_divisor (D), VK_KHR_win32_surface (I), VK_KHR_swapchain (D), VK_KHR_surface (I), VK_KHR_push_descriptor (D), VK_EXT_debug_utils (I), VK_KHR_dynamic_rendering (D)
+[16:37:39] [Render thread/INFO] (Minecraft) Created window using SDL video driver: windows
+[16:37:40] [Download-1/INFO] (Minecraft) Could not authorize you against Realms server: java.lang.RuntimeException: Failed to parse into SignedJWT: FabricMC
+[16:37:41] [Render thread/INFO] (Minecraft) Reloading ResourceManager: vanilla, vanilla, appleskin, c2me, cloth-config, com_viaversion_viaaprilfools-common, com_viaversion_viabackwards-common, com_viaversion_viaversion-common, conditional-mixin, dynamic_fps, dynamic_fps_common, entity_model_features, entity_texture_features, entityculling, fabric-advancement-api-v1, fabric-api, fabric-api-base, fabric-api-lookup-api-v1, fabric-biome-api-v1, fabric-block-api-v1, fabric-block-getter-api-v2, fabric-client-gametest-api-v1, fabric-command-api-v2, fabric-content-registries-v0, fabric-convention-tags-v2, fabric-crash-report-info-v1, fabric-creative-tab-api-v1, fabric-data-attachment-api-v1, fabric-data-generation-api-v1, fabric-debug-api-v1, fabric-dimensions-v1, fabric-entity-events-v1, fabric-events-interaction-v0, fabric-game-rule-api-v1, fabric-gametest-api-v1, fabric-item-api-v1, fabric-key-mapping-api-v1, fabric-lifecycle-events-v1, fabric-loot-api-v3, fabric-menu-api-v1, fabric-message-api-v1, fabric-mod-protocol-api-v1, fabric-model-loading-api-v1, fabric-networking-api-v1, fabric-object-builder-api-v1, fabric-particles-v1, fabric-permission-api-v1, fabric-recipe-api-v1, fabric-registry-sync-v0, fabric-renderer-api-v1, fabric-renderer-indigo, fabric-rendering-fluids-v1, fabric-rendering-v1, fabric-resource-conditions-api-v1, fabric-resource-loader-v0, fabric-resource-loader-v1, fabric-screen-api-v1, fabric-serialization-api-v1, fabric-sound-api-v1, fabric-tag-api-v1, fabric-transfer-api-v1, fabric-transitive-access-wideners-v1, fabricloader, ias, immediatelyfast, krypton, lithium, modmenu, moreculling, net_raphimc_vialegacy, placeholder-api, scalablelux, sodium, sodium-extra, trender, viafabricplus, workutadlc, file/!       pink pack loodoman.zip
+[16:37:41] [Worker-Main-14/WARN] (Minecraft) Invalid path in datapack: minecraft:textures/gui/sprites/hud/heart/half — копия.png, ignoring
+[16:37:41] [Render thread/INFO] (EMF) [EMF]: EMF did not find the Iris API, disabling shadow pass detection
+[16:37:41] [Worker-Main-6/INFO] (Minecraft) Found unifont_all_no_pua-17.0.01.hex, loading
+[16:37:41] [Worker-Main-8/INFO] (Minecraft) Found unifont_pua-17.0.01.hex, loading
+[16:37:41] [Worker-Main-10/INFO] (Minecraft) Found unifont_jp_patch-17.0.01.hex, loading
+[16:37:41] [Worker-Main-1/WARN] (Minecraft) Unused frames in sprite minecraft:block/fire_0: [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+[16:37:41] [Render thread/INFO] (dynamic_fps) State changed from FOCUSED to UNFOCUSED.
+[16:37:41] [Render thread/INFO] (moreculling) Cached all modded block culling states
+[16:37:42] [Worker-Main-8/WARN] (Minecraft) Missing texture references in model minecraft:item/netherite_sword:
+    particle
+[16:37:42] [Render thread/INFO] (Minecraft) OpenAL initialized on device OpenAL Soft on Headphones (G325 LIGHTSPEED - Wireless Mode)
+[16:37:42] [Render thread/INFO] (Minecraft) Sound engine started
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 512x256x0 minecraft:textures/atlas/particles.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 256x128x0 minecraft:textures/atlas/celestials.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 128x128x0 minecraft:textures/atlas/decorated_pot.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 512x256x0 minecraft:textures/atlas/paintings.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 1024x512x0 minecraft:textures/atlas/shield_patterns.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 1024x512x0 minecraft:textures/atlas/banner_patterns.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 2048x2048x4 minecraft:textures/atlas/blocks.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 2048x2048x0 minecraft:textures/atlas/items.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 1024x1024x0 minecraft:textures/atlas/gui.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 128x64x0 minecraft:textures/atlas/map_decorations.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 512x512x0 minecraft:textures/atlas/chest.png-atlas
+[16:37:42] [Render thread/INFO] (Minecraft) Created: 512x512x0 minecraft:textures/atlas/shulker_boxes.png-atlas
+[16:37:43] [Render thread/INFO] (moreculling) 35727 cache(s) were cleared!
+[16:37:43] [Render thread/INFO] (Entity Texture Features) [ETF]: reloading ETF data.
+[16:37:43] [Render thread/INFO] (Entity Texture Features) [ETF]: emissive suffixes loaded: [_e]
+[16:37:43] [Render thread/INFO] (Entity Texture Features) [ETF]: emissive suffixes loaded: [_e]
+[16:38:13] [Render thread/INFO] (dynamic_fps) State changed from UNFOCUSED to FOCUSED.
+[16:38:17] [Worker-Main-1/INFO] (Minecraft) Loaded 1866 advancements
+[16:38:17] [Render thread/INFO] (Entity Texture Features) [ETF]: emissive suffixes loaded: [_e]
+[16:38:18] [Render thread/INFO] (BiomeModificationImpl) Applied 0 biome modifications to 0 of 67 new biomes in 1.519 ms
+[16:38:18] [Server thread/INFO] (Minecraft) Starting integrated minecraft server version 26.3
+[16:38:18] [Server thread/INFO] (Minecraft) Generating keypair
+[16:38:18] [Server thread/INFO] (CheckedThreadLocalRandom) Enforcing safe world random access
+[16:38:18] [Server thread/INFO] (Minecraft) [STDOUT]: [ScalableLux] Lighting scaling is enabled in externally managed mode
+[16:38:18] [Server thread/INFO] (TheSpeedyObjectFactory) Using TheSpeedyObjectFactory with Unsafe
+[16:38:18] [Server thread/INFO] (Minecraft) Loading 0 persistent chunks...
+[16:38:18] [Server thread/INFO] (Minecraft) Подготовка области возрождения: 16%
+[16:38:18] [Server thread/INFO] (Minecraft) Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[16:38:18] [Server thread/INFO] (Minecraft) Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[16:38:18] [Server thread/INFO] (Minecraft) Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[16:38:19] [Server thread/INFO] (Minecraft) Loading 1 chunks for player spawn...
+[16:38:19] [Server thread/INFO] (Minecraft) Подготовка области возрождения: 100%
+[16:38:19] [Server thread/INFO] (Minecraft) Time elapsed: 938 ms
+[16:38:19] [Render thread/INFO] (C2ME ClientExtNetworking) Joined server with c2me:ext_render_distance_v1 support
+[16:38:19] [Server thread/INFO] (Minecraft) Player304[local:E:d140f778] logged in with entity id 4 at (1.5, -60.0, 7.5)
+[16:38:19] [Server thread/INFO] (Minecraft) System chat: Player304 присоединился к игре
+[16:38:19] [Render thread/INFO] (ChunkBuilder) Started 4 worker threads
+[16:38:19] [Server thread/INFO] (Minecraft) Changing view distance to 12, from 10
+[16:38:19] [Server thread/INFO] (Minecraft) Changing simulation distance to 11, from 0
+[16:38:19] [Render thread/INFO] (Minecraft) Loaded 2 advancements
+[16:38:19] [Render thread/INFO] (C2ME ClientExtNetworking) Joined server with c2me:ext_render_distance_v1 support
+[16:38:19] [Render thread/INFO] (C2ME ClientExtNetworking) Changing view distance to 12 (play stage)
+[16:38:19] [Server thread/INFO] (Minecraft) [STDOUT]: Player304 render distance has changed to 12
+[16:38:19] [Server thread/INFO] (Minecraft) [STDOUT]: Player304 render distance has changed to 12
+[16:38:19] [Render thread/INFO] (ChunkBuilder) Stopping worker threads
+[16:38:19] [Render thread/INFO] (ChunkBuilder) Started 4 worker threads
+[16:38:19] [Render thread/WARN] (Minecraft) Requested post effect does not exist: minecraft:end_of_frame
+[16:38:20] [Render thread/INFO] (Minecraft) Resizing Dynamic Transforms UBO, capacity limit of 2 reached during a single frame. New capacity will be 4.
+[16:38:20] [Render thread/INFO] (Minecraft) Resizing Dynamic Transforms UBO, capacity limit of 4 reached during a single frame. New capacity will be 8.
+[16:38:20] [Render thread/INFO] (WorkutaDLC) Active RenderPearl backend: Vulkan
+[16:38:20] [Render thread/INFO] (WorkutaDLC) Hardware profile: NVIDIA GeForce RTX 5060 Laptop GPU • Vulkan • 16T

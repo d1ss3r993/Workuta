@@ -1,0 +1,114 @@
+package dev.workutadlc.mixin;
+
+import dev.workutadlc.module.ModuleManager;
+import dev.workutadlc.module.impl.CrosshairModule;
+import dev.workutadlc.module.impl.InterfaceModule;
+import dev.workutadlc.module.impl.NoRenderModule;
+import dev.workutadlc.render.VisualStealth;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.Hud;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Cancels vanilla HUD overlays replaced or suppressed by Crosshair, PotionHUD, and NoRender.
+ */
+@Mixin(Hud.class)
+public final class HudMixin {
+    @Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true)
+    private void pulse$hideCrosshair(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
+        if (VisualStealth.isHudSuppressed()) {
+            return;
+        }
+        CrosshairModule crosshair = ModuleManager.getInstance().getCrosshair();
+        if (crosshair != null && crosshair.isEnabled()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractEffects", at = @At("HEAD"), cancellable = true)
+    private void pulse$hideVanillaEffects(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
+        if (VisualStealth.isHudSuppressed()) {
+            return;
+        }
+        InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+        if (ui != null && ui.shouldHideVanillaEffects()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractBossOverlay", at = @At("HEAD"), cancellable = true)
+    private void pulse$hideBossBar(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed()) {
+            return;
+        }
+        NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
+        if (noRender != null && noRender.isEnabled() && noRender.hideBossBar()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractPortalOverlay", at = @At("HEAD"), cancellable = true)
+    private void pulse$hidePortal(GuiGraphicsExtractor extractor, float portalIntensity, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed()) {
+            return;
+        }
+        NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
+        if (noRender != null && noRender.isEnabled() && noRender.hidePortal()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractConfusionOverlay", at = @At("HEAD"), cancellable = true)
+    private void pulse$hideNausea(GuiGraphicsExtractor extractor, float spinningEffectIntensity, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed()) {
+            return;
+        }
+        NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
+        if (noRender != null && noRender.isEnabled() && noRender.hideNausea()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractVignette", at = @At("HEAD"), cancellable = true)
+    private void pulse$hideVignette(GuiGraphicsExtractor extractor, Entity entity, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed()) {
+            return;
+        }
+        NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
+        if (noRender != null && noRender.isEnabled() && noRender.hideVignette()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractScoreboardSidebar", at = @At("HEAD"), cancellable = true)
+    private void pulse$hideScoreboard(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed()) {
+            return;
+        }
+        NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
+        if (noRender != null && noRender.isEnabled() && noRender.hideScoreboard()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "extractTextureOverlay", at = @At("HEAD"), cancellable = true)
+    private void pulse$hidePumpkinAndFrostOverlay(GuiGraphicsExtractor extractor, Identifier texture, float alpha, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed() || texture == null) {
+            return;
+        }
+        String path = texture.getPath();
+        if (!path.contains("pumpkinblur") && !path.contains("powder_snow_outline")) {
+            return;
+        }
+        NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
+        if (noRender != null && noRender.isEnabled() && noRender.hidePumpkin()) {
+            ci.cancel();
+        }
+    }
+}

@@ -1,0 +1,22 @@
+{
+  "th_enable": { "sounds": ["workutadlc:th_enable"] },
+  "th_disable": { "sounds": ["workutadlc:th_disable"] },
+  "th_boolean": { "sounds": ["workutadlc:th_boolean"] },
+  "th_swipein": { "sounds": ["workutadlc:th_swipein"] },
+  "th_swipeout": { "sounds": ["workutadlc:th_swipeout"] },
+  "th_keypress": { "sounds": ["workutadlc:th_keypress"] },
+  "lb_soft": { "sounds": ["workutadlc:lb_soft"] },
+  "lb_pop": { "sounds": ["workutadlc:lb_pop"] },
+  "lb_click1": { "sounds": ["workutadlc:lb_click1"] },
+  "lb_glass1": { "sounds": ["workutadlc:lb_glass1"] },
+  "lb_glass2": { "sounds": ["workutadlc:lb_glass2"] },
+  "lb_glass3": { "sounds": ["workutadlc:lb_glass3"] },
+  "lb_applepay": { "sounds": ["workutadlc:lb_applepay"] },
+  "lb_bump": { "sounds": ["workutadlc:lb_bump"] },
+  "lb_splash_tone": { "sounds": ["workutadlc:lb_splash_tone"] },
+  "lb_splash_out": { "sounds": ["workutadlc:lb_splash_out"] },
+  "lb_splash_tick": { "sounds": ["workutadlc:lb_splash_tick"] },
+  "emote_combo": { "sounds": [{ "name": "workutadlc:emote_combo", "stream": true }] },
+  "emote_griddy": { "sounds": [{ "name": "workutadlc:emote_griddy", "stream": true }] },
+  "winter_menu_bgm": { "sounds": [{ "name": "workutadlc:winter_menu_bgm", "stream": true }] }
+}

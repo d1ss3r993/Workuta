@@ -1,0 +1,98 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+	implementation files('libs/killeffect-engine.jar')
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(25)
+	}
+	withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = 25
+}
+
+tasks.named('jar', Jar) {
+	archiveFileName = 'WorkutaDLC.jar'
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	from(zipTree('libs/killeffect-engine.jar')) {
+		exclude 'META-INF/**'
+	}
+}
+
+tasks.named('sourcesJar', Jar) {
+	archiveFileName = 'WorkutaDLC-sources.jar'
+}
+
+test {
+	useJUnitPlatform()
+}
+
+loom {
+	runs {
+		client {
+			vmArgs(
+				'-Xms4G',
+				'-Xmx6G',
+				'-XX:+UseZGC',
+				'-XX:+AlwaysPreTouch',
+				'-XX:+DisableExplicitGC',
+				'-XX:+PerfDisableSharedMem',
+				'-XX:SoftRefLRUPolicyMSPerMB=1000'
+			)
+		}
+	}
+	runConfigs.configureEach {
+		ideConfigGenerated = true
+	}
+}
+
+// Gradle may replace class files while a development client is still loading
+// nested classes. Keep its exploded mod independent of test/build and clean.
+def clientSnapshot = layout.projectDirectory.dir('.gradle/workutadlc-client-runtime')
+def snapshotClient = tasks.register('snapshotClient', Sync) {
+    dependsOn classes
+    from sourceSets.main.output
+    into clientSnapshot
+}
+
+tasks.named('runClient', JavaExec) {
+    dependsOn snapshotClient
+    def outputs = sourceSets.main.output.files
+    def runtime = classpath.files.collect { outputs.contains(it) ? clientSnapshot.asFile : it }
+    classpath = project.files(runtime)
+}
