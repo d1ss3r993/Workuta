@@ -26,14 +26,23 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ambient.Bat;
+import net.minecraft.world.entity.animal.parrot.Parrot;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Team.CollisionRule;
 
 import java.util.HashMap;
 import java.util.List;
@@ -41,11 +50,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Port of Dimasik's Speed. Modes: Grim 72, Grim Collision, MetaHvH, HVH, Vanilla, Grim73.
+ * Port of Dimasik's Speed plus QuickClient Collision / Grim Flag collision profiles.
+ * Modes: Grim 72, Collision, Grim Flag, MetaHvH, HVH, Vanilla, Grim73.
  */
 public final class SpeedModule extends Module {
     private static final String MODE_GRIM72 = "Grim 72";
-    private static final String MODE_GRIM_COLLISION = "Grim Collision";
+    private static final String MODE_COLLISION = "Collision";
+    private static final String MODE_GRIM_FLAG = "Grim Flag";
     private static final String MODE_META_HVH = "MetaHvH";
     private static final String MODE_HVH = "HVH";
     private static final String MODE_VANILLA = "Vanilla";
@@ -53,7 +64,7 @@ public final class SpeedModule extends Module {
 
     private final ModeSetting mode = addSetting(new ModeSetting(
             "Mode", "Horizontal speed profile",
-            List.of(MODE_GRIM72, MODE_GRIM_COLLISION, MODE_META_HVH, MODE_HVH, MODE_VANILLA, MODE_GRIM73), MODE_GRIM72
+            List.of(MODE_GRIM72, MODE_COLLISION, MODE_GRIM_FLAG, MODE_META_HVH, MODE_HVH, MODE_VANILLA, MODE_GRIM73), MODE_GRIM72
     ));
     private final NumberSetting speed = (NumberSetting) addSetting(new NumberSetting(
             "Speed", "Grim 72 horizontal speed", 0.0, 2.0, 0.1, 0.4, ""
@@ -66,7 +77,16 @@ public final class SpeedModule extends Module {
     ), () -> mode.is(MODE_GRIM72));
     private final BooleanSetting autoJump = (BooleanSetting) addSetting(new BooleanSetting(
             "Auto Jump", "Automatically jump while on ground", true
-    ), () -> mode.is(MODE_META_HVH));
+    ), () -> mode.is(MODE_META_HVH) || mode.is(MODE_COLLISION));
+    private final BooleanSetting collisionAdaptive = addSetting(new BooleanSetting(
+            "Adaptive Speed", "Scale Collision push speed to the number of nearby entities", true
+    ), () -> mode.is(MODE_COLLISION));
+    private final NumberSetting collisionSpeed = addSetting(new NumberSetting(
+            "Collision Speed", "Fixed Collision push speed when Adaptive Speed is off", 0.01, 0.15, 0.01, 0.05, ""
+    ), () -> mode.is(MODE_COLLISION) && !collisionAdaptive.get());
+    private final NumberSetting grimFlagTimer = addSetting(new NumberSetting(
+            "Timer", "Grim Flag timer speed multiplier", 1.0, 3.5, 0.05, 1.7, "x"
+    ), () -> mode.is(MODE_GRIM_FLAG));
     private final ModeSetting hvhMode = (ModeSetting) addSetting(new ModeSetting(
             "HVH Mode", "HVH speed calculation", List.of("Default", "Custom"), "Default"
     ), () -> mode.is(MODE_HVH));
@@ -120,9 +140,15 @@ public final class SpeedModule extends Module {
     private double lastSpeedX;
     private double lastSpeedZ;
     private boolean hasLastSpeed;
+    private int collisionCount;
+    private int prevCollisionCount;
+    private int nextCollisionCount;
+    private Entity collisionNearest;
+    private int grimFlagTicks;
+    private float grimFlagTimerMultiplier = 1.0f;
 
     public SpeedModule() {
-        super("speed", "Speed", "Increases horizontal movement speed with Grim 72, Grim Collision, MetaHvH, HVH, Vanilla and Grim73 modes",
+        super("speed", "Speed", "Increases horizontal movement speed with Grim 72, Collision, Grim Flag, MetaHvH, HVH, Vanilla and Grim73 modes",
                 Category.MOVEMENT, Bind.NONE, false, ModuleTier.RAGE);
     }
 
@@ -158,6 +184,20 @@ public final class SpeedModule extends Module {
         hasLastSpeed = false;
         dashRemaining = 0;
         lastEntityPositions.clear();
+        collisionCount = 0;
+        prevCollisionCount = 0;
+        nextCollisionCount = 0;
+        collisionNearest = null;
+        grimFlagTicks = 0;
+        grimFlagTimerMultiplier = 1.0f;
+    }
+
+    public boolean isGrimFlagTimerActive() {
+        return isEnabled() && mode.is(MODE_GRIM_FLAG);
+    }
+
+    public float getGrimFlagTimerMultiplier() {
+        return isGrimFlagTimerActive() ? grimFlagTimerMultiplier : 1.0f;
     }
 
     private boolean canMove(LocalPlayer player) {
@@ -202,10 +242,16 @@ public final class SpeedModule extends Module {
         if (!isEnabled() || player == null) {
             return false;
         }
-        if (mode.is(MODE_META_HVH)) {
-            return autoJump.get() && player.onGround() && !player.isInWater() && !player.isInLava()
-                    && !player.isFallFlying() && !player.isPassenger() && !player.getAbilities().flying
-                    && player.input != null && player.input.getMoveVector().lengthSquared() > 0.01f;
+        if (mode.is(MODE_META_HVH) || mode.is(MODE_COLLISION)) {
+            if (!autoJump.get() || !player.onGround() || player.isInWater() || player.isInLava()
+                    || player.isFallFlying() || player.isPassenger() || player.getAbilities().flying
+                    || player.input == null || player.input.getMoveVector().lengthSquared() <= 0.01f) {
+                return false;
+            }
+            if (mode.is(MODE_COLLISION) && collisionNearest != null && collisionCount != 0) {
+                return !(player.getY() + 1.25 - collisionNearest.getY() >= 2.0);
+            }
+            return true;
         }
         return false;
     }
@@ -228,6 +274,12 @@ public final class SpeedModule extends Module {
             if ((grim72Ticks & 1) == 1) {
                 grim72Ticks++;
             }
+        }
+        if (mode.is(MODE_GRIM_FLAG) && packet instanceof ClientboundPlayerPositionPacket) {
+            if ((grimFlagTicks & 1) == 1) {
+                grimFlagTicks++;
+            }
+            grimFlagTimerMultiplier = 1.0f;
         }
         return false;
     }
@@ -295,10 +347,21 @@ public final class SpeedModule extends Module {
             tickVanilla(player);
         } else if (mode.is(MODE_GRIM72)) {
             tickGrim72(player);
-        } else if (mode.is(MODE_GRIM_COLLISION)) {
-            tickGrimCollision(mc, player);
         } else if (mode.is(MODE_GRIM73)) {
             tickGrim73(mc, player);
+        }
+    }
+
+    @Override
+    public void onSyncPosition(LocalPlayer player, PlayerSync sync) {
+        if (player == null) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mode.is(MODE_COLLISION)) {
+            tickCollision(mc, player);
+        } else if (mode.is(MODE_GRIM_FLAG)) {
+            tickGrimFlag(player);
         }
     }
 
@@ -495,56 +558,249 @@ public final class SpeedModule extends Module {
         }
     }
 
-    private void tickGrimCollision(Minecraft mc, LocalPlayer player) {
-        if (mc.level == null) {
+    private static final double COLLISION_BASE = 0.08;
+    private static final double COLLISION_DRAG = 0.98;
+    private static final double COLLISION_MIN_SPEED = 0.05;
+
+    private void tickCollision(Minecraft mc, LocalPlayer player) {
+        prevCollisionCount = collisionCount;
+        collisionCount = 0;
+        nextCollisionCount = 0;
+        List<Entity> entities = nearbyPushableEntities(mc, player);
+        if (entities.isEmpty()) {
+            collisionNearest = null;
             return;
         }
-        double radius = 0.35;
-        List<Entity> nearby = mc.level.getEntities(player, player.getBoundingBox().inflate(radius),
-                e -> e.isAlive() && (e instanceof Player || e instanceof AbstractBoat));
-        if (nearby.isEmpty()) {
-            return;
-        }
-        double strength = 0.067;
-        for (Entity e : nearby) {
-            if (e instanceof Player) {
-                double speedValue = entitySpeed(e);
-                if (speedValue >= 5.0) {
-                    strength = 0.067;
-                    break;
-                }
+        AABB swept = sweptBox(
+                player.xo, player.yo, player.zo,
+                player.getX(), player.getY(), player.getZ()
+        );
+        collisionCount = countIntersections(player, entities, swept);
+        collisionNearest = pickNearestEntity(player, entities, swept);
+        int count = Math.max(prevCollisionCount, collisionCount);
+        Vec3 push = collisionVector(player, count);
+        nextCollisionCount = countIntersections(player, entities, futureSweptBox(player, push));
+        if (nextCollisionCount > count) {
+            Vec3 alt = collisionVector(player, nextCollisionCount);
+            if (countIntersections(player, entities, futureSweptBox(player, alt)) >= nextCollisionCount) {
+                count = nextCollisionCount;
+                push = alt;
             }
         }
-        double[] dir = inputDir(player, strength);
-        if (dir == null) {
-            float forward = player.input != null ? player.input.getMoveVector().y : 0.0F;
-            float strafe = player.input != null ? player.input.getMoveVector().x : 0.0F;
-            float yaw = player.getYRot();
-            if (forward != 0.0F) {
-                if (strafe > 0.0F) {
-                    yaw += forward > 0.0F ? -45.0F : 45.0F;
-                } else if (strafe < 0.0F) {
-                    yaw += forward > 0.0F ? 45.0F : -45.0F;
-                }
-                strafe = 0.0F;
-                forward = forward > 0.0F ? 1.0F : -1.0F;
-            }
-            double sin = Math.sin(Math.toRadians(yaw + 90.0F));
-            double cos = Math.cos(Math.toRadians(yaw + 90.0F));
-            dir = new double[]{forward * strength * cos + strafe * strength * sin, forward * strength * sin - strafe * strength * cos};
+        if (count != 0) {
+            Vec3 vel = player.getDeltaMovement();
+            player.setDeltaMovement(vel.x + push.x, vel.y, vel.z + push.z);
         }
-        player.push(dir[0], 0.0, dir[1]);
     }
 
-    private double entitySpeed(Entity entity) {
-        Vec3 pos = entity.position();
-        Vec3 prev = lastEntityPositions.put(entity, pos);
-        if (prev == null) {
-            return 0.0;
+    private void tickGrimFlag(LocalPlayer player) {
+        grimFlagTimerMultiplier = grimFlagTimer.getFloat();
+        if (grimFlagTicks > 3) {
+            if ((grimFlagTicks & 1) == 0) {
+                Vec3 vel = player.getDeltaMovement();
+                player.setDeltaMovement(vel.x, vel.y + 0.03, vel.z);
+            }
+            double[] dir = collisionInputDirection(player);
+            if (dir[0] != 0.0 || dir[1] != 0.0) {
+                double step = (grimFlagTicks & 1) == 0 && player.onGround() ? 0.065 : 0.029;
+                Vec3 vel = player.getDeltaMovement();
+                player.setDeltaMovement(vel.x + dir[0] * step, vel.y, vel.z + dir[1] * step);
+            }
         }
-        double dx = pos.x - prev.x;
-        double dz = pos.z - prev.z;
-        return Math.sqrt(dx * dx + dz * dz) * 20.0;
+        grimFlagTicks++;
+        if ((grimFlagTicks & 1) == 0) {
+            grimFlagTimerMultiplier = 0.2f;
+            if (player.connection != null) {
+                player.connection.send(new ServerboundPlayerCommandPacket(
+                        player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
+                ));
+            }
+        }
+    }
+
+    private List<Entity> nearbyPushableEntities(Minecraft mc, LocalPlayer player) {
+        if (mc.level == null || player.isPassenger() || player.isSpectator()) {
+            return List.of();
+        }
+        Vec3 vel = player.getDeltaMovement();
+        AABB area = sweptBox(
+                player.xo, player.yo, player.zo,
+                player.getX(), player.getY(), player.getZ()
+        ).inflate(1.0 + Math.hypot(vel.x, vel.z));
+        return mc.level.getEntities(player, area, entity -> isPushableCollisionEntity(player, entity));
+    }
+
+    private static boolean isPushableCollisionEntity(LocalPlayer player, Entity entity) {
+        if (entity instanceof ArmorStand || entity instanceof Bat || entity instanceof Parrot) {
+            return false;
+        }
+        if (!(entity instanceof LivingEntity) && !(entity instanceof AbstractBoat) && !(entity instanceof AbstractMinecart)) {
+            return false;
+        }
+        PlayerTeam otherTeam = entity.getTeam();
+        PlayerTeam ownTeam = player.getTeam();
+        CollisionRule otherRule = otherTeam == null ? CollisionRule.ALWAYS : otherTeam.getCollisionRule();
+        CollisionRule ownRule = ownTeam == null ? CollisionRule.ALWAYS : ownTeam.getCollisionRule();
+        if (otherRule == CollisionRule.NEVER || ownRule == CollisionRule.NEVER) {
+            return false;
+        }
+        if (otherTeam != null && otherTeam.equals(ownTeam)) {
+            return otherRule != CollisionRule.PUSH_OWN_TEAM && ownRule != CollisionRule.PUSH_OWN_TEAM;
+        }
+        return otherRule != CollisionRule.PUSH_OTHER_TEAMS && ownRule != CollisionRule.PUSH_OTHER_TEAMS;
+    }
+
+    private static AABB collisionBoxAt(double x, double y, double z) {
+        return new AABB(x - 0.3, y, z - 0.3, x + 0.3, y + 1.8, z + 0.3);
+    }
+
+    private static AABB sweptBox(double x0, double y0, double z0, double x1, double y1, double z1) {
+        return collisionBoxAt(x0, y0, z0)
+                .minmax(collisionBoxAt(x1, y1, z1).inflate(2.0E-4))
+                .inflate(0.2);
+    }
+
+    private static AABB entitySweptBox(Entity entity) {
+        AABB box = entity.getBoundingBox();
+        return box.minmax(box.move(
+                entity.xo - entity.getX(),
+                entity.yo - entity.getY(),
+                entity.zo - entity.getZ()
+        ));
+    }
+
+    private static AABB futureSweptBox(LocalPlayer player, Vec3 push) {
+        Vec3 velocity = player.getDeltaMovement().add(push);
+        double x = player.getX();
+        double y = player.getY();
+        double z = player.getZ();
+        return sweptBox(x, y, z, x + velocity.x, y + velocity.y, z + velocity.z);
+    }
+
+    private static int countIntersections(LocalPlayer player, List<Entity> entities, AABB box) {
+        int count = 0;
+        for (Entity entity : entities) {
+            if (box.intersects(entitySweptBox(entity))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static Entity pickNearestEntity(LocalPlayer player, List<Entity> entities, AABB box) {
+        Entity intersecting = null;
+        Entity nearest = null;
+        double bestIntersectDist = Double.MAX_VALUE;
+        double bestNearDist = Double.MAX_VALUE;
+        for (Entity entity : entities) {
+            double nearDist = entity.distanceToSqr(player.position());
+            if (nearDist < bestNearDist) {
+                bestNearDist = nearDist;
+                nearest = entity;
+            }
+            if (box.intersects(entitySweptBox(entity))) {
+                Vec3 delta = collisionDelta(player, entity);
+                double dist = Math.hypot(delta.x, delta.z);
+                if (dist < bestIntersectDist) {
+                    bestIntersectDist = dist;
+                    intersecting = entity;
+                }
+            }
+        }
+        return intersecting != null ? intersecting : nearest;
+    }
+
+    private static Vec3 collisionDelta(LocalPlayer player, Entity entity) {
+        Vec3 pvel = player.getDeltaMovement();
+        Vec3 evel = new Vec3(entity.getX() - entity.xo, entity.getY() - entity.yo, entity.getZ() - entity.zo);
+        return new Vec3(
+                entity.getX() - player.getX() + (evel.x - pvel.x) * 2.0,
+                0.0,
+                entity.getZ() - player.getZ() + (evel.z - pvel.z) * 2.0
+        );
+    }
+
+    private static double[] collisionInputDirection(LocalPlayer player) {
+        Vec3 vel = player.getDeltaMovement();
+        double horiz = Math.hypot(vel.x, vel.z);
+        boolean moving = horiz >= COLLISION_MIN_SPEED;
+        Vec2 move = player.input != null ? player.input.getMoveVector() : Vec2.ZERO;
+        if (move.x == 0.0f && move.y == 0.0f) {
+            return moving ? new double[]{vel.x / horiz, vel.z / horiz} : new double[]{0.0, 0.0};
+        }
+        double yaw = movementInputYaw(player.getYRot(), move.y, move.x);
+        double inputX = -Math.sin(yaw);
+        double inputZ = Math.cos(yaw);
+        if (!moving) {
+            return new double[]{inputX, inputZ};
+        }
+        double bx = vel.x / horiz * 0.5 + inputX * 0.5;
+        double bz = vel.z / horiz * 0.5 + inputZ * 0.5;
+        double len = Math.hypot(bx, bz);
+        return len < 1.0E-4 ? new double[]{inputX, inputZ} : new double[]{bx / len, bz / len};
+    }
+
+    private static double movementInputYaw(float yawDeg, float forward, float strafe) {
+        float yaw = yawDeg;
+        if (forward < 0.0f) {
+            yaw += 180.0f;
+        }
+        float scale = 1.0f;
+        if (forward < 0.0f) {
+            scale = -0.5f;
+        }
+        if (forward > 0.0f) {
+            scale = 0.5f;
+        }
+        if (strafe > 0.0f) {
+            yaw -= 90.0f * scale;
+        }
+        if (strafe < 0.0f) {
+            yaw += 90.0f * scale;
+        }
+        return Math.toRadians(yaw);
+    }
+
+    private Vec3 collisionVector(LocalPlayer player, int count) {
+        if (count == 0) {
+            return Vec3.ZERO;
+        }
+        double base = COLLISION_BASE * count * COLLISION_DRAG;
+        double[] dir = collisionInputDirection(player);
+        double desiredX = 0.0;
+        double desiredZ = 0.0;
+        if (dir[0] != 0.0 || dir[1] != 0.0) {
+            double scale = collisionAdaptive.get()
+                    ? base / Math.max(Math.abs(dir[0]), Math.abs(dir[1]))
+                    : collisionSpeed.get();
+            desiredX = dir[0] * scale;
+            desiredZ = dir[1] * scale;
+        }
+        LivingEntity auraTarget = null;
+        KillAuraModule killAura = ModuleManager.getInstance().getKillAura();
+        if (killAura != null && killAura.isEnabled()) {
+            LivingEntity candidate = killAura.getActiveTarget();
+            if (candidate != null && candidate != player && candidate.isAlive()) {
+                auraTarget = candidate;
+            }
+        }
+        Entity focus = auraTarget != null ? auraTarget : collisionNearest;
+        if (focus == null) {
+            return new Vec3(Mth.clamp(desiredX, -base, base), 0.0, Mth.clamp(desiredZ, -base, base));
+        }
+        Vec3 delta = collisionDelta(player, focus);
+        double threshold = ((0.6 + focus.getBbWidth()) * 0.5 + 0.2) * (auraTarget != null ? 0.9 : 1.1);
+        return new Vec3(
+                clampCollision(desiredX, delta.x, threshold, base),
+                0.0,
+                clampCollision(desiredZ, delta.z, threshold, base)
+        );
+    }
+
+    private static double clampCollision(double desired, double delta, double threshold, double base) {
+        double low = Mth.clamp((delta - threshold) / 2.0, -base, base);
+        double high = Mth.clamp((delta + threshold) / 2.0, -base, base);
+        return Mth.clamp(desired, low, high);
     }
 
     private void tickGrim73(Minecraft mc, LocalPlayer player) {

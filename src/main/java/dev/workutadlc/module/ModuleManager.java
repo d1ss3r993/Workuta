@@ -9,6 +9,7 @@ import dev.workutadlc.module.impl.TargetPearlModule;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import dev.workutadlc.module.impl.AimAssistModule;
+import dev.workutadlc.module.impl.AimBotModule;
 import dev.workutadlc.module.impl.AirStuckModule;
 import dev.workutadlc.module.impl.AmbienceModule;
 import dev.workutadlc.module.impl.AntiAfkModule;
@@ -44,6 +45,7 @@ import dev.workutadlc.module.impl.CrystalAuraModule;
 import dev.workutadlc.module.impl.DamageNumbersModule;
 import dev.workutadlc.module.impl.DeathCoordsModule;
 import dev.workutadlc.module.impl.DiscordRpcModule;
+import dev.workutadlc.module.impl.DragonFlyModule;
 import dev.workutadlc.module.impl.ElytraTargetModule;
 import dev.workutadlc.module.impl.EmotesModule;
 import dev.workutadlc.module.impl.EntityEspModule;
@@ -103,6 +105,7 @@ import dev.workutadlc.module.impl.TriggerBotModule;
 import dev.workutadlc.module.impl.VelocityModule;
 import dev.workutadlc.module.impl.ViewModelModule;
 import dev.workutadlc.module.impl.WaterSpeedModule;
+import dev.workutadlc.module.impl.WebTrapModule;
 import dev.workutadlc.module.impl.WingsModule;
 import dev.workutadlc.module.impl.WorldParticlesModule;
 import dev.workutadlc.module.impl.ZoomModule;
@@ -137,6 +140,8 @@ public final class ModuleManager {
     private ClientLevel lastTickLevel;
 
     private AimAssistModule aimAssist;
+    private AimBotModule aimBot;
+    private WebTrapModule webTrap;
     private TriggerBotModule triggerBot;
     private MaceHelperModule maceHelper;
     private AutoTotemModule autoTotem;
@@ -165,6 +170,7 @@ public final class ModuleManager {
     private ParkourModule parkour;
     private NoSlowModule noSlow;
     private StrafeModule strafe;
+    private DragonFlyModule dragonFly;
     private StepModule step;
     private AutoJumpModule autoJump;
     private WaterSpeedModule waterSpeed;
@@ -261,6 +267,8 @@ public final class ModuleManager {
 
         // Combat (14)
         aimAssist = register(new AimAssistModule());
+        aimBot = register(new AimBotModule());
+        webTrap = register(new WebTrapModule());
         triggerBot = register(new TriggerBotModule());
         maceHelper = register(new MaceHelperModule());
         autoTotem = register(new AutoTotemModule());
@@ -288,6 +296,7 @@ public final class ModuleManager {
         parkour = register(new ParkourModule());
         noSlow = register(new NoSlowModule());
         strafe = register(new StrafeModule());
+        dragonFly = register(new DragonFlyModule());
         step = register(new StepModule());
         autoJump = register(new AutoJumpModule());
         waterSpeed = register(new WaterSpeedModule());
@@ -470,6 +479,12 @@ public final class ModuleManager {
 
     public AimAssistModule getAimAssist() { return aimAssist; }
     public TriggerBotModule getTriggerBot() { return triggerBot; }
+
+    public AimBotModule getAimBot() { return aimBot; }
+
+    public WebTrapModule getWebTrap() { return webTrap; }
+
+    public DragonFlyModule getDragonFly() { return dragonFly; }
     public MaceHelperModule getMaceHelper() { return maceHelper; }
     public AutoTotemModule getAutoTotem() { return autoTotem; }
     public CrystalAuraModule getCrystalAura() { return crystalAura; }

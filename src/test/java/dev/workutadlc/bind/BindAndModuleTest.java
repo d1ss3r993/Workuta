@@ -77,7 +77,7 @@ class BindAndModuleTest {
             assertFalse(list.isEmpty(), "Expected at least 1 module in category " + category);
         }
         ModuleManager mm = ModuleManager.getInstance();
-        assertEquals(102, mm.getModules().size());
+        assertEquals(105, mm.getModules().size());
         assertEquals(33, mm.getModules(Category.RENDER).size());
         assertNotNull(mm.getScaffold());
         assertNotNull(mm.getAimAssist());
@@ -2773,9 +2773,9 @@ class BindAndModuleTest {
 
         // 12. Legit / Rage separation, Work In GUI, Recast keep-alive, Mace altitude, standalone AutoMace, MoveFix & Localization
         assertEquals(72, mm.getModules(dev.workutadlc.module.ModuleTier.LEGIT).size());
-        assertEquals(30, mm.getModules(dev.workutadlc.module.ModuleTier.RAGE).size());
+        assertEquals(33, mm.getModules(dev.workutadlc.module.ModuleTier.RAGE).size());
         assertEquals(6, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.LEGIT).size());
-        assertEquals(9, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.RAGE).size());
+        assertEquals(11, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.RAGE).size());
         var am = mm.getAutoMace();
         assertNotNull(am);
         assertEquals(Category.COMBAT, am.getCategory());
@@ -2792,7 +2792,7 @@ class BindAndModuleTest {
         assertEquals(dev.workutadlc.module.ModuleTier.LEGIT, mm.getAimAssist().getTier());
         assertEquals(dev.workutadlc.module.ModuleTier.LEGIT, mm.getMaceHelper().getTier());
 
-        assertEquals(15, mm.getModules(Category.COMBAT).size());
+        assertEquals(17, mm.getModules(Category.COMBAT).size());
         List<String> names = mm.getModules().stream().map(Module::getName).toList();
         assertEquals(names.stream().sorted(String.CASE_INSENSITIVE_ORDER).toList(), names);
         for (Category category : Category.values()) {

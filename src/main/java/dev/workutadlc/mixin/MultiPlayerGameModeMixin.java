@@ -2,6 +2,7 @@ package dev.workutadlc.mixin;
 
 import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.PanicManager;
+import dev.workutadlc.module.impl.AimBotModule;
 import dev.workutadlc.module.impl.AirStuckModule;
 import dev.workutadlc.module.impl.AutoMaceModule;
 import dev.workutadlc.module.impl.AutoToolModule;
@@ -82,9 +83,27 @@ public final class MultiPlayerGameModeMixin {
         }
     }
 
-    @Inject(method = "useItem", at = @At("HEAD"))
+    @Inject(method = "useItem", at = @At("HEAD"), cancellable = true)
     private void pulse$onUseItemHead(Player player, InteractionHand hand, CallbackInfoReturnable<net.minecraft.world.InteractionResult> cir) {
+        Minecraft mc = Minecraft.getInstance();
+        AimBotModule aimBot = ModuleManager.getInstance().getAimBot();
+        if (aimBot != null && aimBot.isEnabled() && player == mc.player
+                && aimBot.onUseItem(mc.player, hand)) {
+            cir.setReturnValue(net.minecraft.world.InteractionResult.CONSUME);
+            cir.cancel();
+            return;
+        }
         pulse$wasWindCharge = player != null && player.getItemInHand(hand).is(Items.WIND_CHARGE);
+    }
+
+    @Inject(method = "releaseUsingItem", at = @At("HEAD"), cancellable = true)
+    private void pulse$onReleaseUsingItemHead(Player player, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        AimBotModule aimBot = ModuleManager.getInstance().getAimBot();
+        if (aimBot != null && aimBot.isEnabled() && player == mc.player
+                && aimBot.onStopUsingItem(mc.player)) {
+            ci.cancel();
+        }
     }
 
     @Inject(method = "useItem", at = @At("TAIL"))

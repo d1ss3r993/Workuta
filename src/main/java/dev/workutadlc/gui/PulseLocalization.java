@@ -40,6 +40,12 @@ public final class PulseLocalization {
     private static final Map<String, ModuleCopy> MODULE_DESC = Map.ofEntries(
             Map.entry("aim_assist", new ModuleCopy("Плавное наведение",
                     "Плавно поворачивает прицел в сторону выбранной цели.")),
+            Map.entry("aim_bot", new ModuleCopy("Наведение снарядов",
+                    "Наводит лук, арбалет и трезубец по баллистике с авто-выстрелом.")),
+            Map.entry("web_trap", new ModuleCopy("Ловушка паутиной",
+                    "Ставит паутину в предсказанную позицию ближайшего противника.")),
+            Map.entry("dragon_fly", new ModuleCopy("Полёт дракона",
+                    "Ускоряет горизонтальный и вертикальный полёт в креативе.")),
             Map.entry("trigger_bot", new ModuleCopy("Удар при наведении",
                     "Атакует цель, когда она оказывается под прицелом.")),
             Map.entry("mace_helper", new ModuleCopy("Смена оружия в падении",
@@ -713,7 +719,31 @@ public final class PulseLocalization {
             Map.entry("Notify", "Уведомление"),
             Map.entry("Copy Clipboard", "Копировать в буфер"),
             Map.entry("Portal Coords", "Координаты портала"),
-            Map.entry("Toast", "Уведомление HUD")
+            Map.entry("Toast", "Уведомление HUD"),
+            Map.entry("Rotation Mode", "Режим ротации"),
+            Map.entry("Weapon", "Оружие"),
+            Map.entry("Detection Distance", "Дистанция обнаружения"),
+            Map.entry("Auto Shot", "Авто выстрел"),
+            Map.entry("Wait Ticks", "Сколько тиков ждать"),
+            Map.entry("Random Charge", "Рандом заряда"),
+            Map.entry("Shot Pause", "Пауза выстрелов"),
+            Map.entry("Aim Boundary", "Граница наводки"),
+            Map.entry("Require Hit", "Требуется попадание"),
+            Map.entry("Turn Speed", "Скорость поворота"),
+            Map.entry("Rage Mode", "Режим ярости"),
+            Map.entry("Bypass Matrix", "Обход Matrix"),
+            Map.entry("Adaptive Speed", "Адаптивная скорость"),
+            Map.entry("Collision Speed", "Скорость коллизии"),
+            Map.entry("Timer", "Таймер"),
+            Map.entry("Decay Speed", "Скорость убывания"),
+            Map.entry("Elytra Lag", "Элитра лаг"),
+            Map.entry("Lag Distance", "Дистанция залагивания"),
+            Map.entry("Elytra Pursuit", "Элитра перегон"),
+            Map.entry("Predict Mode", "Режим предикта"),
+            Map.entry("Predict BPS", "Предикт от BPS"),
+            Map.entry("Predict Strength", "Сила предикта"),
+            Map.entry("Pursuit Mode", "Мод перегона"),
+            Map.entry("Predict Target", "Предикт цели")
     );
 
     private static final Map<String, String> SETTING_LABELS_EN = Map.ofEntries(
@@ -970,7 +1000,18 @@ public final class PulseLocalization {
             Map.entry("Arms", "Руки"),
             Map.entry("Legs", "Ноги"),
             Map.entry("Feet", "Ступни"),
-            Map.entry("Sides", "Бока")
+            Map.entry("Sides", "Бока"),
+            Map.entry("Collision", "Коллизия"),
+            Map.entry("Grim Flag", "Grim Flag"),
+            Map.entry("Bow", "Лук"),
+            Map.entry("Crossbow", "Арбалет"),
+            Map.entry("Friends", "Друзья"),
+            Map.entry("Solo", "Одиночный"),
+            Map.entry("Multi", "Мульти"),
+            Map.entry("From Rotation", "От ротации"),
+            Map.entry("From Speed", "От скорости"),
+            Map.entry("Half Rage", "Полу рейдж"),
+            Map.entry("Full Rage", "Полный рейдж")
     );
 
     private static final Map<String, String> OPTION_LABELS_EN = Map.ofEntries(

@@ -2,6 +2,7 @@ package dev.workutadlc.mixin;
 
 import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.PanicManager;
+import dev.workutadlc.module.impl.SpeedModule;
 import dev.workutadlc.module.impl.TimerModule;
 import net.minecraft.client.DeltaTracker;
 import org.objectweb.asm.Opcodes;
@@ -32,12 +33,17 @@ public final class DeltaTrackerTimerMixin {
         if (PanicManager.isPanicked()) {
             return;
         }
+        float mul = 1.0f;
         TimerModule timer = ModuleManager.getInstance().getTimer();
         if (timer != null && timer.isEnabled()) {
-            float mul = timer.getEffectiveMultiplier();
-            if (mul != 1.0f) {
-                this.deltaTicks *= mul;
-            }
+            mul = timer.getEffectiveMultiplier();
+        }
+        SpeedModule speed = ModuleManager.getInstance().getSpeed();
+        if (speed != null && speed.isGrimFlagTimerActive()) {
+            mul = speed.getGrimFlagTimerMultiplier();
+        }
+        if (mul != 1.0f) {
+            this.deltaTicks *= mul;
         }
     }
 }

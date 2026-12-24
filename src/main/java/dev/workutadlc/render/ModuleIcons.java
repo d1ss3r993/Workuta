@@ -8,6 +8,9 @@ public final class ModuleIcons {
 
     private static final Map<String, Integer> ICONS = Map.ofEntries(
             Map.entry("aim_assist", 0),
+            Map.entry("aim_bot", 0),
+            Map.entry("web_trap", 23),
+            Map.entry("dragon_fly", 19),
             Map.entry("trigger_bot", 1),
             Map.entry("mace_helper", 2),
             Map.entry("auto_totem", 3),
