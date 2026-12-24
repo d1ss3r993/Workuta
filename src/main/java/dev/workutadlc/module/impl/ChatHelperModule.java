@@ -467,18 +467,23 @@ public final class ChatHelperModule extends Module {
         if (p != null) {
             float sx = Mth.clamp(p.x(), 40.0f, lw - 40.0f);
             float sy = Mth.clamp(p.y(), 24.0f, lh - 24.0f);
-            float pw = ctx.measureBoldText(label, 7.2f) + 16.0f;
-            float ph = 15.5f;
-            ctx.fillCircle(sx, sy, 4.0f, scheme.tertiary());
-            ctx.fillPill(sx - pw * 0.5f, sy - ph - 7.0f, pw, ph, ColorUtil.scaleAlpha(scheme.surfaceContainer(), 0.90f));
-            ctx.strokePill(sx - pw * 0.5f, sy - ph - 7.0f, pw, ph, 0.9f, ColorUtil.scaleAlpha(scheme.tertiary(), 0.85f));
-            ctx.drawCenteredText(label, sx, sy - ph * 0.5f - 7.0f, 7.2f, scheme.onSurface(), true);
+            float pw = ctx.measureBoldText(label, 7.2f) + 14.0f;
+            float ph = 15.0f;
+            float rx = sx - pw * 0.5f;
+            float ry = sy - ph - 7.0f;
+            ctx.fillCircle(sx, sy, 3.2f, scheme.primary());
+            ctx.strokeCircle(sx, sy, 5.2f, 0.7f, ColorUtil.scaleAlpha(scheme.primary(), 0.45f));
+            ctx.fillRoundedRect(rx, ry, pw, ph, 5.0f, ColorUtil.scaleAlpha(scheme.surface(), 0.86f));
+            ctx.strokeRoundedRect(rx, ry, pw, ph, 5.0f, 0.7f, ColorUtil.scaleAlpha(scheme.onSurface(), 0.14f));
+            ctx.drawGlassSheen(rx, ry, pw, ph, 5.0f, 0.25f);
+            ctx.drawCenteredText(label, sx, ry + ph * 0.5f, 7.2f, scheme.onSurface(), true);
         } else {
-            float pw = ctx.measureBoldText(label, 7.2f) + 16.0f;
-            float ph = 15.5f;
+            float pw = ctx.measureBoldText(label, 7.2f) + 14.0f;
+            float ph = 15.0f;
             float x = (lw - pw) * 0.5f;
-            ctx.fillPill(x, 12.0f, pw, ph, ColorUtil.scaleAlpha(scheme.surfaceContainer(), 0.88f));
-            ctx.strokePill(x, 12.0f, pw, ph, 0.8f, ColorUtil.scaleAlpha(scheme.tertiary(), 0.80f));
+            ctx.fillRoundedRect(x, 12.0f, pw, ph, 5.0f, ColorUtil.scaleAlpha(scheme.surface(), 0.86f));
+            ctx.strokeRoundedRect(x, 12.0f, pw, ph, 5.0f, 0.7f, ColorUtil.scaleAlpha(scheme.onSurface(), 0.14f));
+            ctx.drawGlassSheen(x, 12.0f, pw, ph, 5.0f, 0.25f);
             ctx.drawCenteredText(label, lw * 0.5f, 12.0f + ph * 0.5f, 7.2f, scheme.onSurface(), true);
         }
     }

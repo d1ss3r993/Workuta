@@ -363,11 +363,11 @@ public final class NameTagsModule extends Module {
         float cy = ty + tagH * 0.5f;
 
         int cardBg = isFriend
-                ? ColorUtil.lerp(scheme.surfaceContainer(), FriendManager.FRIEND_COLOR, 0.14f)
-                : scheme.surfaceContainer();
+                ? ColorUtil.lerp(scheme.surface(), FriendManager.FRIEND_COLOR, 0.16f)
+                : scheme.surface();
         int borderCol = isFriend
-                ? ColorUtil.scaleAlpha(FriendManager.FRIEND_COLOR, 0.90f * alpha)
-                : ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.75f * alpha);
+                ? ColorUtil.scaleAlpha(FriendManager.FRIEND_COLOR, 0.85f * alpha)
+                : ColorUtil.scaleAlpha(scheme.onSurface(), 0.14f * alpha);
 
         float itemSize = 12.0f;
         float itemGap = 3.0f;
@@ -376,26 +376,27 @@ public final class NameTagsModule extends Module {
         float rowY = ty - itemSize - 4.0f;
 
         ctx.beginSdfBatch();
-        ctx.fillRoundedRect(tx, ty, totalW, tagH, 9.5f, ColorUtil.scaleAlpha(cardBg, 0.90f * alpha));
-        ctx.strokeRoundedRect(tx, ty, totalW, tagH, 9.5f, isFriend ? 1.0f : 0.8f, borderCol);
+        ctx.fillRoundedRect(tx, ty, totalW, tagH, 6.0f, ColorUtil.scaleAlpha(cardBg, 0.86f * alpha));
+        ctx.strokeRoundedRect(tx, ty, totalW, tagH, 6.0f, isFriend ? 0.9f : 0.7f, borderCol);
+        ctx.drawGlassSheen(tx, ty, totalW, tagH, 6.0f, 0.25f * alpha);
 
         float pillX = tx + 8.0f;
         float friendX = pillX;
         if (isFriend) {
-            ctx.fillPill(friendX, cy - 6.0f, friendBadgeW, 12.0f, ColorUtil.scaleAlpha(FriendManager.FRIEND_COLOR, alpha));
+            ctx.fillRoundedRect(friendX, cy - 6.0f, friendBadgeW, 12.0f, 3.5f, ColorUtil.scaleAlpha(FriendManager.FRIEND_COLOR, alpha));
             pillX += friendBadgeW + 4.0f;
         }
         float nameX = pillX;
         pillX += nameW;
 
         float hpPillX = 0.0f;
-        int hpFg = scheme.onPrimaryContainer();
+        int hpFg = hpRatio < 0.35f ? scheme.error() : scheme.primary();
         if (hpW > 0) {
             pillX += 5.0f;
             hpPillX = pillX;
-            int hpBg = hpRatio < 0.35f ? scheme.errorContainer() : scheme.primaryContainer();
-            hpFg = hpRatio < 0.35f ? scheme.onErrorContainer() : scheme.onPrimaryContainer();
-            ctx.fillPill(hpPillX, cy - 6.5f, hpW, 13.0f, ColorUtil.scaleAlpha(hpBg, alpha));
+            int hpBg = ColorUtil.scaleAlpha(hpFg, 0.15f * alpha);
+            ctx.fillRoundedRect(hpPillX, cy - 6.0f, hpW, 12.0f, 3.5f, hpBg);
+            ctx.strokeRoundedRect(hpPillX, cy - 6.0f, hpW, 12.0f, 3.5f, 0.55f, ColorUtil.scaleAlpha(hpFg, 0.32f * alpha));
             pillX += hpW;
         }
 
@@ -403,7 +404,7 @@ public final class NameTagsModule extends Module {
         if (absW > 0) {
             pillX += 3.5f;
             absPillX = pillX;
-            ctx.fillPill(absPillX, cy - 5.5f, absW, 11.0f, ColorUtil.scaleAlpha(0x33FACC15, alpha));
+            ctx.fillRoundedRect(absPillX, cy - 5.5f, absW, 11.0f, 3.0f, ColorUtil.scaleAlpha(0x33FACC15, alpha));
             pillX += absW;
         }
 
@@ -411,7 +412,7 @@ public final class NameTagsModule extends Module {
         if (pingW > 0) {
             pillX += 4.0f;
             pingPillX = pillX;
-            ctx.fillPill(pingPillX, cy - 6.0f, pingW, 12.0f, ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(), alpha));
+            ctx.fillRoundedRect(pingPillX, cy - 5.5f, pingW, 11.0f, 3.0f, ColorUtil.scaleAlpha(scheme.onSurface(), 0.08f * alpha));
             pillX += pingW;
         }
 
@@ -419,7 +420,7 @@ public final class NameTagsModule extends Module {
         if (distW > 0) {
             pillX += 4.0f;
             distPillX = pillX;
-            ctx.fillPill(distPillX, cy - 6.0f, distW, 12.0f, ColorUtil.scaleAlpha(scheme.secondaryContainer(), alpha));
+            ctx.fillRoundedRect(distPillX, cy - 5.5f, distW, 11.0f, 3.0f, ColorUtil.scaleAlpha(scheme.onSurface(), 0.08f * alpha));
         }
 
         if (!itemsScratch.isEmpty()) {
