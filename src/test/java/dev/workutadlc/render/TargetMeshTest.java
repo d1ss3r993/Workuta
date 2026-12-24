@@ -36,7 +36,7 @@ class TargetMeshTest {
 
     @Test
     void allModesAnimateWithFiniteBoundedQuads() {
-        for (String mode : new String[]{"Argent","Birds","Scan","Cards","Glass Trails","Dust"}) {
+        for (String mode : new String[]{"Argent","Birds","Scan","Cards","Glass Trails","Dust","Souls","Crystals"}) {
             for (int detail : new int[]{36,72}) {
                 int[] vertices = {0};
                 long[] hash = {0};

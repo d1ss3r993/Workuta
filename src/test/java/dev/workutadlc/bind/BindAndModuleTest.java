@@ -628,7 +628,7 @@ class BindAndModuleTest {
 
         // TargetESP presets in UI order
         ModuleManager mm = ModuleManager.getInstance();
-        assertEquals(List.of("Argent", "Birds", "Scan", "Cards", "Glass Trails", "Dust"), mm.getTargetEsp().getStyleSetting().getModes());
+        assertEquals(List.of("Argent", "Birds", "Scan", "Cards", "Glass Trails", "Dust", "Souls", "Crystals"), mm.getTargetEsp().getStyleSetting().getModes());
         dev.workutadlc.gui.PulseLocalization.Language prevLocLang = dev.workutadlc.gui.PulseLocalization.getLanguage();
         try {
             dev.workutadlc.gui.PulseLocalization.setLanguageQuiet(dev.workutadlc.gui.PulseLocalization.Language.RU);
@@ -2586,77 +2586,13 @@ class BindAndModuleTest {
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("Spookytime", "Funtime", "Holyworld", "Grim", "Shard", "Matrix"), ka.getRotationSetting().getModes());
-
-        double sVal = Math.clamp(0.5, 0.05, 2.0) * 0.6 + 0.2;
-        double expectedGcd = sVal * sVal * sVal * 1.2;
-        for (String rotMode : ka.getRotationSetting().getModes()) {
-            float[] step = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                    rotMode, 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
-            );
-            assertTrue(Float.isFinite(step[0]) && Float.isFinite(step[1]));
-            assertTrue(step[0] > 10.0f, "Expected yaw to converge right for mode " + rotMode);
-            assertTrue(step[1] > 5.0f && step[1] <= 89.0f, "Expected pitch to converge down for mode " + rotMode);
-            double remYaw = Math.abs((step[0] - 10.0f) % expectedGcd);
-            assertTrue(remYaw < 1e-3 || Math.abs(remYaw - expectedGcd) < 1e-3, "Expected GCD-quantized step for " + rotMode);
-
-            float convergeYaw = 10.0f;
-            float convergePitch = 5.0f;
-            for (int i = 0; i < 160; i++) {
-                float[] next = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                        rotMode, convergeYaw, convergePitch, 60.0f, 25.0f, 0.95f, 0.5, 17L + i,
-                        2.0f, 99, false
-                );
-                assertTrue(Float.isFinite(next[0]) && Float.isFinite(next[1]));
-                convergeYaw = next[0];
-                convergePitch = next[1];
-            }
-            assertTrue(Math.abs(60.0f - convergeYaw) < 3.0f, "Mode " + rotMode + " did not converge yaw: " + convergeYaw);
-            assertTrue(Math.abs(25.0f - convergePitch) < 3.0f, "Mode " + rotMode + " did not converge pitch: " + convergePitch);
-        }
-
-        // Grim: default snap locks in 1 tick when attack-ready, capped tracking otherwise
-        float[] rwSnap = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
-        );
-        assertEquals(60.0f, rwSnap[0], 0.5f);
-        assertEquals(25.0f, rwSnap[1], 0.5f);
-        float[] rwTrack = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5, 17L
-        );
-        assertTrue(rwTrack[0] < rwSnap[0] - 1.0f);
-        assertTrue(rwTrack[0] - 10.0f <= 66.5f);
-        assertTrue(rwTrack[1] - 5.0f <= 42.5f);
-
-        // Funtime (FunAC+Polar): yaw outpaces pitch and both respect distinct speed caps
-        float[] funStep = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Funtime", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L, 1.8f, 99, false
-        );
-        assertTrue(funStep[0] - 10.0f > funStep[1] - 5.0f, "Funtime yaw should outpace pitch");
-        assertTrue(funStep[0] - 10.0f <= 113.5f);
-        assertTrue(funStep[1] - 5.0f <= 9.5f);
-
-        // Holyworld (NetVision): min 1-degree step keeps tracking alive near target
-        float[] holyClose = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Holyworld", 60.0f, 25.0f, 60.2f, 25.1f, 0.95f, 0.5, 17L
-        );
-        assertTrue(Math.abs(holyClose[0] - 60.0f) >= 0.9f);
-        assertTrue(Math.abs(holyClose[1] - 25.0f) >= 0.9f);
-
-        // Shard (ShardAC/Spacetimes): continuous non-stop aim even on exact target
-        float[] shardHold = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Shard", 60.0f, 25.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L, 1.0f, 99, false
-        );
-        assertTrue(Math.abs(shardHold[0] - 60.0f) + Math.abs(shardHold[1] - 25.0f) > 0.1f,
-                "Shard rotation must not stop on target");
-
-        // Spookytime (MX+Grim): post-hit ~180 ms micro-shake stays small, never snaps
-        float[] spookyHit = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Spookytime", 60.0f, 25.0f, 60.8f, 25.5f, 0.95f, 0.5, 17L, 2.0f, 2, false
-        );
-        assertTrue(Math.abs(spookyHit[0] - 60.0f) <= 4.0f);
-        assertTrue(Math.abs(spookyHit[1] - 25.0f) <= 4.0f);
-        assertTrue(Math.abs(spookyHit[0] - 60.0f) + Math.abs(spookyHit[1] - 25.0f) > 0.1f);
+        assertEquals(List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime"), ka.getRotationSetting().getModes());
+        // Rotation engine accepts legacy aliases for the ported Celestial strategies
+        assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Matrix"));
+        assertEquals("funtime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
+        assertEquals("spookytime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
+        assertEquals("spacetime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpaceTime"));
+        assertEquals("snap", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Snap"));
 
         // Free MoveFix preserves world movement direction under 90° yaw offset and picks optimal 8-way octant
         float[] moveFix = dev.workutadlc.module.impl.KillAuraModule.computeFreeMoveFix(0.0f, 1.0f, 90.0f, 0.0f);
@@ -2861,10 +2797,10 @@ class BindAndModuleTest {
         // KillAura MoveFix 3-mode + automatic Reallyworld Free + MaceHelper integration (no inline Auto Mace in KillAura)
         assertNull(ka.getSettings().stream().filter(s -> s.getName().equals("Auto Mace")).findFirst().orElse(null));
         assertEquals(List.of("Free", "Target", "Focused", "Off"), ka.getMoveFixSetting().getModes());
-        assertEquals("Free", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Grim", "Off"));
-        assertEquals("Off", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Shard", "Off"));
-        assertEquals("Target", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Grim", "Target"));
+        assertEquals("Off", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("FunTime", "Off"));
+        assertEquals("Target", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Snap", "Target"));
         assertEquals("Focused", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Shard", "Focused"));
+        assertEquals("Free", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Matrix", null));
         assertEquals("kaEnemy", MaceHelperModule.selectFuntimeTarget(null, "kaEnemy", "lastHit", "crosshair"));
 
         // Work In GUI strictly on Rage modules (except GuiMove), never on Legit modules

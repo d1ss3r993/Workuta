@@ -35,7 +35,7 @@ import java.util.List;
 public final class TargetEspModule extends Module {
     private final ModeSetting style = addSetting(new ModeSetting(
             "Style", "TargetESP visual style",
-            List.of("Argent", "Birds", "Scan", "Cards", "Glass Trails", "Dust"),
+            List.of("Argent", "Birds", "Scan", "Cards", "Glass Trails", "Dust", "Souls", "Crystals"),
             "Argent"
     ));
     private final NumberSetting speed = addSetting(new NumberSetting(

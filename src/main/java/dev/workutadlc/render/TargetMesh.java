@@ -35,6 +35,8 @@ public final class TargetMesh {
             case "Glass Trails" -> glass();
             case "Dust" -> dust();
             case "Argent" -> argent();
+            case "Souls" -> souls();
+            case "Crystals" -> crystals();
             default -> throw new IllegalArgumentException(mode);
         }
     }
@@ -67,23 +69,99 @@ public final class TargetMesh {
         }
     }
 
-    // Moving light band with a narrow white centre and a soft falloff on both sides.
+    // Moving light band tracing the Minecraft player skin silhouette (head, torso+arms, and legs).
     private void scan() {
-        float y=.5f+.47f*sin(t*2.35f);
-        float shoulders = Math.clamp(Math.min(y-.35f,.78f-y)*25,0f,1f);
-        float r=radius*(.325f+.25f*shoulders);
-        int tint=ColorUtil.lerp(secondary,primary,y);
-        int edge=color(tint,.8f), core=color(0xffffffff,.98f), clear=ColorUtil.withAlpha(tint,0);
-        float span=glow?.095f:.038f;
-        float px=r,pz=0;
-        for(int i=1;i<=steps;i++) {
-            float a=TAU*i/steps,x=r*cos(a),z=radius*.41f*sin(a);
-            for(int side=-1;side<=1;side+=2) {
-                float y1=y+.009f*side,y2=y+span*side;
-                quad(px,y,pz,core,x,y,z,core,x,y1,z,edge,px,y1,pz,edge);
-                quad(px,y1,pz,edge,x,y1,z,edge,x,y2,z,clear,px,y2,pz,clear);
+        float y = .5f + .47f * sin(t * 2.35f);
+        float sc = radius / .445f;
+        int tint = ColorUtil.lerp(secondary, primary, y);
+        int edge = color(tint, .84f), core = color(0xffffffff, .98f), clear = ColorUtil.withAlpha(tint, 0);
+        float span = glow ? .085f : .036f;
+
+        if (y >= .75f) {
+            drawScanRect(0f, y, .145f * sc, .145f * sc, span, core, edge, clear);
+        } else if (y >= .375f) {
+            drawScanRect(0f, y, .285f * sc, .115f * sc, span, core, edge, clear);
+        } else {
+            float legX = .075f * sc;
+            float legHx = .068f * sc;
+            float legHz = .115f * sc;
+            drawScanRect(-legX, y, legHx, legHz, span, core, edge, clear);
+            drawScanRect(legX, y, legHx, legHz, span, core, edge, clear);
+        }
+    }
+
+    private void drawScanRect(float cx, float y, float hx, float hz, float span, int core, int edge, int clear) {
+        float[] xs = {cx + hx, cx - hx, cx - hx, cx + hx, cx + hx};
+        float[] zs = {hz, hz, -hz, -hz, hz};
+        for (int i = 0; i < 4; i++) {
+            float x0 = xs[i], z0 = zs[i];
+            float x1 = xs[i + 1], z1 = zs[i + 1];
+            for (int side = -1; side <= 1; side += 2) {
+                float y1 = y + .009f * side, y2 = y + span * side;
+                quad(x0, y, z0, core, x1, y, z1, core, x1, y1, z1, edge, x0, y1, z0, edge);
+                quad(x0, y1, z0, edge, x1, y1, z1, edge, x1, y2, z1, clear, x0, y2, z0, clear);
             }
-            px=x;pz=z;
+        }
+    }
+
+    // YouGame-style Souls: 3 helical glowing soul streams with soft trails orbiting the target.
+    private void souls() {
+        int streams = 3;
+        int trailLen = glow ? 18 : 13;
+        float r = radius * .92f;
+        for (int s = 0; s < streams; s++) {
+            float phase = s * TAU / streams;
+            for (int i = trailLen - 1; i >= 0; i--) {
+                float frac = 1f - (float) i / trailLen;
+                float a = t * 2.4f + phase - i * .16f;
+                float y = .50f + .32f * sin(a * .85f + phase);
+                float x = r * cos(a);
+                float z = r * sin(a);
+                int tint = ColorUtil.lerp(secondary, primary, frac);
+                float sz = (.014f + .034f * frac) * (radius / .445f);
+                if (glow && i % 2 == 0) {
+                    disc(x, y, z, sz * 2.2f, sz * 2.2f, color(tint, .22f * frac), ColorUtil.withAlpha(tint, 0), 10);
+                }
+                int headCol = color(ColorUtil.lerp(tint, 0xffffffff, frac * .72f), .92f * frac);
+                int edgeCol = color(tint, .12f * frac);
+                disc(x, y, z, sz, sz, headCol, edgeCol, 10);
+            }
+        }
+    }
+
+    // YouGame-style Crystals: 6 faceted 3D octahedron crystals orbiting & spinning around the target.
+    private void crystals() {
+        int count = 6;
+        float sc = radius / .445f;
+        float orbitR = radius * .95f;
+        for (int i = 0; i < count; i++) {
+            float a = t * 1.45f + i * TAU / count;
+            float cx = orbitR * cos(a);
+            float cz = orbitR * sin(a);
+            float cy = .22f + (i % 3) * .26f + .06f * sin(t * 2.3f + i * 1.4f);
+            float spin = t * 2.8f + i * 1.05f;
+            float w = .042f * sc;
+            float h = .078f * sc;
+
+            if (glow) {
+                disc(cx, cy, cz, w * 2.6f, h * 1.5f, color(primary, .20f), ColorUtil.withAlpha(primary, 0), 10);
+            }
+
+            int base = ColorUtil.lerp(primary, secondary, (float) i / Math.max(1, count - 1));
+            int topTip = color(ColorUtil.lerp(base, 0xffffffff, .65f), .96f);
+            int botTip = color(ColorUtil.lerp(base, 0xff0d101c, .35f), .94f);
+            for (int f = 0; f < 4; f++) {
+                float a0 = spin + f * TAU / 4f;
+                float a1 = spin + (f + 1) * TAU / 4f;
+                float x0 = cx + w * cos(a0), z0 = cz + w * sin(a0);
+                float x1 = cx + w * cos(a1), z1 = cz + w * sin(a1);
+                float shade = .5f + .5f * sin((a0 + a1) * .5f);
+                int sideCol = color(ColorUtil.lerp(base, 0xffffffff, .15f + .45f * shade), .90f);
+                // Upper pyramid facet
+                quad(cx, cy + h, cz, topTip, x0, cy, z0, sideCol, x1, cy, z1, sideCol, cx, cy + h, cz, topTip);
+                // Lower pyramid facet
+                quad(cx, cy - h, cz, botTip, x1, cy, z1, sideCol, x0, cy, z0, sideCol, cx, cy - h, cz, botTip);
+            }
         }
     }
 
