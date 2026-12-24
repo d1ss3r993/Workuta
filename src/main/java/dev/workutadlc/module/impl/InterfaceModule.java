@@ -2183,7 +2183,7 @@ public final class InterfaceModule extends Module {
             }
             float boxH = preview && notices.isEmpty() ? pillH : Math.max(pillH, notices.size() * (pillH + 2.5f) - 2.5f);
             float baseX = drag.resolveX("notifications", boxW * sc, ctx.getLogicalWidth());
-            float baseY = drag.resolveY("notifications", boxH * sc, ctx.getLogicalHeight());
+            float baseY = drag.resolveY("notifications", pillH * sc, ctx.getLogicalHeight());
             float centerX = baseX + boxW * 0.5f;
             drag.recordBounds("notifications", "Notifications", baseX, baseY, boxW * sc, boxH * sc);
 
@@ -2219,7 +2219,7 @@ public final class InterfaceModule extends Module {
                 float smoothY = n.ySpring.update(dt);
                 float alpha = Math.max(0.0f, Math.min(1.0f, anim)) * modAlpha;
                 float scale = 0.88f + 0.12f * Math.min(1.0f, anim);
-                float slideY = (1.0f - Math.min(1.0f, anim)) * 5.0f;
+                float slideY = -(1.0f - Math.min(1.0f, anim)) * 5.0f;
                 float remainingFrac = n.durationMs > 0L ? Mth.clamp(1.0f - (float) age / n.durationMs, 0.0f, 1.0f) : 1.0f;
                 drawSingleNoticePill(ctx, scheme, centerX, smoothY + slideY, pillH, radius, titleSize, badgeSize, dotR,
                         n.title, n.badge, n.type, alpha, scale, remainingFrac);

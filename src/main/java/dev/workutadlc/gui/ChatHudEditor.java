@@ -227,7 +227,7 @@ public final class ChatHudEditor {
 
         boolean gridOn = ui != null && ui.isSnapGrid();
         float gridStep = Math.max(4.0f, ui != null ? ui.getGridSize() : 8.0f);
-        renderToolbar(ctx, scheme, ui, gridOn, gridStep, lw, mx, my, frameAlpha);
+        // Toolbar hidden visually; grid/snap/reset logic remains active.
     }
 
     private void renderToolbar(
