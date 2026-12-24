@@ -1118,6 +1118,61 @@ public final class ElytraTargetModule extends Module {
     }
 
     /**
+     * Combat-optimal flight point:
+     * - Mace drop: climb directly above the target to the lethal fall altitude, then dive onto chest.
+     * - Spear double-pop setup: approach target chest/upper torso directly with lead.
+     * - Fallback: direct intercept toward target center.
+     */
+    public static Vec3 computeCombatAimPoint(
+            Vec3 playerEye, Vec3 playerVel, Vec3 targetPos, double targetHeight, Vec3 targetVel,
+            boolean useMaceDrop, boolean hasSpear, boolean spearCombo,
+            double requiredFall, double climbAlt, double maxLeadDistance
+    ) {
+        if (targetPos == null) {
+            return Vec3.ZERO;
+        }
+        Vec3 vel = targetVel != null ? targetVel : Vec3.ZERO;
+        double eyeY = playerEye != null ? playerEye.y : targetPos.y + 1.62;
+        double playerY = eyeY - 1.62;
+        double curHeightAbove = playerY - targetPos.y;
+        double horizDist = playerEye != null
+                ? Math.hypot(targetPos.x - playerEye.x, targetPos.z - playerEye.z)
+                : 0.0;
+        if (useMaceDrop) {
+            if (shouldStartStraightDive(curHeightAbove, climbAlt, horizDist)) {
+                double diveLead = Mth.clamp(horizDist / 3.0, 0.0, 1.5);
+                Vec3 base = applyLeadLimit(targetPos, vel.scale(diveLead), maxLeadDistance);
+                return base.add(0.0, targetHeight * 0.5, 0.0);
+            }
+            double verticalRate = playerVel != null ? Math.max(0.25, playerVel.y * 0.5 + 0.75) : 0.75;
+            double climbTicks = Math.max(0.0, climbAlt - curHeightAbove) / verticalRate;
+            double leadTicks = Mth.clamp(climbTicks * 0.55, 0.0, 8.0);
+            Vec3 base = applyLeadLimit(targetPos, vel.scale(leadTicks), maxLeadDistance);
+            return new Vec3(base.x, targetPos.y + climbAlt, base.z);
+        }
+        double leadTicks = playerEye != null
+                ? Mth.clamp(playerEye.distanceTo(targetPos) / 12.0, 0.0, 1.5)
+                : 0.5;
+        Vec3 base = applyLeadLimit(targetPos, vel.scale(leadTicks), maxLeadDistance);
+        double aimHeight = hasSpear && spearCombo ? targetHeight * 0.72 + 0.35 : targetHeight * 0.6;
+        return base.add(0.0, aimHeight, 0.0);
+    }
+
+    private static Vec3 applyLeadLimit(Vec3 targetPos, Vec3 leadOffset, double maxLeadDistance) {
+        if (leadOffset == null || leadOffset.lengthSqr() < 1.0E-8) {
+            return targetPos;
+        }
+        if (maxLeadDistance <= 0.0) {
+            return targetPos;
+        }
+        double leadLen = leadOffset.length();
+        if (leadLen > maxLeadDistance) {
+            return targetPos.add(leadOffset.scale(maxLeadDistance / leadLen));
+        }
+        return targetPos.add(leadOffset);
+    }
+
+    /**
      * Translates {@code curBox} from {@code curPos} to {@code resolvedPos}.
      */
     public static AABB resolveTargetBox(AABB curBox, Vec3 curPos, Vec3 resolvedPos) {
@@ -1579,38 +1634,55 @@ public final class ElytraTargetModule extends Module {
             passResetTicks = 5;
         }
         boolean hasMace = ElytraArmorUtil.findAnyItem(inv, Items.MACE) >= 0;
-        boolean maceFlightLogic = hasMace && maceTotemPop.get() && !target.isFallFlying()
-                && ("Smart".equals(flightMode.get()) || "Overfly".equals(flightMode.get()));
-        boolean pursuitActive = elytraLag.get() && player.isFallFlying() && !target.isFallFlying()
-                && dist < 15.0 && !maceFlightLogic;
+        boolean hasSpear = hasAnySpear(inv, player);
+        boolean targetGrounded = !target.isFallFlying();
+        TrackHistory flightHist = histories.get(target.getId());
+        Vec3 targetVel = flightHist != null ? flightHist.velocity : target.getDeltaMovement();
+        boolean combatFlight = targetGrounded
+                && ((hasMace && maceTotemPop.get()) || (hasSpear && spearCombo.get()));
         float tgtYaw;
         float tgtPitch;
-        if (pursuitActive) {
-            Vec3 pursuitTarget = resolvedPos.add(0.0, target.getBbHeight() * 0.65, 0.0);
-            if (elytraPursuit.get()) {
-                TrackHistory hist = histories.get(target.getId());
-                Vec3 tvel = hist != null ? hist.velocity : target.getDeltaMovement();
-                Vec3 tlook = target.getLookAngle();
-                Vec3 predictedPos = predictPursuitTarget(
-                        resolvedPos, tvel, tlook, predictMode.get(), predictBps.get(), predictStrength.get()
-                );
-                Vec3 targetEye = predictedPos.add(0.0, target.getEyeHeight(), 0.0);
-                Vec3 pursuitPoint = computePursuitPoint(
-                        level, player, targetEye, tvel, tlook, player.getEyePosition(), pvel,
-                        silentActive ? silentYaw : player.getYRot(),
-                        silentActive ? silentPitch : player.getXRot(),
-                        lagDistance.get(), pursuitMode.get(), pursuitSide
-                );
-                if (pursuitPoint != null) {
-                    pursuitTarget = pursuitPoint;
-                }
-            }
-            float[] pursuitAngles = computeVelocityPursuitAngles(
-                    player.getEyePosition(), pvel, pursuitTarget,
-                    player.getEyePosition().distanceTo(pursuitTarget)
+        if (evadeTicks > 0) {
+            float[] angles = computeFlightAngles(
+                    flightMode.get(), player.getEyePosition(), pvel, resolvedPos,
+                    target.getBbHeight(), dist, true, evadeSide, orbitAngleRad,
+                    target.isFallFlying(), kaRange, hasMace && maceTotemPop.get()
             );
-            tgtYaw = pursuitAngles[0];
-            tgtPitch = pursuitAngles[1];
+            tgtYaw = angles[0];
+            tgtPitch = angles[1];
+        } else if (combatFlight) {
+            TotemMaceCandidate bestMace = hasMace ? findBestMaceSlotAndStats(inv, target, player) : null;
+            boolean useMaceDrop = bestMace != null && maceTotemPop.get();
+            double requiredFall = 0.0;
+            double climbAlt = 0.0;
+            if (useMaceDrop) {
+                double ceiling = computeCeilingAboveTarget(
+                        level, target.getX(), target.getY(), target.getZ(), totemMaxHeight.get() + 4.0
+                );
+                climbAlt = computeDoublePopClimbAltitude(
+                        bestMace.requiredFall(), spearCombo.get(), hasSpear,
+                        getBestSpearDelayTicks(inv, player), totemMaxHeight.get(), ceiling
+                );
+                requiredFall = bestMace.requiredFall();
+                lastTotemRequiredFall = requiredFall;
+                lastTotemDropAltitude = climbAlt;
+            }
+            double modeScale = "Full Rage".equals(pursuitMode.get()) ? 1.25
+                    : ("Half Rage".equals(pursuitMode.get()) ? 1.0 : 0.8);
+            double maxLead = elytraLag.get() && elytraPursuit.get()
+                    ? lagDistance.get() * modeScale
+                    : 0.0;
+            Vec3 combatAim = computeCombatAimPoint(
+                    player.getEyePosition(), pvel, resolvedPos, target.getBbHeight(), targetVel,
+                    useMaceDrop, hasSpear, spearCombo.get(), requiredFall, climbAlt, maxLead
+            );
+            double zeroLead = useMaceDrop && player.getY() < target.getY() + climbAlt - 1.0 ? 1.0 : 1.6;
+            float[] combatAngles = computeVelocityPursuitAngles(
+                    player.getEyePosition(), pvel, combatAim,
+                    player.getEyePosition().distanceTo(combatAim), zeroLead
+            );
+            tgtYaw = combatAngles[0];
+            tgtPitch = combatAngles[1];
             boolean collided = player.horizontalCollision
                     || !level.noCollision(player, player.getBoundingBox().inflate(0.02));
             if (collided && fireworkCdTicks == 0 && !hasActiveBoostRocket(player)) {
@@ -1619,18 +1691,11 @@ public final class ElytraTargetModule extends Module {
         } else {
             float[] angles = computeFlightAngles(
                     flightMode.get(), player.getEyePosition(), pvel, resolvedPos,
-                    target.getBbHeight(), dist, evadeTicks > 0, evadeSide, orbitAngleRad,
+                    target.getBbHeight(), dist, false, evadeSide, orbitAngleRad,
                     target.isFallFlying(), kaRange, hasMace && maceTotemPop.get()
             );
             tgtYaw = angles[0];
             tgtPitch = angles[1];
-            if (maceFlightLogic) {
-                boolean collided = player.horizontalCollision
-                        || !level.noCollision(player, player.getBoundingBox().inflate(0.02));
-                if (collided && fireworkCdTicks == 0 && !hasActiveBoostRocket(player)) {
-                    tryFireBoostRocket(mc, player, 10);
-                }
-            }
         }
         if (passResetTicks > 0 && !target.isFallFlying() && dist < 7.5 && evadeTicks == 0) {
             tgtYaw = silentActive ? silentYaw : player.getYRot();

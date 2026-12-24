@@ -3833,6 +3833,44 @@ class BindAndModuleTest {
     }
 
     @Test
+    void elytraTargetCombatAimPointPrioritizesLethalMaceAndSpearFlight() {
+        Vec3 eye = new Vec3(0.0, 71.62, 0.0);
+        Vec3 target = new Vec3(10.0, 64.0, 0.0);
+        Vec3 targetVel = new Vec3(0.3, 0.0, 0.0);
+
+        // Climb directly above the moving target to the lethal Mace fall altitude,
+        // with lead capped by the configured lag distance.
+        Vec3 climb = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
+                eye, Vec3.ZERO, target, 1.8, targetVel, true, true, true, 10.0, 18.0, 7.0);
+        assertEquals(82.0, climb.y, 0.01);
+        assertTrue(climb.x > target.x && climb.x <= target.x + 7.0);
+        assertEquals(0.0, climb.z, 0.01);
+
+        // Dive phase: once above the climb altitude inside the dive cone, aim at the
+        // target chest with a short velocity lead instead of flying past it.
+        Vec3 highEye = new Vec3(-0.5, 84.0, 0.0);
+        Vec3 dive = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
+                highEye, new Vec3(0.0, -0.4, 0.0), new Vec3(0.0, 64.0, 0.0), 1.8, targetVel,
+                true, true, true, 10.0, 18.0, 7.0);
+        assertEquals(64.9, dive.y, 0.01);
+        assertTrue(dive.x > 0.0 && dive.x < 0.5);
+
+        // Spear setup: intercept upper torso/chest with lead, not a side/behind orbit point.
+        Vec3 spear = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
+                new Vec3(0.0, 65.62, 0.0), Vec3.ZERO, new Vec3(2.0, 64.0, 0.0), 1.8, targetVel,
+                false, true, true, 0.0, 0.0, 7.0);
+        assertEquals(65.646, spear.y, 0.01);
+        assertTrue(spear.x > 2.0 && spear.x < 2.5);
+        assertEquals(0.0, spear.z, 0.01);
+
+        // Disabling lag/pursuit prediction (maxLead=0) targets the exact current position.
+        Vec3 noLag = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
+                new Vec3(0.0, 65.62, 0.0), Vec3.ZERO, new Vec3(2.0, 64.0, 0.0), 1.8, targetVel,
+                false, true, true, 0.0, 0.0, 0.0);
+        assertEquals(2.0, noLag.x, 0.01);
+    }
+
+    @Test
     void elytraTargetMaceDelayTimingAndDiveSafety() {
         assertEquals(1, dev.workutadlc.module.impl.ElytraTargetModule.computeMaceDelayTicks(0.0));
         assertEquals(1, dev.workutadlc.module.impl.ElytraTargetModule.computeMaceDelayTicks(50.0));
