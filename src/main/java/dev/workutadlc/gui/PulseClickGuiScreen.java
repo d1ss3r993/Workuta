@@ -152,6 +152,12 @@ public final class PulseClickGuiScreen extends Screen {
             M3ThemePreset.AMBER_SUNSET, M3ThemePreset.MINT_FROST, M3ThemePreset.SKY_AZURE
     };
 
+    // Theme switch wave transition
+    private float themeWaveProgress = 1.0f;
+    private float themeWaveX;
+    private float themeWaveY;
+    private int themeWaveColor;
+
     // Search state
     private String searchQuery = "";
     private boolean searchFocused;
@@ -422,6 +428,15 @@ public final class PulseClickGuiScreen extends Screen {
                 if (columnsVisible()) renderColumns(ctx,scheme,alpha,mx,my,dt);
                 else renderClassic(ctx, scheme, alpha, mx, my, dt);
             }
+            if (themeWaveProgress < 1.0f) {
+                themeWaveProgress = Math.min(1.0f, themeWaveProgress + dt * 2.2f);
+                float eased = 1.0f - (float) Math.pow(1.0f - themeWaveProgress, 3.0);
+                float maxR = (float) Math.hypot(ctx.getLogicalWidth(), ctx.getLogicalHeight());
+                float r = eased * maxR;
+                float waveAlpha = (1.0f - eased) * 0.42f * alpha;
+                ctx.fillCircle(themeWaveX, themeWaveY, r, ColorUtil.scaleAlpha(themeWaveColor, waveAlpha));
+                ctx.strokeCircle(themeWaveX, themeWaveY, r, 2.5f, ColorUtil.scaleAlpha(scheme.primary(), (1.0f - eased) * 0.65f * alpha));
+            }
             ctx.popTransform();
             renderDescription(ctx, scheme, mouseX, mouseY, alpha, dt);
             if (minecraft.gui.screen() == this) {
@@ -444,7 +459,10 @@ public final class PulseClickGuiScreen extends Screen {
         lastWinW = w;
         lastWinH = h;
         boolean profile = dialog == Dialog.PROFILE;
-        ctx.drawElevationShadow(x, y, w, h, 14, 4, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
+        // Depth scrim & blur backdrop over the underlying menu so the modal floats cleanly above it
+        ctx.fillRect(0, 0, ctx.getLogicalWidth(), ctx.getLogicalHeight(), ColorUtil.scaleAlpha(0xFF000000, 0.48f * alpha));
+        ctx.fillRoundedRect(x - 6, y - 6, w + 12, h + 12, 18, ColorUtil.scaleAlpha(scheme.surface(), 0.25f * alpha));
+        ctx.drawElevationShadow(x, y, w, h, 14, 5, ColorUtil.scaleAlpha(scheme.shadow(), Math.min(1.0f, alpha * 1.25f)));
         ctx.drawPanel(x, y, w, h, 14, scheme.surface(), alpha);
         ctx.strokePanel(x, y, w, h, 14, .8f, ColorUtil.scaleAlpha(scheme.outlineVariant(), alpha));
         ctx.drawIcon(profile ? PulseIcon.PLAYER : PulseIcon.CONFIGS, x + 21, y + 20, 14,
@@ -765,18 +783,10 @@ public final class PulseClickGuiScreen extends Screen {
         }
         renderDock(ctx,scheme,x+12,y+407,512,hx,hy,alpha,dt);
         float side=split+11;
-        ctx.fillRoundedRect(side,y+12,210,32,8,ColorUtil.scaleAlpha(scheme.onSurface(),.055f*alpha));
-        ctx.strokeRoundedRect(side,y+12,210,32,8,.65f,edge);
-        ThemeEmblemRenderer.drawClientAvatarBadge(ctx,scheme,side+6,y+17,22,10,alpha);
-        String user=minecraft.player==null?"WorkutaDLC":minecraft.player.getName().getString();
-        ctx.drawBoldText(ctx.truncateText(user,140,10,true),side+35,y+16,10,ColorUtil.scaleAlpha(scheme.onSurface(),alpha));
-        MenuFrame.label(ctx,"WorkutaDLC  /  Fabric 26.3",side+35,y+35,7.5f,ColorUtil.scaleAlpha(scheme.primary(),alpha));
-        ctx.drawIcon(PulseIcon.MISC,side+193,y+28,13,ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha));
-        hitRects.add(new HitRect(side,y+12,210,32,()->minecraft.gui.setScreen(profile(this)),null));
         if(expandedModule!=null && !wardrobe) {
-            renderInspector(ctx,scheme,side,y+54,210,386,hx,hy,alpha,dt);
+            renderInspector(ctx,scheme,side,y+12,210,386,hx,hy,alpha,dt);
         } else if(classicPreview()) {
-            renderPreview(ctx,scheme,side,y+54,210,386,alpha,hx,false);
+            renderPreview(ctx,scheme,side,y+12,210,386,alpha,hx,false);
         } else {
             int ink=ColorUtil.scaleAlpha(scheme.onSurface(),alpha);
             int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
@@ -825,8 +835,15 @@ public final class PulseClickGuiScreen extends Screen {
                     if(enabled>0) ctx.fillPill(side+30,y+258,150f*enabled/visibleModules.size(),3,accent);
                 }
             }
-            quickPalette(ctx,scheme,side,y+358,210,hx,hy,alpha,dt);
         }
+        ctx.fillRoundedRect(side,y+408,210,32,8,ColorUtil.scaleAlpha(scheme.onSurface(),.055f*alpha));
+        ctx.strokeRoundedRect(side,y+408,210,32,8,.65f,edge);
+        ThemeEmblemRenderer.drawClientAvatarBadge(ctx,scheme,side+6,y+413,22,10,alpha);
+        String user=minecraft.player==null?"WorkutaDLC":minecraft.player.getName().getString();
+        ctx.drawBoldText(ctx.truncateText(user,140,10,true),side+35,y+412,10,ColorUtil.scaleAlpha(scheme.onSurface(),alpha));
+        MenuFrame.label(ctx,"WorkutaDLC  /  Fabric 26.3",side+35,y+431,7.5f,ColorUtil.scaleAlpha(scheme.primary(),alpha));
+        ctx.drawIcon(PulseIcon.MISC,side+193,y+424,13,ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha));
+        hitRects.add(new HitRect(side,y+408,210,32,()->minecraft.gui.setScreen(profile(this)),null));
         Iterator<RippleEffect> it = ripples.iterator();
         while (it.hasNext()) {
             RippleEffect r = it.next();
@@ -959,6 +976,10 @@ public final class PulseClickGuiScreen extends Screen {
         }
         hitRects.add(new HitRect(x,y,39,35,()->{
             theme.toggleDarkMode();
+            themeWaveX = x + 20;
+            themeWaveY = y + 17;
+            themeWaveColor = theme.getScheme().surface();
+            themeWaveProgress = 0.0f;
             PulseConfig.getInstance().markDirty();
             playUiClick();
         },null));
@@ -2504,7 +2525,16 @@ public final class PulseClickGuiScreen extends Screen {
                 ctx.drawIcon(PulseIcon.CHECK, tx + tileW - 8.0f, ty + 8.0f, 5.2f * actT, ColorUtil.scaleAlpha(scheme.surface(), alpha * actT));
             }
             if (doScale) {
-                ctx.popTransform();
+                if (themeWaveProgress < 1.0f) {
+                themeWaveProgress = Math.min(1.0f, themeWaveProgress + dt * 2.2f);
+                float eased = 1.0f - (float) Math.pow(1.0f - themeWaveProgress, 3.0);
+                float maxR = (float) Math.hypot(ctx.getLogicalWidth(), ctx.getLogicalHeight());
+                float r = eased * maxR;
+                float waveAlpha = (1.0f - eased) * 0.42f * alpha;
+                ctx.fillCircle(themeWaveX, themeWaveY, r, ColorUtil.scaleAlpha(themeWaveColor, waveAlpha));
+                ctx.strokeCircle(themeWaveX, themeWaveY, r, 2.5f, ColorUtil.scaleAlpha(scheme.primary(), (1.0f - eased) * 0.65f * alpha));
+            }
+            ctx.popTransform();
             }
 
             hitRects.add(new HitRect(tx, ty, tileW, tileH, () -> {

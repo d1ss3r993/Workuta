@@ -167,10 +167,10 @@ public final class InterfaceModule extends Module {
     private final NumberSetting effectSeconds = addSetting(new NumberSetting(
             "Effect Time", "Seconds before effect expiry warning", 3.0, 15.0, 1.0, 5.0, "s"
     ), () -> hudElements.isSelected("Notifications") && alerts.isSelected("Окончание эффектов"));
-    private final ModeSetting hudStyle = addSetting(new ModeSetting(
-            "HUD Style", "Expressive uses soft elevation; Compact tightens spacing further",
-            List.of("Expressive", "Compact"), "Expressive"
-    ));
+    private final ModeSetting hudStyle = new ModeSetting(
+            "HUD Style", "Always compact spacing",
+            List.of("Compact"), "Compact"
+    );
     private final BooleanSetting snapGrid = addSetting(new BooleanSetting(
             "Snap Grid", "Snap HUD elements to grid lines when dragging in chat", true
     ));
@@ -699,7 +699,7 @@ public final class InterfaceModule extends Module {
         Minecraft mc = Minecraft.getInstance();
         M3ThemeManager theme = M3ThemeManager.getInstance();
         M3ColorScheme scheme = theme.getScheme();
-        boolean expressive = hudStyle.is("Expressive");
+        boolean expressive = false;
         float sc = hudScale.getFloat();
         float modAlpha = editorPreview ? 1.0f : Math.max(0.0f, Math.min(1.0f, getToggleAnim().getValue()));
         if (modAlpha <= 0.02f) {

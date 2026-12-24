@@ -33,7 +33,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.PiercingWeapon;
+import dev.workutadlc.mixin.MinecraftAttackInvoker;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -800,26 +803,14 @@ public final class KillAuraModule extends Module {
             }
         }
 
-        boolean resetSprint = options.isSelected("Sprint Reset") && player.isSprinting();
-        if (resetSprint) {
-            if (player.connection != null) {
-                player.connection.send(new ServerboundPlayerCommandPacket(
-                        player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
-                ));
-            }
-            player.setSprinting(false);
-        }
-
         try {
-            final ItemStack weapon = held;
             withSilentPacketRotation(player, () -> {
-                PiercingWeapon pw = weapon.get(DataComponents.PIERCING_WEAPON);
-                if (pw != null && !player.getCooldowns().isOnCooldown(weapon)) {
-                    mc.gameMode.piercingAttack(weapon.getAttackAnimation(), pw);
-                } else {
-                    mc.gameMode.attack(player, target);
-                    ItemStack activeWeapon = player.getInventory().getSelectedItem();
-                    player.swing(InteractionHand.MAIN_HAND, activeWeapon.getAttackAnimation(), false);
+                HitResult savedHitResult = mc.hitResult;
+                try {
+                    mc.hitResult = new EntityHitResult(target, target.getBoundingBox().getCenter());
+                    ((MinecraftAttackInvoker) (Object) mc).workutadlc$invokeStartAttack();
+                } finally {
+                    mc.hitResult = savedHitResult;
                 }
             });
         } finally {
