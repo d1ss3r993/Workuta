@@ -19,8 +19,8 @@ class CosmeticCatalogTest {
     }
 
     @Test void importedPackContentIsAbsent() {
-        assertEquals(145, entries().size());
-        assertTrue(entries().stream().allMatch(e -> e.index >= 14 && e.index <= 167));
+        assertEquals(146, entries().size());
+        assertTrue(entries().stream().allMatch(e -> e.index >= 14 && e.index <= 168));
     }
 
     @Test void hoverDoesNotChangeEquippedItemsAndSelectionsRoundTrip() {

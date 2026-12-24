@@ -16,7 +16,7 @@ public final class CosmeticCatalog {
 
     static {
         for (Audience audience : Audience.values()) outfits.put(audience, new LinkedHashMap<>());
-        for (int id = 14; id <= 167; id++) {
+        for (int id = 14; id <= 168; id++) {
             String file = "/assets/workutadlc/cosmetics/models/cosmetic_" + id + ".json";
             try (var in = CosmeticCatalog.class.getResourceAsStream(file)) {
                 if (in == null) continue;
