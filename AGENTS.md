@@ -7,3 +7,4 @@
    - **Prism Launcher**: `C:\Users\D1ss3r993\AppData\Roaming\PrismLauncher\instances\Fabulously.Optimized-v15.0.0-beta.5\minecraft\mods\WorkutaDLC.jar` (`%APPDATA%\PrismLauncher\instances\Fabulously.Optimized-v15.0.0-beta.5\minecraft\mods\WorkutaDLC.jar`)
    - **Lunar Client**: `C:\Users\D1ss3r993\.lunarclient\profiles\26\mods\fabric-26.3\WorkutaDLC.jar` (`%USERPROFILE%\.lunarclient\profiles\26\mods\fabric-26.3\WorkutaDLC.jar`)
 4. **Post-Deploy Verification**: Always verify both destination `WorkutaDLC.jar` files exist and match `C:\Users\D1ss3r993\Documents\minecraft\Workuta.2\build\libs\WorkutaDLC.jar` (exact byte size / SHA-256) before finishing.
+5. **Always Commit & Summarize**: After every completed task/change, always stage and commit the changes to Git (`git add` + `git commit` with a clear message describing what was done), push to `origin main`, and write a concise summary of what was done.
