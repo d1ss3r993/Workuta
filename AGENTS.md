@@ -2,7 +2,7 @@
 
 ## Project Overview
 **WorkutaDLC** (`id: workutadlc`) is a client-side **Fabric** mod for **Minecraft ~26.3** targeting **Java 25+**.
-It implements a Material You Expressive client interface with custom SDF rendering, DPI scaling, a bind/keybind system, configs, cosmetics, neuro/combat/movement/visual modules, and custom shaders/themes.
+It implements a custom client interface with SDF rendering, DPI scaling, a bind/keybind system, configs, cosmetics, neuro/combat/movement/visual modules, and custom shaders/themes.
 
 - **Entrypoint**: `dev.workutadlc.WorkutaDLCClient` (`src/main/resources/fabric.mod.json`)
 - **Mixins**: `workutadlc.mixins.json`, `killeffect.mixins.json`
@@ -21,7 +21,7 @@ It implements a Material You Expressive client interface with custom SDF renderi
 - `module/` — Client modules (combat, movement, render/visuals, misc, Discord RPC, etc.).
 - `neuro/` — Neuro/AI-assisted module logic and models.
 - `render/` — Custom SDF rendering, glass/blur, symbol atlas, target meshes, and spring animations (`anim/`).
-- `theme/` — Material You tonal palettes, interface styles, seasonal themes, menu backdrops, and anime mascots.
+- `theme/` — Tonal palettes, interface styles, seasonal themes, menu backdrops, and anime mascots.
 - `util/` — Shared client utilities.
 
 ## Resources, Tests & Tools

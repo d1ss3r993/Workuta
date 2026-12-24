@@ -2,7 +2,7 @@
 
 # WorkutaDLC
 
-**Клиентский мод в стиле Material You Expressive для Fabric 26.3**
+**Клиентский мод для Fabric 26.3**
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.3-62B47A?style=for-the-badge)](https://www.minecraft.net/)
 [![Fabric](https://img.shields.io/badge/Fabric_Loader-0.20.1-DBD0B4?style=for-the-badge)](https://fabricmc.net/)
@@ -15,7 +15,7 @@
 
 ## ✨ Возможности
 
-- **Material You Expressive UI** — тональные палитры, сезонные темы, кастомное главное меню и экран загрузки, аниме-маскоты и плавные spring-анимации.
+- **Кастомный UI** — тональные палитры, сезонные темы, кастомное главное меню и экран загрузки, аниме-маскоты и плавные spring-анимации.
 - **Кастомный SDF-рендеринг** — RenderPearl SDF, эффекты стекла и размытия, атлас символов, target mesh и собственные шейдеры.
 - **DPI-масштабирование и HUD-редактор** — перетаскиваемый HUD (`HudDragManager`), редактор чата и предпросмотр ESP.
 - **Система биндов и конфигов** — гибкие режимы биндов (`BindManager`, `BindMode`) и управление конфигурациями (`ConfigManager`, `PulseConfig`).
@@ -40,7 +40,7 @@ src/main/java/dev/workutadlc/
 ├── module/                 # Модули клиента
 ├── neuro/                  # Логика и модели neuro-модулей
 ├── render/                 # SDF-рендеринг, шейдеры, анимации
-├── theme/                  # Палитры Material You и маскоты
+├── theme/                  # Палитры и маскоты
 └── util/                   # Общие утилиты
 ```
 
