@@ -40,15 +40,16 @@ public final class CustomAim extends AuraAimStrategy {
         Rotation rotation = AimRotation.playerRotation(player);
         Vec3 eye = player.getEyePosition();
         AABB box = livingEntity.getBoundingBox();
-        List<Vec3> points = CustomRotationProfile.multiPoints(box, this.env.customAimPoints());
-        int hold = this.env.customPointHold();
+        CustomRotationProfile profile = this.env.customProfile();
+        List<Vec3> points = profile.multiPoints(box);
+        int hold = profile.pointHoldInt();
         int index = CustomRotationProfile.multiPointIndex(points.size(), player.tickCount, hold);
         Vec3 aimPoint = points.get(index);
         Rotation desired = Rotation.between(eye, aimPoint);
         float distanceNorm = Mth.clamp((float) (eye.distanceTo(aimPoint) / Math.max(0.5, this.env.attackRange())), 0.0f, 1.0f);
         boolean canStart = this.env.canStartAttack(client, player, livingEntity);
 
-        CustomRotationProfile.StepResult step = this.env.customProfile().step(
+        CustomRotationProfile.StepResult step = profile.step(
                 rotation.yaw(),
                 rotation.pitch(),
                 desired.yaw(),

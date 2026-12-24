@@ -8,12 +8,14 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * User-editable curve set and multi-point sampler used by the "Custom" KillAura rotation.
- * The curves are stored as five control points each and evaluated with Catmull-Rom interpolation.
+ * User-editable curve set, easing/interpolation settings and multi-point sampler used by the
+ * "Custom" KillAura rotation. Curves are stored as five control points each and evaluated with
+ * Catmull-Rom interpolation.
  */
 public final class CustomRotationProfile {
     public static final int CURVE_POINTS = 5;
@@ -25,6 +27,29 @@ public final class CustomRotationProfile {
 
     public static final List<String> CURVE_NAMES = List.of("Yaw Gain", "Pitch Gain", "Speed", "Noise");
     public static final List<String> AIM_ZONES = List.of("Head", "Torso", "Arms", "Legs", "Feet", "Sides");
+    public static final List<String> EASINGS = List.of(
+            "Linear", "Ease In", "Ease Out", "Ease In Out", "Sine",
+            "Sigmoid", "Smoothstep", "Expo", "Back", "Elastic"
+    );
+
+    public static final float MIN_YAW_ACCEL = 0.0f;
+    public static final float MAX_YAW_ACCEL = 1.0f;
+    public static final float MIN_PITCH_ACCEL = 0.0f;
+    public static final float MAX_PITCH_ACCEL = 1.0f;
+    public static final float MIN_INTERP_SPEED = 0.2f;
+    public static final float MAX_INTERP_SPEED = 2.0f;
+    public static final float MIN_SMOOTHNESS = 0.0f;
+    public static final float MAX_SMOOTHNESS = 0.9f;
+    public static final float MIN_SPEED = 2.0f;
+    public static final float MAX_SPEED_MIN = 40.0f;
+    public static final float MIN_SPEED_MAX = 20.0f;
+    public static final float MAX_SPEED_MAX = 180.0f;
+    public static final float MIN_OVERSHOOT = 0.0f;
+    public static final float MAX_OVERSHOOT = 1.0f;
+    public static final float MIN_NO_STOP = 0.0f;
+    public static final float MAX_NO_STOP = 1.0f;
+    public static final float MIN_POINT_HOLD = 1.0f;
+    public static final float MAX_POINT_HOLD = 20.0f;
 
     private static final float[][] DEFAULTS = {
             {0.18f, 0.32f, 0.48f, 0.66f, 0.88f},
@@ -33,9 +58,34 @@ public final class CustomRotationProfile {
             {0.12f, 0.28f, 0.42f, 0.24f, 0.08f}
     };
 
+    private static final String DEFAULT_EASING = "Ease Out";
+    private static final float DEFAULT_YAW_ACCEL = 0.55f;
+    private static final float DEFAULT_PITCH_ACCEL = 0.50f;
+    private static final float DEFAULT_INTERP_SPEED = 1.0f;
+    private static final float DEFAULT_SMOOTHNESS = 0.20f;
+    private static final float DEFAULT_MIN_SPEED = 8.0f;
+    private static final float DEFAULT_MAX_SPEED = 120.0f;
+    private static final float DEFAULT_OVERSHOOT = 0.5f;
+    private static final float DEFAULT_NO_STOP = 0.35f;
+    private static final float DEFAULT_POINT_HOLD = 6.0f;
+
     private static final CustomRotationProfile INSTANCE = new CustomRotationProfile();
 
     private final float[][] curves = new float[CURVE_COUNT][CURVE_POINTS];
+    private final Set<String> aimZones = new LinkedHashSet<>();
+    private String easing = DEFAULT_EASING;
+    private float yawAccel = DEFAULT_YAW_ACCEL;
+    private float pitchAccel = DEFAULT_PITCH_ACCEL;
+    private float interpSpeed = DEFAULT_INTERP_SPEED;
+    private float smoothness = DEFAULT_SMOOTHNESS;
+    private float minSpeed = DEFAULT_MIN_SPEED;
+    private float maxSpeed = DEFAULT_MAX_SPEED;
+    private boolean noStop = false;
+    private float noStopStrength = DEFAULT_NO_STOP;
+    private boolean overshoot = false;
+    private float overshootAmount = DEFAULT_OVERSHOOT;
+    private boolean wholeHitbox = false;
+    private float pointHold = DEFAULT_POINT_HOLD;
 
     public record StepResult(
             Rotation rotation,
@@ -63,6 +113,21 @@ public final class CustomRotationProfile {
         for (int i = 0; i < CURVE_COUNT; i++) {
             System.arraycopy(other.curves[i], 0, this.curves[i], 0, CURVE_POINTS);
         }
+        this.easing = other.easing;
+        this.yawAccel = other.yawAccel;
+        this.pitchAccel = other.pitchAccel;
+        this.interpSpeed = other.interpSpeed;
+        this.smoothness = other.smoothness;
+        this.minSpeed = other.minSpeed;
+        this.maxSpeed = other.maxSpeed;
+        this.noStop = other.noStop;
+        this.noStopStrength = other.noStopStrength;
+        this.overshoot = other.overshoot;
+        this.overshootAmount = other.overshootAmount;
+        this.wholeHitbox = other.wholeHitbox;
+        this.pointHold = other.pointHold;
+        this.aimZones.clear();
+        this.aimZones.addAll(other.aimZones);
     }
 
     public synchronized void resetCurve(int curve) {
@@ -72,10 +137,33 @@ public final class CustomRotationProfile {
         System.arraycopy(DEFAULTS[curve], 0, this.curves[curve], 0, CURVE_POINTS);
     }
 
-    public synchronized void resetAll() {
+    public synchronized void resetCurves() {
         for (int i = 0; i < CURVE_COUNT; i++) {
             System.arraycopy(DEFAULTS[i], 0, this.curves[i], 0, CURVE_POINTS);
         }
+    }
+
+    public synchronized void resetSettings() {
+        this.easing = DEFAULT_EASING;
+        this.yawAccel = DEFAULT_YAW_ACCEL;
+        this.pitchAccel = DEFAULT_PITCH_ACCEL;
+        this.interpSpeed = DEFAULT_INTERP_SPEED;
+        this.smoothness = DEFAULT_SMOOTHNESS;
+        this.minSpeed = DEFAULT_MIN_SPEED;
+        this.maxSpeed = DEFAULT_MAX_SPEED;
+        this.noStop = false;
+        this.noStopStrength = DEFAULT_NO_STOP;
+        this.overshoot = false;
+        this.overshootAmount = DEFAULT_OVERSHOOT;
+        this.wholeHitbox = false;
+        this.pointHold = DEFAULT_POINT_HOLD;
+        this.aimZones.clear();
+        this.aimZones.addAll(List.of("Head", "Torso", "Arms", "Legs"));
+    }
+
+    public synchronized void resetAll() {
+        resetCurves();
+        resetSettings();
     }
 
     public synchronized float[] curve(int curve) {
@@ -106,6 +194,151 @@ public final class CustomRotationProfile {
         return sample(this.curves[curve], x);
     }
 
+    public synchronized String easing() {
+        return this.easing;
+    }
+
+    public synchronized void setEasing(String easingMode) {
+        if (easingMode == null || !EASINGS.contains(easingMode)) {
+            return;
+        }
+        this.easing = easingMode;
+    }
+
+    public synchronized float yawAccel() {
+        return this.yawAccel;
+    }
+
+    public synchronized void setYawAccel(float value) {
+        this.yawAccel = Mth.clamp(value, MIN_YAW_ACCEL, MAX_YAW_ACCEL);
+    }
+
+    public synchronized float pitchAccel() {
+        return this.pitchAccel;
+    }
+
+    public synchronized void setPitchAccel(float value) {
+        this.pitchAccel = Mth.clamp(value, MIN_PITCH_ACCEL, MAX_PITCH_ACCEL);
+    }
+
+    public synchronized float interpSpeed() {
+        return this.interpSpeed;
+    }
+
+    public synchronized void setInterpSpeed(float value) {
+        this.interpSpeed = Mth.clamp(value, MIN_INTERP_SPEED, MAX_INTERP_SPEED);
+    }
+
+    public synchronized float smoothness() {
+        return this.smoothness;
+    }
+
+    public synchronized void setSmoothness(float value) {
+        this.smoothness = Mth.clamp(value, MIN_SMOOTHNESS, MAX_SMOOTHNESS);
+    }
+
+    public synchronized float minSpeed() {
+        return this.minSpeed;
+    }
+
+    public synchronized void setMinSpeed(float value) {
+        this.minSpeed = Mth.clamp(value, MIN_SPEED, MAX_SPEED_MIN);
+        if (this.maxSpeed <= this.minSpeed + 1.0f) {
+            this.maxSpeed = Math.min(MAX_SPEED_MAX, this.minSpeed + 1.0f);
+        }
+    }
+
+    public synchronized float maxSpeed() {
+        return this.maxSpeed;
+    }
+
+    public synchronized void setMaxSpeed(float value) {
+        this.maxSpeed = Mth.clamp(value, MIN_SPEED_MAX, MAX_SPEED_MAX);
+        if (this.maxSpeed <= this.minSpeed + 1.0f) {
+            this.minSpeed = Math.max(MIN_SPEED, this.maxSpeed - 1.0f);
+        }
+    }
+
+    public synchronized boolean noStop() {
+        return this.noStop;
+    }
+
+    public synchronized void setNoStop(boolean value) {
+        this.noStop = value;
+    }
+
+    public synchronized float noStopStrength() {
+        return this.noStopStrength;
+    }
+
+    public synchronized void setNoStopStrength(float value) {
+        this.noStopStrength = Mth.clamp(value, MIN_NO_STOP, MAX_NO_STOP);
+    }
+
+    public synchronized boolean overshoot() {
+        return this.overshoot;
+    }
+
+    public synchronized void setOvershoot(boolean value) {
+        this.overshoot = value;
+    }
+
+    public synchronized float overshootAmount() {
+        return this.overshootAmount;
+    }
+
+    public synchronized void setOvershootAmount(float value) {
+        this.overshootAmount = Mth.clamp(value, MIN_OVERSHOOT, MAX_OVERSHOOT);
+    }
+
+    public synchronized boolean wholeHitbox() {
+        return this.wholeHitbox;
+    }
+
+    public synchronized void setWholeHitbox(boolean value) {
+        this.wholeHitbox = value;
+    }
+
+    public synchronized float pointHoldValue() {
+        return this.pointHold;
+    }
+
+    public synchronized void setPointHold(float value) {
+        this.pointHold = Mth.clamp(value, MIN_POINT_HOLD, MAX_POINT_HOLD);
+    }
+
+    public synchronized int pointHoldInt() {
+        return Math.max(1, Math.round(this.pointHold));
+    }
+
+    public synchronized Set<String> aimZones() {
+        return Set.copyOf(this.aimZones);
+    }
+
+    public synchronized boolean isAimZoneSelected(String zone) {
+        return zone != null && this.aimZones.contains(zone);
+    }
+
+    public synchronized void toggleAimZone(String zone) {
+        if (zone == null || !AIM_ZONES.contains(zone)) {
+            return;
+        }
+        if (!this.aimZones.remove(zone)) {
+            this.aimZones.add(zone);
+        }
+    }
+
+    public synchronized void setAimZones(Set<String> zones) {
+        this.aimZones.clear();
+        if (zones != null) {
+            for (String zone : AIM_ZONES) {
+                if (zones.contains(zone)) {
+                    this.aimZones.add(zone);
+                }
+            }
+        }
+    }
+
     /** Catmull-Rom evaluation over evenly spaced control points, clamped to [0, 1]. */
     public static float sample(float[] curve, float x) {
         if (curve == null || curve.length == 0) {
@@ -132,6 +365,69 @@ public final class CustomRotationProfile {
         return Mth.clamp(value, 0.0f, 1.0f);
     }
 
+    /** Easing functions used to shape interpolation progress. Back/Elastic may overshoot 1. */
+    public static float ease(float t, String easingMode) {
+        float x = Mth.clamp(t, 0.0f, 1.0f);
+        String mode = easingMode == null ? "Linear" : easingMode;
+        return switch (mode) {
+            case "Ease In" -> x * x;
+            case "Ease Out" -> 1.0f - (1.0f - x) * (1.0f - x);
+            case "Ease In Out" -> x < 0.5f
+                    ? 2.0f * x * x
+                    : 1.0f - (float) Math.pow(-2.0f * x + 2.0f, 2.0f) * 0.5f;
+            case "Sine" -> 0.5f - 0.5f * (float) Math.cos(Math.PI * x);
+            case "Sigmoid" -> {
+                float k = 10.0f;
+                float low = 1.0f / (1.0f + (float) Math.exp(k * 0.5f));
+                float high = 1.0f / (1.0f + (float) Math.exp(-k * 0.5f));
+                yield ((1.0f / (1.0f + (float) Math.exp(-k * (x - 0.5f)))) - low) / (high - low);
+            }
+            case "Smoothstep" -> x * x * (3.0f - 2.0f * x);
+            case "Expo" -> x <= 0.0f ? 0.0f : (x >= 1.0f ? 1.0f : 1.0f - (float) Math.pow(2.0f, -10.0f * x));
+            case "Back" -> {
+                float c1 = 1.70158f;
+                float c3 = c1 + 1.0f;
+                float u = x - 1.0f;
+                yield 1.0f + c3 * u * u * u + c1 * u * u;
+            }
+            case "Elastic" -> {
+                if (x <= 0.0f) {
+                    yield 0.0f;
+                }
+                if (x >= 1.0f) {
+                    yield 1.0f;
+                }
+                float c4 = (2.0f * (float) Math.PI) / 3.0f;
+                yield (float) Math.pow(2.0f, -10.0f * x)
+                        * (float) Math.sin((x * 10.0f - 0.75f) * c4) + 1.0f;
+            }
+            default -> x;
+        };
+    }
+
+    private static float shapeAcceleration(float factor, float acceleration) {
+        float t = Mth.clamp(factor, 0.0f, 1.5f);
+        if (t > 1.0f) {
+            return t;
+        }
+        float boosted = 1.0f - (1.0f - t) * (1.0f - t);
+        return Mth.lerp(Mth.clamp(acceleration, 0.0f, 1.0f), t, boosted);
+    }
+
+    private static float applyNoStop(float step, float delta, float minStep, float phase, float freq, float offset) {
+        if (minStep <= 0.0f || Math.abs(delta) > 4.5f) {
+            return step;
+        }
+        float wave = (float) Math.sin(phase * freq + offset);
+        float magnitude = minStep * (0.55f + 0.45f * Math.abs(wave));
+        if (Math.abs(step) >= minStep) {
+            float sign = Math.signum(step);
+            return sign * (Math.abs(step) + wave * minStep * 0.18f);
+        }
+        float sign = wave >= 0.0f ? 1.0f : -1.0f;
+        return sign * magnitude;
+    }
+
     public synchronized StepResult step(
             float curYaw,
             float curPitch,
@@ -146,11 +442,23 @@ public final class CustomRotationProfile {
         float dPitch = clampedTgtPitch - curPitch;
         float error = (float) Math.min(1.0, Math.hypot(dYaw, dPitch) / 160.0);
 
-        float yawGain = Mth.lerp(evaluate(YAW_CURVE, error), 0.06f, 0.96f);
-        float pitchGain = Mth.lerp(evaluate(PITCH_CURVE, error), 0.05f, 0.92f);
+        String easingMode = this.easing;
+        float rampScale = Mth.lerp(this.smoothness, 1.15f, 0.62f) * this.interpSpeed;
 
-        float speedNorm = evaluate(SPEED_CURVE, Mth.clamp(distanceNorm, 0.0f, 1.0f));
-        float maxYawStep = Mth.lerp(speedNorm, 8.0f, 120.0f);
+        float yawFactor = ease(evaluate(YAW_CURVE, error), easingMode);
+        yawFactor = shapeAcceleration(yawFactor, this.yawAccel) * rampScale;
+        float pitchFactor = ease(evaluate(PITCH_CURVE, error), easingMode);
+        pitchFactor = shapeAcceleration(pitchFactor, this.pitchAccel) * rampScale;
+
+        float yawGain = Mth.clamp(Mth.lerp(yawFactor, 0.06f, 0.96f), 0.02f, 1.35f);
+        float pitchGain = Mth.clamp(Mth.lerp(pitchFactor, 0.05f, 0.92f), 0.02f, 1.35f);
+
+        float speedNorm = ease(evaluate(SPEED_CURVE, Mth.clamp(distanceNorm, 0.0f, 1.0f)), easingMode);
+        speedNorm = Mth.clamp(shapeAcceleration(speedNorm, this.yawAccel) * Mth.lerp(this.smoothness, 1.10f, 0.68f),
+                0.0f, 1.0f);
+        float minSpd = Mth.clamp(this.minSpeed, MIN_SPEED, MAX_SPEED_MIN);
+        float maxSpd = Math.max(minSpd + 1.0f, Mth.clamp(this.maxSpeed, MIN_SPEED_MAX, MAX_SPEED_MAX));
+        float maxYawStep = Mth.lerp(speedNorm, minSpd, maxSpd);
         float maxPitchStep = maxYawStep * 0.72f;
 
         float phaseNorm = ((phase * 0.045f) % 1.0f + 1.0f) % 1.0f;
@@ -163,16 +471,30 @@ public final class CustomRotationProfile {
         stepYaw = Mth.clamp(stepYaw, -maxYawStep, maxYawStep);
         stepPitch = Mth.clamp(stepPitch, -maxPitchStep, maxPitchStep);
 
+        if (this.overshoot) {
+            float proximity = 1.0f - error;
+            float pulse = 0.75f + 0.25f * (float) Math.sin(phase * 0.41f);
+            float boost = this.overshootAmount * (0.35f + 1.65f * proximity) * pulse;
+            stepYaw *= 1.0f + boost * 2.2f;
+            stepPitch *= 1.0f + boost * 1.7f;
+        }
+
+        if (this.noStop) {
+            float strength = this.noStopStrength;
+            stepYaw = applyNoStop(stepYaw, dYaw, strength * 2.2f, phase, 0.23f, 0.4f);
+            stepPitch = applyNoStop(stepPitch, dPitch, strength * 1.4f, phase, 0.19f, 1.3f);
+        }
+
         double s = Mth.clamp(sensitivity, 0.05, 2.0) * 0.6 + 0.2;
         double gcd = s * s * s * 8.0 * 0.15;
         if (gcd > 1.0e-5) {
             stepYaw = (float) (Math.round(stepYaw / gcd) * gcd);
             stepPitch = (float) (Math.round(stepPitch / gcd) * gcd);
-            if (Math.abs(stepYaw) < 1.0e-5 && Math.abs(dYaw) > gcd * 0.75) {
-                stepYaw = Math.copySign((float) gcd, dYaw);
+            if (Math.abs(stepYaw) < 1.0e-5 && (Math.abs(dYaw) > gcd * 0.75 || this.noStop)) {
+                stepYaw = Math.copySign((float) gcd, dYaw != 0.0f ? dYaw : 1.0f);
             }
-            if (Math.abs(stepPitch) < 1.0e-5 && Math.abs(dPitch) > gcd * 0.75) {
-                stepPitch = Math.copySign((float) gcd, dPitch);
+            if (Math.abs(stepPitch) < 1.0e-5 && (Math.abs(dPitch) > gcd * 0.75 || this.noStop)) {
+                stepPitch = Math.copySign((float) gcd, dPitch != 0.0f ? dPitch : 1.0f);
             }
         }
 
@@ -205,8 +527,16 @@ public final class CustomRotationProfile {
 
     /** Builds the active multi-point aim cloud across the selected hitbox zones. */
     public static List<Vec3> multiPoints(AABB box, Set<String> zones) {
+        return multiPoints(box, zones, false);
+    }
+
+    /** Full-hitbox mode samples a 3x3x3 grid covering the whole bounding box. */
+    public static List<Vec3> multiPoints(AABB box, Set<String> zones, boolean wholeHitbox) {
         if (box == null) {
             return List.of(Vec3.ZERO);
+        }
+        if (wholeHitbox) {
+            return fullHitboxPoints(box);
         }
         double cx = box.getCenter().x;
         double cz = box.getCenter().z;
@@ -251,6 +581,28 @@ public final class CustomRotationProfile {
         return points;
     }
 
+    private static List<Vec3> fullHitboxPoints(AABB box) {
+        double[] xy = {0.14, 0.50, 0.86};
+        double[] zs = {0.14, 0.50, 0.86};
+        double[] ys = {0.10, 0.36, 0.62, 0.88};
+        ArrayList<Vec3> points = new ArrayList<>(xy.length * ys.length * zs.length);
+        for (double y : ys) {
+            for (double x : xy) {
+                for (double z : zs) {
+                    add(points, box,
+                            box.minX + box.getXsize() * x,
+                            box.minY + box.getYsize() * y,
+                            box.minZ + box.getZsize() * z);
+                }
+            }
+        }
+        return points;
+    }
+
+    public synchronized List<Vec3> multiPoints(AABB box) {
+        return multiPoints(box, this.aimZones, this.wholeHitbox);
+    }
+
     private static void add(List<Vec3> points, AABB box, double x, double y, double z) {
         points.add(new Vec3(
                 Mth.clamp(x, box.minX, box.maxX),
@@ -270,27 +622,103 @@ public final class CustomRotationProfile {
             all.add(curve);
         }
         root.add("curves", all);
+        root.addProperty("easing", this.easing);
+        root.addProperty("yawAccel", this.yawAccel);
+        root.addProperty("pitchAccel", this.pitchAccel);
+        root.addProperty("interpSpeed", this.interpSpeed);
+        root.addProperty("smoothness", this.smoothness);
+        root.addProperty("minSpeed", this.minSpeed);
+        root.addProperty("maxSpeed", this.maxSpeed);
+        root.addProperty("noStop", this.noStop);
+        root.addProperty("noStopStrength", this.noStopStrength);
+        root.addProperty("overshoot", this.overshoot);
+        root.addProperty("overshootAmount", this.overshootAmount);
+        root.addProperty("wholeHitbox", this.wholeHitbox);
+        root.addProperty("pointHold", this.pointHold);
+        JsonArray zones = new JsonArray();
+        for (String zone : AIM_ZONES) {
+            if (this.aimZones.contains(zone)) {
+                zones.add(zone);
+            }
+        }
+        root.add("zones", zones);
         return root;
     }
 
     public synchronized void fromJson(JsonObject root) {
         resetAll();
-        if (root == null || !root.has("curves") || !root.get("curves").isJsonArray()) {
+        if (root == null) {
             return;
         }
-        JsonArray all = root.getAsJsonArray("curves");
-        for (int i = 0; i < CURVE_COUNT && i < all.size(); i++) {
-            JsonElement element = all.get(i);
-            if (!element.isJsonArray()) {
-                continue;
+        if (root.has("curves") && root.get("curves").isJsonArray()) {
+            JsonArray all = root.getAsJsonArray("curves");
+            for (int i = 0; i < CURVE_COUNT && i < all.size(); i++) {
+                JsonElement element = all.get(i);
+                if (!element.isJsonArray()) {
+                    continue;
+                }
+                JsonArray curve = element.getAsJsonArray();
+                for (int j = 0; j < CURVE_POINTS && j < curve.size(); j++) {
+                    try {
+                        this.curves[i][j] = Mth.clamp(curve.get(j).getAsFloat(), 0.0f, 1.0f);
+                    } catch (Exception ignored) {
+                    }
+                }
             }
-            JsonArray curve = element.getAsJsonArray();
-            for (int j = 0; j < CURVE_POINTS && j < curve.size(); j++) {
+        }
+        if (root.has("easing")) {
+            try {
+                setEasing(root.get("easing").getAsString());
+            } catch (Exception ignored) {
+            }
+        }
+        if (root.has("yawAccel")) setYawAccel(readFloat(root, "yawAccel", this.yawAccel));
+        if (root.has("pitchAccel")) setPitchAccel(readFloat(root, "pitchAccel", this.pitchAccel));
+        if (root.has("interpSpeed")) setInterpSpeed(readFloat(root, "interpSpeed", this.interpSpeed));
+        if (root.has("smoothness")) setSmoothness(readFloat(root, "smoothness", this.smoothness));
+        if (root.has("minSpeed")) setMinSpeed(readFloat(root, "minSpeed", this.minSpeed));
+        if (root.has("maxSpeed")) setMaxSpeed(readFloat(root, "maxSpeed", this.maxSpeed));
+        if (root.has("noStop")) {
+            try {
+                this.noStop = root.get("noStop").getAsBoolean();
+            } catch (Exception ignored) {
+            }
+        }
+        if (root.has("noStopStrength")) setNoStopStrength(readFloat(root, "noStopStrength", this.noStopStrength));
+        if (root.has("overshoot")) {
+            try {
+                this.overshoot = root.get("overshoot").getAsBoolean();
+            } catch (Exception ignored) {
+            }
+        }
+        if (root.has("overshootAmount")) setOvershootAmount(readFloat(root, "overshootAmount", this.overshootAmount));
+        if (root.has("wholeHitbox")) {
+            try {
+                this.wholeHitbox = root.get("wholeHitbox").getAsBoolean();
+            } catch (Exception ignored) {
+            }
+        }
+        if (root.has("pointHold")) setPointHold(readFloat(root, "pointHold", this.pointHold));
+        if (root.has("zones") && root.get("zones").isJsonArray()) {
+            Set<String> loaded = new LinkedHashSet<>();
+            for (JsonElement element : root.getAsJsonArray("zones")) {
                 try {
-                    this.curves[i][j] = Mth.clamp(curve.get(j).getAsFloat(), 0.0f, 1.0f);
+                    String zone = element.getAsString();
+                    if (AIM_ZONES.contains(zone)) {
+                        loaded.add(zone);
+                    }
                 } catch (Exception ignored) {
                 }
             }
+            setAimZones(loaded);
+        }
+    }
+
+    private static float readFloat(JsonObject root, String key, float fallback) {
+        try {
+            return root.get(key).getAsFloat();
+        } catch (Exception ignored) {
+            return fallback;
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.workutadlc.module.impl.killaura;
 
+import com.google.gson.JsonObject;
 import dev.workutadlc.config.PulseConfig;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -99,7 +101,7 @@ class KillAuraRotationTest {
         assertEquals(1.0f, CustomRotationProfile.sample(rising, 2.0f), 1.0e-4f);
 
         CustomRotationProfile profile = CustomRotationProfile.get();
-        float[][] backup = backupCurves(profile);
+        JsonObject backup = profile.toJson().deepCopy();
         try {
             profile.resetAll();
             profile.setPoint(CustomRotationProfile.YAW_CURVE, 2, 0.93f);
@@ -109,14 +111,70 @@ class KillAuraRotationTest {
             profile.fromJson(json);
             assertEquals(0.93f, profile.point(CustomRotationProfile.YAW_CURVE, 2), 1.0e-4f);
         } finally {
-            restoreCurves(profile, backup);
+            profile.fromJson(backup);
+        }
+    }
+
+    @Test
+    void customRotationEasingAccelerationNoStopAndOvershootWork() {
+        CustomRotationProfile profile = CustomRotationProfile.get();
+        JsonObject backup = profile.toJson().deepCopy();
+        try {
+            assertEquals(0.0f, CustomRotationProfile.ease(0.0f, "Sigmoid"), 1.0e-3f);
+            assertEquals(1.0f, CustomRotationProfile.ease(1.0f, "Sigmoid"), 1.0e-3f);
+            assertEquals(0.5f, CustomRotationProfile.ease(0.5f, "Sigmoid"), 1.0e-2f);
+            assertTrue(CustomRotationProfile.ease(0.25f, "Ease In") < CustomRotationProfile.ease(0.25f, "Ease Out"));
+            assertTrue(CustomRotationProfile.ease(0.7f, "Back") > 1.0f);
+
+            profile.resetAll();
+            profile.setOvershoot(true);
+            profile.setOvershootAmount(0.8f);
+            float overYaw = 0.0f;
+            boolean overshot = false;
+            for (int i = 0; i < 80; i++) {
+                var over = profile.step(overYaw, 0.0f, 10.0f, 0.0f, 0.5f, 0.5, i);
+                overYaw = over.rotation().yaw();
+                if (overYaw > 10.05f) {
+                    overshot = true;
+                    break;
+                }
+            }
+            assertTrue(overshot, "Overshoot should fly past target yaw, got " + overYaw);
+
+            profile.resetAll();
+            profile.setNoStop(true);
+            profile.setNoStopStrength(0.6f);
+            float yaw = 20.0f;
+            float pitch = 10.0f;
+            boolean movedNearTarget = false;
+            for (int i = 0; i < 40; i++) {
+                var step = profile.step(yaw, pitch, 20.0f, 10.0f, 0.2f, 0.5, i);
+                yaw = step.rotation().yaw();
+                pitch = step.rotation().pitch();
+                if (Math.abs(step.yawStep()) > 0.01f || Math.abs(step.pitchStep()) > 0.01f) {
+                    movedNearTarget = true;
+                }
+            }
+            assertTrue(movedNearTarget, "No Stop should keep rotation moving even on target");
+            assertTrue(Math.abs(yaw - 20.0f) < 12.0f, "No Stop micro-movement must stay near target");
+
+            profile.resetAll();
+            profile.setMinSpeed(4.0f);
+            profile.setMaxSpeed(30.0f);
+            profile.setYawAccel(1.0f);
+            profile.setInterpSpeed(0.5f);
+            assertEquals("Ease Out", profile.easing());
+            profile.setEasing("Sigmoid");
+            assertEquals("Sigmoid", profile.easing());
+        } finally {
+            profile.fromJson(backup);
         }
     }
 
     @Test
     void customRotationStepsConvergeAndMultiPointsStayInsideBox() {
         CustomRotationProfile profile = CustomRotationProfile.get();
-        float[][] backup = backupCurves(profile);
+        JsonObject backup = profile.toJson().deepCopy();
         try {
             profile.resetAll();
             float yaw = 10.0f;
@@ -139,11 +197,25 @@ class KillAuraRotationTest {
                 assertTrue(point.y >= box.minY && point.y <= box.maxY);
                 assertTrue(point.z >= box.minZ && point.z <= box.maxZ);
             }
+
+            profile.setWholeHitbox(true);
+            profile.setAimZones(Set.of("Head"));
+            List<Vec3> whole = profile.multiPoints(box);
+            assertTrue(whole.size() >= 27, "Whole hitbox mode should cover the full box grid");
+            for (Vec3 point : whole) {
+                assertTrue(point.x >= box.minX && point.x <= box.maxX);
+                assertTrue(point.y >= box.minY && point.y <= box.maxY);
+                assertTrue(point.z >= box.minZ && point.z <= box.maxZ);
+            }
+            assertFalse(profile.isAimZoneSelected("Torso"));
+            profile.toggleAimZone("Torso");
+            assertTrue(profile.isAimZoneSelected("Torso"));
+
             assertEquals(0, CustomRotationProfile.multiPointIndex(5, 0, 6));
             assertEquals(1, CustomRotationProfile.multiPointIndex(5, 6, 6));
             assertEquals(0, CustomRotationProfile.multiPointIndex(5, 30, 6));
         } finally {
-            restoreCurves(profile, backup);
+            profile.fromJson(backup);
         }
     }
 
@@ -151,35 +223,49 @@ class KillAuraRotationTest {
     void customRotationConfigRoundTripsAndModeAliasResolves() {
         assertEquals("custom", KillAuraRotationEngine.resolveModeKey("Custom"));
         CustomRotationProfile profile = CustomRotationProfile.get();
-        float[][] backup = backupCurves(profile);
+        JsonObject backup = profile.toJson().deepCopy();
         PulseConfig config = PulseConfig.getInstance();
         var original = config.serialize(false);
         try {
             profile.resetAll();
             profile.setPoint(CustomRotationProfile.NOISE_CURVE, 4, 0.77f);
+            profile.setEasing("Sigmoid");
+            profile.setYawAccel(0.82f);
+            profile.setPitchAccel(0.37f);
+            profile.setInterpSpeed(1.45f);
+            profile.setSmoothness(0.55f);
+            profile.setMinSpeed(5.0f);
+            profile.setMaxSpeed(64.0f);
+            profile.setNoStop(true);
+            profile.setNoStopStrength(0.63f);
+            profile.setOvershoot(true);
+            profile.setOvershootAmount(0.52f);
+            profile.setWholeHitbox(true);
+            profile.setPointHold(11.0f);
+            profile.setAimZones(Set.of("Head", "Sides"));
             var saved = config.serialize(false);
             profile.resetAll();
             config.deserialize(saved, false);
             assertEquals(0.77f, profile.point(CustomRotationProfile.NOISE_CURVE, 4), 1.0e-4f);
+            assertEquals("Sigmoid", profile.easing());
+            assertEquals(0.82f, profile.yawAccel(), 1.0e-4f);
+            assertEquals(0.37f, profile.pitchAccel(), 1.0e-4f);
+            assertEquals(1.45f, profile.interpSpeed(), 1.0e-4f);
+            assertEquals(0.55f, profile.smoothness(), 1.0e-4f);
+            assertEquals(5.0f, profile.minSpeed(), 1.0e-4f);
+            assertEquals(64.0f, profile.maxSpeed(), 1.0e-4f);
+            assertTrue(profile.noStop());
+            assertEquals(0.63f, profile.noStopStrength(), 1.0e-4f);
+            assertTrue(profile.overshoot());
+            assertEquals(0.52f, profile.overshootAmount(), 1.0e-4f);
+            assertTrue(profile.wholeHitbox());
+            assertEquals(11.0f, profile.pointHoldValue(), 1.0e-4f);
+            assertTrue(profile.isAimZoneSelected("Head"));
+            assertTrue(profile.isAimZoneSelected("Sides"));
+            assertFalse(profile.isAimZoneSelected("Torso"));
         } finally {
             config.deserialize(original, false);
-            restoreCurves(profile, backup);
-        }
-    }
-
-    private static float[][] backupCurves(CustomRotationProfile profile) {
-        float[][] backup = new float[CustomRotationProfile.CURVE_COUNT][];
-        for (int i = 0; i < CustomRotationProfile.CURVE_COUNT; i++) {
-            backup[i] = profile.curve(i);
-        }
-        return backup;
-    }
-
-    private static void restoreCurves(CustomRotationProfile profile, float[][] backup) {
-        for (int i = 0; i < backup.length; i++) {
-            for (int j = 0; j < backup[i].length; j++) {
-                profile.setPoint(i, j, backup[i][j]);
-            }
+            profile.fromJson(backup);
         }
     }
 }

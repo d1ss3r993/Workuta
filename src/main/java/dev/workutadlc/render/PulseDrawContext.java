@@ -665,13 +665,13 @@ public final class PulseDrawContext {
         drawPlayerPreview(x,y,w,h,yaw,outfit,false);
     }
 
-    public void drawPlayerPreview(float x, float y, float w, float h, float yaw,
-                                  java.util.List<Integer> outfit, boolean equipped) {
+    public boolean drawPlayerPreview(float x, float y, float w, float h, float yaw,
+                                     java.util.List<Integer> outfit, boolean equipped) {
         var player = minecraft.player;
-        if (player == null || w < 1 || h < 1) return;
+        if (player == null || w < 1 || h < 1) return false;
         var renderer = minecraft.getEntityRenderDispatcher().getRenderer(player);
         var extracted = renderer.createRenderState(player, 1f);
-        if (!(extracted instanceof net.minecraft.client.renderer.entity.state.AvatarRenderState state)) return;
+        if (!(extracted instanceof net.minecraft.client.renderer.entity.state.AvatarRenderState state)) return false;
         state.shadowPieces.clear();
         state.outlineColor = 0;
         state.nameTag = null;
@@ -696,10 +696,11 @@ public final class PulseDrawContext {
         int right = Math.round((x + w) * currentPose.m00 + currentPose.m20);
         int bottom = Math.round((y + h) * currentPose.m11 + currentPose.m21);
         float size = Math.min((right - left) * .60f, (bottom - top) * .39f);
-        if (size < 1) return;
+        if (size < 1) return false;
         extractor.entity(state, size, new org.joml.Vector3f(0, 1.02f, 0),
                 new org.joml.Quaternionf().rotationZ((float)Math.PI), new org.joml.Quaternionf(),
                 left, top, right, bottom);
+        return true;
     }
 
     public void drawTexture(Identifier textureId, float x, float y, float w, float h) {

@@ -2592,11 +2592,9 @@ class BindAndModuleTest {
                 > dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("SpookyTime")[0]);
         assertTrue(dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Custom")[0] > 0.0f);
         ka.getRotationSetting().setValue("Custom");
-        assertTrue(ka.getCustomPointsSetting().isVisible());
-        assertTrue(ka.getCustomPointHoldSetting().isVisible());
-        assertTrue(ka.getCustomPointsSetting().isSelected("Head"));
+        assertTrue(dev.workutadlc.module.impl.killaura.CustomRotationProfile.get().isAimZoneSelected("Head"));
+        assertFalse(ka.getSettings().stream().anyMatch(st -> "Custom Points".equals(st.getName()) || "Point Hold".equals(st.getName())));
         ka.getRotationSetting().setValue("FunTime");
-        assertFalse(ka.getCustomPointsSetting().isVisible());
         // Rotation engine accepts legacy aliases for the ported Celestial strategies
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Matrix"));
         assertEquals("funtime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));

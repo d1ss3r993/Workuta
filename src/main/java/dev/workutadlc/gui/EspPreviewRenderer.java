@@ -70,11 +70,13 @@ final class EspPreviewRenderer {
             ctx.drawShadow(boxX,boxY,boxW,boxH,14,16,0,ColorUtil.scaleAlpha(esp.previewColor(s),alpha*.32f));
         }
         if(target) drawOrbit(ctx,targetEsp,s,cx,boxY+boxH,boxH,false,t,orbit,alpha);
+        boolean playerModelDrawn = false;
         if (player!=null) {
-            float stageW=Math.min(vw,boxH*1.05f);
-            ctx.drawPlayerPreview(cx-stageW/2,cy-boxH*.71f,stageW,boxH*1.42f,
+            float stageW=Math.min(vw,boxH*1.15f);
+            playerModelDrawn = ctx.drawPlayerPreview(cx-stageW/2,cy-boxH*.72f,stageW,boxH*1.46f,
                     yaw,java.util.List.of(),true);
-        } else drawPlayerFigure(ctx,cx,boxY,boxW,boxH,s,alpha);
+        }
+        if (!playerModelDrawn) drawPlayerFigure(ctx,cx,boxY,boxW,boxH,s,alpha,player);
 
         // Match the selected overlay and health value in the sample tag.
         if (espOn) {
@@ -196,7 +198,8 @@ final class EspPreviewRenderer {
     }
 
     private static void drawPlayerFigure(
-            PulseDrawContext ctx, float cx, float topY, float bw, float bh, M3ColorScheme s, float alpha
+            PulseDrawContext ctx, float cx, float topY, float bw, float bh, M3ColorScheme s, float alpha,
+            net.minecraft.client.player.LocalPlayer player
     ) {
         int skin = ColorUtil.scaleAlpha(0xFFC49A7A, 0.92f * alpha);
         int hair = ColorUtil.scaleAlpha(0xFF3E2A20, 0.95f * alpha);
@@ -229,17 +232,27 @@ final class EspPreviewRenderer {
         ctx.fillRoundedRect(cx - torsoW * 0.5f, torsoY, torsoW, torsoH, 2.5f, shirt);
         ctx.strokePanel(cx - torsoW * 0.5f, torsoY, torsoW, torsoH, 2.5f, 0.5f, outline);
 
-        // Head
-        ctx.fillRoundedRect(hx, topY, headSz, headSz, 3.0f, skin);
-        ctx.fillRoundedRect(hx, topY, headSz, headSz * 0.34f, 3.0f, 3.0f, 0.0f, 0.0f, hair);
-        // Eyes
-        int eyeWhite = ColorUtil.scaleAlpha(0xFFFFFFFF, 0.9f * alpha);
-        int eyePupil = ColorUtil.scaleAlpha(0xFF4338CA, 0.95f * alpha);
-        float ey = topY + headSz * 0.52f;
-        ctx.fillRect(cx - headSz * 0.30f, ey, headSz * 0.18f, headSz * 0.12f, eyeWhite);
-        ctx.fillRect(cx - headSz * 0.22f, ey, headSz * 0.10f, headSz * 0.12f, eyePupil);
-        ctx.fillRect(cx + headSz * 0.12f, ey, headSz * 0.18f, headSz * 0.12f, eyeWhite);
-        ctx.fillRect(cx + headSz * 0.12f, ey, headSz * 0.10f, headSz * 0.12f, eyePupil);
+        // Head: real player's skin when available, otherwise a neutral face.
+        boolean drewSkin = false;
+        if (player != null) {
+            try {
+                ctx.drawPlayerHead(player.getSkin(), hx, topY, headSz, ColorUtil.scaleAlpha(0xFFFFFFFF, alpha));
+                drewSkin = true;
+            } catch (RuntimeException ignored) {
+                drewSkin = false;
+            }
+        }
+        if (!drewSkin) {
+            ctx.fillRoundedRect(hx, topY, headSz, headSz, 3.0f, skin);
+            ctx.fillRoundedRect(hx, topY, headSz, headSz * 0.34f, 3.0f, 3.0f, 0.0f, 0.0f, hair);
+            int eyeWhite = ColorUtil.scaleAlpha(0xFFFFFFFF, 0.9f * alpha);
+            int eyePupil = ColorUtil.scaleAlpha(0xFF4338CA, 0.95f * alpha);
+            float ey = topY + headSz * 0.52f;
+            ctx.fillRect(cx - headSz * 0.30f, ey, headSz * 0.18f, headSz * 0.12f, eyeWhite);
+            ctx.fillRect(cx - headSz * 0.22f, ey, headSz * 0.10f, headSz * 0.12f, eyePupil);
+            ctx.fillRect(cx + headSz * 0.12f, ey, headSz * 0.18f, headSz * 0.12f, eyeWhite);
+            ctx.fillRect(cx + headSz * 0.12f, ey, headSz * 0.10f, headSz * 0.12f, eyePupil);
+        }
         ctx.strokePanel(hx, topY, headSz, headSz, 3.0f, 0.5f, outline);
     }
 

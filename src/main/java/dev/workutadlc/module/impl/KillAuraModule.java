@@ -62,13 +62,6 @@ public final class KillAuraModule extends Module {
             "FunTime (smooth aim), SpookyTime (tracking sampler), Shard (shield-aware), Matrix (direct aim), Snap (adaptive), SpaceTime (interpolated), Custom (editable curves + multi-points)",
             List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom"), "FunTime"
     ));
-    private final MultiSelectSetting customPoints = addSetting(new MultiSelectSetting(
-            "Custom Points", "Hitbox zones sampled by the Custom multi-point rotation",
-            CustomRotationProfile.AIM_ZONES, Set.of("Head", "Torso", "Arms", "Legs")
-    ), () -> rotation.is("Custom"));
-    private final NumberSetting customPointHold = addSetting(new NumberSetting(
-            "Point Hold", "Ticks spent on each Custom aim point", 1.0, 20.0, 1.0, 6.0, "t"
-    ), () -> rotation.is("Custom"));
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
     ));
@@ -129,14 +122,6 @@ public final class KillAuraModule extends Module {
 
     public ModeSetting getRotationSetting() {
         return rotation;
-    }
-
-    public MultiSelectSetting getCustomPointsSetting() {
-        return customPoints;
-    }
-
-    public NumberSetting getCustomPointHoldSetting() {
-        return customPointHold;
     }
 
     public NumberSetting getRangeSetting() {
@@ -755,16 +740,6 @@ public final class KillAuraModule extends Module {
         @Override
         public CustomRotationProfile customProfile() {
             return CustomRotationProfile.get();
-        }
-
-        @Override
-        public Set<String> customAimPoints() {
-            return customPoints.get();
-        }
-
-        @Override
-        public int customPointHold() {
-            return customPointHold.getInt();
         }
 
         @Override
