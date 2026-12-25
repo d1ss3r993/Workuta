@@ -6,6 +6,7 @@ import dev.workutadlc.module.impl.InterfaceModule;
 import dev.workutadlc.module.impl.NoRenderModule;
 import dev.workutadlc.render.VisualStealth;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.resources.Identifier;
@@ -42,14 +43,35 @@ public final class HudMixin {
         }
     }
 
+    private boolean workuta$bossBarPushed;
+
     @Inject(method = "extractBossOverlay", at = @At("HEAD"), cancellable = true)
     private void pulse$hideBossBar(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
+        workuta$bossBarPushed = false;
         if (VisualStealth.isWorldVisualSuppressed()) {
             return;
         }
         NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
         if (noRender != null && noRender.isEnabled() && noRender.hideBossBar()) {
             ci.cancel();
+            return;
+        }
+        InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+        if (ui != null) {
+            float shiftY = ui.getBossBarShiftGuiY(Minecraft.getInstance());
+            if (shiftY > 0.5f) {
+                extractor.pose().pushMatrix();
+                extractor.pose().translate(0.0f, shiftY);
+                workuta$bossBarPushed = true;
+            }
+        }
+    }
+
+    @Inject(method = "extractBossOverlay", at = @At("RETURN"))
+    private void pulse$popBossBarOffset(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
+        if (workuta$bossBarPushed) {
+            extractor.pose().popMatrix();
+            workuta$bossBarPushed = false;
         }
     }
 

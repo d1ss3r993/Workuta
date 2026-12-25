@@ -801,6 +801,27 @@ public final class InterfaceModule extends Module {
         ctx.fillPill(x+32,cy+13,Math.max(1.4f,available*event.remaining(now)),1.4f,tint);
     }
 
+    private long lastBossIslandDrawMs;
+    private float lastIslandTopLogical;
+    private float lastIslandBottomLogical;
+
+    public float getBossBarShiftGuiY(Minecraft mc) {
+        if (!isEnabled() || !dynamicIsland.get() || mc == null || mc.getWindow() == null) {
+            return 0.0f;
+        }
+        if (System.currentTimeMillis() - lastBossIslandDrawMs > 500L) {
+            return 0.0f;
+        }
+        if (lastIslandTopLogical > 90.0f || lastIslandBottomLogical <= 0.0f) {
+            return 0.0f;
+        }
+        int guiScale = Math.max(1, mc.getWindow().getGuiScale());
+        float dpiScale = M3ThemeManager.getInstance().getEffectiveDpiScale();
+        float bottomGuiY = lastIslandBottomLogical * (2.0f * dpiScale) / guiScale;
+        // Vanilla boss bar title/bar starts near y = 12 in GUI coordinates.
+        return Math.max(0.0f, bottomGuiY + 4.0f - 12.0f);
+    }
+
     private void renderIsland(PulseDrawContext ctx, Minecraft mc, M3ColorScheme scheme, float sc,
                               float dt, float alpha, boolean preview, boolean menu) {
         long now = System.currentTimeMillis();
@@ -843,7 +864,12 @@ public final class InterfaceModule extends Module {
         var drag = HudDragManager.getInstance();
         float x = menu ? (ctx.getLogicalWidth()-w*sc)/2 : drag.resolveX("dynamic_island", w * sc, ctx.getLogicalWidth());
         float y = menu ? 4 : drag.resolveY("dynamic_island", h * sc, ctx.getLogicalHeight());
-        if (!menu) drag.recordBounds("dynamic_island", "Dynamic Island", x, y, w * sc, h * sc);
+        if (!menu) {
+            drag.recordBounds("dynamic_island", "Dynamic Island", x, y, w * sc, h * sc);
+            lastIslandTopLogical = y;
+            lastIslandBottomLogical = y + h * sc;
+            lastBossIslandDrawMs = now;
+        }
         if ((event == null && detail < .025f) || hurt || music) fadingEvent = null;
         if (!expanded && detail > .025f) event = fadingEvent;
         ctx.pushTransform();
