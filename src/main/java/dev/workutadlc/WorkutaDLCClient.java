@@ -113,6 +113,10 @@ public final class WorkutaDLCClient implements ClientModInitializer {
             lastHudFrameNanos = now;
 
             Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.gui == null || mc.gui.overlay() != null
+                    || mc.player == null || mc.level == null) {
+                return;
+            }
             M3ThemeManager theme = M3ThemeManager.getInstance();
             theme.update(dt);
             PulseDrawContext ctx = new PulseDrawContext(extractor, theme.getEffectiveDpiScale());
