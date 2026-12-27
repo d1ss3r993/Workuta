@@ -161,7 +161,8 @@ public final class SilentRotationManager {
         }
         KillAuraModule ka = mm.getKillAura();
         if (ka != null && ka.isMoveFixActive()) {
-            return ka.getSilentYaw();
+            // Smart keeps vanilla camera-relative walking and sprint jumps.
+            return "Smart".equals(ka.getEffectiveMoveFixMode()) ? null : ka.getSilentYaw();
         }
         ScaffoldModule sc = mm.getScaffold();
         if (sc != null && sc.isMoveFixActive()) {

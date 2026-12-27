@@ -190,7 +190,7 @@ public abstract class KeyboardInputMixin extends ClientInput {
                 }
             }
         }
-        boolean targetRelative = "Target".equals(mfMode) || "Smart".equals(mfMode);
+        boolean targetRelative = "Target".equals(mfMode);
         if ("Free".equals(mfMode) || targetRelative) {
             Minecraft mc = Minecraft.getInstance();
             LocalPlayer lp = mc != null ? mc.player : null;

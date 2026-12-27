@@ -84,7 +84,7 @@ public final class KillAuraModule extends Module {
             List.of("Off", "Smart", "Only Crits"), "Smart"
     ));
     private final ModeSetting moveFix = addSetting(new ModeSetting(
-            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Smart (target-relative with automatic braking at one block)",
+            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Smart (camera-relative with automatic braking at one block)",
             List.of("Free", "Target", "Focused", "Smart"), "Smart"
     ));
     private final ModeSetting returnMode = addSetting(new ModeSetting(
@@ -240,7 +240,7 @@ public final class KillAuraModule extends Module {
                 || !isMoveFixActive() || !"Smart".equals(getEffectiveMoveFixMode())
                 || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
                 || player.isInWater() || player.isInLava()) return input;
-        return limitApproach(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),
+        return limitApproach(input, player.getYRot(), player.getBoundingBox(), target.getBoundingBox(),
                 player.getDeltaMovement(), player.onGround());
     }
 

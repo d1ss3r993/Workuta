@@ -28,6 +28,15 @@ class NeuroApproachTest {
         }
     }
 
+    @Test void sidewaysCameraKeepsForwardFreeAndBrakesOnlyTowardTarget() {
+        var body = new AABB(0,0,0,.6,1.8,.6);
+        var target = new AABB(0,0,1.6,.6,1.8,2.2);
+        var forward = new Vec2(0,1);
+        assertSame(forward, KillAuraModule.limitApproach(forward,90,body,target,Vec3.ZERO,true));
+        assertEquals(Vec2.ZERO, KillAuraModule.limitApproach(new Vec2(1,0),90,body,target,Vec3.ZERO,true));
+        assertEquals(Vec2.ZERO, KillAuraModule.limitApproach(forward,0,body,target,Vec3.ZERO,true));
+    }
+
     @Test void preservesRetreatAndStrafing() {
         var back = new Vec2(0,-1);
         assertSame(back,approach(back,.5,.1,true));
