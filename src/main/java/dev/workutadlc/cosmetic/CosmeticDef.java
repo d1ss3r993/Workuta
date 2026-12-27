@@ -9,6 +9,7 @@ public final class CosmeticDef {
     public final String displayName;
     public final int index;
     public final String type;
+    public final Identifier icon;
     public final Identifier texture;
     public final AttachPos pos;
     public final float scale;
@@ -33,6 +34,7 @@ public final class CosmeticDef {
         this.index = index;
         this.type = type;
         this.texture = texture;
+        this.icon = Identifier.fromNamespaceAndPath("workutadlc", "textures/cosmetics/icons/" + index + ".png");
         this.pos = pos;
         this.scale = scale;
         this.x = x;

@@ -166,6 +166,31 @@ public final class MediaPlayerService {
             }
     );
 
+    public enum Playback { PREVIOUS, TOGGLE, NEXT }
+    private long lastPlaybackRequest;
+
+    public boolean supportsPlayback() {
+        return System.getProperty("os.name","").toLowerCase(Locale.ROOT).startsWith("win");
+    }
+
+    public synchronized void control(Playback action) {
+        Process worker = psProcess;
+        long now = System.nanoTime();
+        if (!supportsPlayback() || !running || !snapshot.active() || worker == null || !worker.isAlive()
+                || (lastPlaybackRequest != 0 && now - lastPlaybackRequest < 400_000_000L)) return;
+        lastPlaybackRequest = now;
+        Thread.ofVirtual().start(() -> {
+            if (worker != psProcess || !running) return;
+            try {
+                var commands = worker.getOutputStream();
+                commands.write((action.name() + "\n").getBytes(StandardCharsets.US_ASCII));
+                commands.flush();
+            } catch (java.io.IOException e) {
+                WorkutaDLCClient.LOGGER.debug("Media session closed", e);
+            }
+        });
+    }
+
     private volatile MediaSnapshot snapshot = MediaSnapshot.INACTIVE;
     private volatile String currentTrackKey = "";
     private volatile String currentArtUrl = "";
@@ -1913,9 +1938,25 @@ public final class MediaPlayerService {
                 $prevTrackThumbSig = ""
                 $sentThumbSig = ""
                 $trackPolls = 0
+                $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)
+                $inputLine = $reader.ReadLineAsync()
+                $previousApp = ""
                 while ($true) {
                     try {
                         $s = $mgr.GetCurrentSession()
+                        if ($inputLine.IsCompleted) {
+                            $cmd = $inputLine.Result
+                            if ($null -eq $cmd) { break }
+                            $inputLine = $reader.ReadLineAsync()
+                            if ($null -ne $s -and $s.SourceAppUserModelId -eq $previousApp) {
+                                switch ($cmd) {
+                                    "PREVIOUS" { $null = AwaitOp ($s.TrySkipPreviousAsync()) ([bool]) }
+                                    "TOGGLE"   { $null = AwaitOp ($s.TryTogglePlayPauseAsync()) ([bool]) }
+                                    "NEXT"     { $null = AwaitOp ($s.TrySkipNextAsync()) ([bool]) }
+                                }
+                            }
+                        }
+                        $previousApp = if ($null -eq $s) { "" } else { $s.SourceAppUserModelId }
                         if ($null -eq $s) {
                             $lastTrackKey = ""
                             $prevTrackThumbSig = ""
@@ -1990,7 +2031,7 @@ public final class MediaPlayerService {
                         [Console]::WriteLine('{"active":false}')
                     }
                     [Console]::Out.Flush()
-                    Start-Sleep -Milliseconds 400
+                    [void]$inputLine.Wait(400)
                 }
                 """;
     }

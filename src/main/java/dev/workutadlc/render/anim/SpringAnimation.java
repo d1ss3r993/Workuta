@@ -26,7 +26,7 @@ public final class SpringAnimation {
     }
 
     public void setTarget(float target) {
-        this.target = target;
+        if (Float.isFinite(target)) this.target = target;
     }
 
     public void snapTo(float value) {
@@ -56,26 +56,36 @@ public final class SpringAnimation {
             snapTo(Float.isFinite(target) ? target : 0.0f);
             return value;
         }
-        float rawDt = Float.isFinite(deltaSeconds) ? deltaSeconds : 0.016f;
-        float dt = Math.max(0.0001f, Math.min(0.05f, rawDt));
+        if (!Float.isFinite(deltaSeconds) || deltaSeconds <= 0) return value;
         if (isSettled()) {
-            value = target;
-            velocity = 0.0f;
+            snapTo(target);
             return value;
         }
 
-        // Sub-step high-stiffness springs for unconditional stability across FPS drops
-        int steps = Math.max(2, Math.min(8, (int) Math.ceil(dt / 0.008f)));
-        float subDt = dt / steps;
-        float k = spec.stiffness();
-        float c = 2.0f * spec.dampingRatio() * (float) Math.sqrt(k);
-
-        for (int i = 0; i < steps; i++) {
-            float displacement = value - target;
-            float force = -k * displacement - c * velocity;
-            velocity += force * subDt;
-            value += velocity * subDt;
+        // Exact damped oscillator over this frame. No FPS-dependent Euler damping,
+        // and retargeting mid-flight keeps the current velocity.
+        double dt = Math.min(.1, deltaSeconds);
+        double k = spec.stiffness();
+        double decay = Math.sqrt(k) * spec.dampingRatio();
+        double offset = value - target;
+        double c, s;
+        if (spec.dampingRatio() == 1f) {
+            c = Math.exp(-decay * dt);
+            s = c * dt;
+        } else if (spec.dampingRatio() < 1f) {
+            double frequency = Math.sqrt(k - decay * decay);
+            double envelope = Math.exp(-decay * dt);
+            c = envelope * Math.cos(frequency * dt);
+            s = envelope * Math.sin(frequency * dt) / frequency;
+        } else {
+            double rate = Math.sqrt(decay * decay - k);
+            double slow = Math.exp((-decay + rate) * dt);
+            double fast = Math.exp((-decay - rate) * dt);
+            c = (slow + fast) / 2;
+            s = (slow - fast) / (2 * rate);
         }
+        value = (float)(target + offset * c + (velocity + decay * offset) * s);
+        velocity = (float)(velocity * c - (k * offset + decay * velocity) * s);
 
         if (!Float.isFinite(value) || !Float.isFinite(velocity) || isSettled()) {
             value = target;

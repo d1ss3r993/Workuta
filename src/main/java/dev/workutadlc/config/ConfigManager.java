@@ -226,6 +226,11 @@ public final class ConfigManager {
         cacheLoaded = false;
     }
 
+    public boolean configExists(String rawName) {
+        String safe = sanitizeConfigName(rawName);
+        return safe != null && Files.exists(getConfigsDir().resolve(safe + CONFIG_EXT));
+    }
+
     public boolean saveConfig(String rawName) {
         boolean ok = saveConfig(rawName, getConfigsDir());
         if (ok) {
@@ -241,12 +246,11 @@ public final class ConfigManager {
             return false;
         }
         try {
-            Files.createDirectories(dir);
             JsonObject snapshot = PulseConfig.getInstance().serialize(false);
             snapshot.addProperty("configAuthor", resolveCurrentAuthor());
             snapshot.addProperty("configSavedAt", System.currentTimeMillis());
             String encrypted = encryptConfigJson(GSON.toJson(snapshot));
-            Files.writeString(dir.resolve(safe + CONFIG_EXT), encrypted, StandardCharsets.UTF_8);
+            ConfigFiles.write(dir.resolve(safe + CONFIG_EXT), encrypted);
             this.activeConfigName = safe;
             invalidateCache();
             PulseConfig.getInstance().markDirty();

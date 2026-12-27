@@ -1,6 +1,7 @@
 package dev.workutadlc.module.impl;
 
 import java.util.ArrayDeque;
+import java.util.List;
 
 /** Two live slots. Additional warnings get their full lifetime when a slot opens. */
 final class IslandEvents {
@@ -15,6 +16,9 @@ final class IslandEvents {
         }
     }
 
+    private static final int RECENT_LIMIT = 24;
+    private static final int QUEUE_LIMIT = 6;
+    private final ArrayDeque<Event> recent = new ArrayDeque<>();
     private final ArrayDeque<Event> waiting = new ArrayDeque<>();
     private Event first, second;
 
@@ -28,13 +32,25 @@ final class IslandEvents {
 
     private void offer(Event next) {
         current(next.created());
+        Event last = recent.peekFirst();
+        if (last != null && last.id().equals(next.id()) && last.positive() == next.positive()
+                && last.detail().equals(next.detail()) && next.created() - last.created() < 1000) {
+            recent.removeFirst();
+        }
+        recent.addFirst(next);
+        if (recent.size() > RECENT_LIMIT) recent.removeLast();
         if (first == null || first.id().equals(next.id())) first = next;
         else if (second == null || second.id().equals(next.id())) second = next;
         else if (first.alert() && second.alert()) {
-            waiting.removeIf(e -> e.id().equals(next.id()) || !e.alert());
-            if (waiting.size() >= 6) {
-                if (!next.alert()) return;
-                waiting.removeFirst();
+            waiting.removeIf(e -> e.id().equals(next.id()));
+            if (waiting.size() >= QUEUE_LIMIT) {
+                Event oldestSwitch = null;
+                for (Event event : waiting) {
+                    if (!event.alert()) { oldestSwitch = event; break; }
+                }
+                if (oldestSwitch != null) waiting.remove(oldestSwitch);
+                else if (next.alert()) waiting.removeFirst();
+                else return;
             }
             waiting.addLast(next);
         } else {
@@ -60,9 +76,18 @@ final class IslandEvents {
 
     Event second() { return second; }
 
+    List<Event> history() { return List.copyOf(recent); }
+
+    void dismiss(boolean right, long now) {
+        if (right) second = null;
+        else { first = second; second = null; }
+        current(now);
+    }
+
     void clear() {
         first = second = null;
         waiting.clear();
+        recent.clear();
     }
 
     static int signalBars(int ms) {

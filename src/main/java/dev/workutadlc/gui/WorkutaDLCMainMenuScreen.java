@@ -55,7 +55,9 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         }
     }
 
-    private final SpringAnimation openAnim = new SpringAnimation(0.86f, SpringAnimation.SPATIAL_DEFAULT);
+    private final SpringAnimation openAnim = new SpringAnimation(.64f, new SpringAnimation.SpringSpec(390, .96f));
+    private final SpringAnimation contentEnter = new SpringAnimation(0, new SpringAnimation.SpringSpec(230, 1));
+    private final SpringAnimation musicToggle = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
     private final Map<String, SpringAnimation> hoverAnims = new HashMap<>();
     private final List<HitRect> hitRects = new ArrayList<>(16);
     private final List<RippleEffect> ripples = new ArrayList<>(8);
@@ -86,6 +88,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     public WorkutaDLCMainMenuScreen() {
         super(Component.literal("WorkutaDLC Main Menu"));
         this.openAnim.setTarget(1.0f);
+        contentEnter.setTarget(1);
+        musicToggle.snapTo(M3ThemeManager.getInstance().isMenuMusicEnabled() ? 1 : 0);
     }
 
     public static boolean shouldInterceptTitleScreen(
@@ -107,6 +111,13 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     @Override
     public void removed() {
         MenuMusicPlayer.getInstance().stop();
+        // A child screen can retain and reuse this title screen instance.
+        ripples.clear();
+        hitRects.clear();
+        hoverAnims.clear();
+        lastFrameNanos = 0;
+        contentEnter.snapTo(.18f);
+        contentEnter.setTarget(1);
         super.removed();
     }
 
@@ -129,7 +140,12 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
         float open = Mth.clamp(openAnim.update(dt), 0.0f, 1.06f);
         boolean revealing = loadingProgress >= 0;
-        if (revealing) open = MenuLoading.ease((loadingProgress - .19f) / .79f);
+        if (revealing) {
+            open = MenuLoading.ease((loadingProgress - .19f) / .79f);
+            contentEnter.snapTo(open);
+            contentEnter.setTarget(1);
+        }
+        float enter = contentEnter.update(dt);
         loadingProgress = -1;
         float alpha = Mth.clamp(open, 0.0f, 1.0f);
 
@@ -182,18 +198,22 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.endGlowBatch();
         int accent = scheme.primary();
         ctx.fillRect(cx+heroW,cy+18,1,cardH-36,ColorUtil.scaleAlpha(scheme.outlineVariant(),.44f*alpha));
-        ctx.drawShadow(brandCx-35,cy+53,70,70,35,48,0,ColorUtil.scaleAlpha(accent,.23f*alpha));
-        if (!revealing) ThemeEmblemRenderer.drawW(ctx,scheme,brandCx,cy+87,84,alpha);
-        ctx.drawCenteredText("WorkutaDLC",brandCx,cy+155,21,text,true);
+        float logoFocus = updateHover("logo", Math.abs(mx-brandCx)<52 && Math.abs(my-cy-87)<55, dt);
+        float logoY = cy+87-2*logoFocus;
+        ctx.drawShadow(brandCx-35,logoY-35,70,70,35,48,0,ColorUtil.scaleAlpha(accent,(.23f+.12f*logoFocus)*alpha));
+        if (!revealing) ThemeEmblemRenderer.drawW(ctx,scheme,brandCx,logoY,84+3*logoFocus,alpha);
+        float brand = MenuLoading.ease(enter/.86f);
+        ctx.drawCenteredText("WorkutaDLC",brandCx,cy+155 + (1-brand)*5,21,ColorUtil.scaleAlpha(text,brand),true);
         float chipX=cx+15,chipW=heroW-30,chipH=29;
         float langY=cy+cardH-47;
         float bgmY=langY-34;
+        float foot = MenuLoading.ease((enter-.24f)/.76f);
 
         if (activeSeason == SeasonalTheme.Season.WINTER) {
             boolean musOn = theme.isMenuMusicEnabled();
             String musLabel = musOn ? (en ? "Music: On" : "Музыка: Вкл") : (en ? "Music: Off" : "Музыка: Выкл");
             renderChip(ctx, scheme, "chip:bgm", musLabel, PulseIcon.MUSIC, chipX, bgmY, chipW, chipH,
-                    musOn, mx, my, alpha, dt, () -> {
+                    musOn, mx, my, alpha*foot, dt, () -> {
                         theme.setMenuMusicEnabled(!musOn);
                         PulseConfig.getInstance().markDirty();
                         playUiClick();
@@ -201,7 +221,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         }
         String langLabel = en ? "English" : "Русский";
         renderChip(ctx, scheme, "chip:lang", langLabel, PulseIcon.LANGUAGE, chipX, langY, chipW, chipH,
-                false, mx, my, alpha, dt, () -> {
+                false, mx, my, alpha*foot, dt, () -> {
                     PulseLocalization.toggleLanguage();
                     playUiClick();
                     addRipple(mx, my, chipX, langY, chipW, chipH, chipH * 0.5f, scheme.secondary());
@@ -219,10 +239,15 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float gap = 9.0f;
         float halfW = (rw - gap) * 0.5f;
 
+        float first = MenuLoading.ease(enter/.86f);
+        float second = MenuLoading.ease((enter-.11f)/.82f);
+        float upper = MenuLoading.ease((enter-.19f)/.78f);
+        float lower = MenuLoading.ease((enter-.28f)/.72f);
+
         drawHeroActionCard(ctx, scheme, "btn:single",
                 en ? "Singleplayer" : "Одиночная игра",
                 en ? "Local worlds & survival" : "Локальные миры и выживание",
-                PulseIcon.WORLD, rx, heroBtnY, rw, heroBtnH, false, mx, my, alpha, dt, () -> {
+                PulseIcon.WORLD, rx, heroBtnY+9*(1-first), rw, heroBtnH, false, mx, my, alpha*first, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new SelectWorldScreen(this));
@@ -232,7 +257,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         drawHeroActionCard(ctx, scheme, "btn:multi",
                 en ? "Multiplayer" : "Сетевая игра",
                 en ? "Join servers & PvP arenas" : "Серверы и PvP-арены",
-                PulseIcon.ONLINE, rx, heroBtnY+heroBtnH+gap, rw, heroBtnH, true, mx, my, alpha, dt, () -> {
+                PulseIcon.ONLINE, rx, heroBtnY+heroBtnH+gap+9*(1-second), rw, heroBtnH, true, mx, my, alpha*second, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
@@ -243,11 +268,11 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float listY = heroBtnY + 2*heroBtnH + gap + 33;
         float rowH = 41.0f;
         float rowGap = 8.0f;
-        MenuFrame.label(ctx, en ? "Settings & System" : "Настройки и система", rx + 4.0f, listY - 10.0f, 10.0f, muted);
+        MenuFrame.label(ctx, en ? "Settings & System" : "Настройки и система", rx + 4.0f, listY - 10.0f + 6*(1-upper), 10.0f, ColorUtil.scaleAlpha(muted,upper));
 
         renderMenuButton(ctx, scheme, "btn:opts",
                 en ? "Options" : "Настройки игры",
-                PulseIcon.MISC, rx, listY, halfW, rowH, 10.0f, 0, mx, my, alpha, dt, () -> {
+                PulseIcon.MISC, rx, listY + 8*(1-upper), halfW, rowH, 10.0f, 0, mx, my, alpha*upper, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options));
@@ -255,7 +280,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 });
         renderMenuButton(ctx, scheme, "btn:language",
                 en ? "Language" : "Язык клиента",
-                PulseIcon.LANGUAGE, rx + halfW + gap, listY, halfW, rowH, 10.0f, 0, mx, my, alpha, dt, () -> {
+                PulseIcon.LANGUAGE, rx + halfW + gap, listY + 8*(1-upper), halfW, rowH, 10.0f, 0, mx, my, alpha*upper, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new LanguageSelectScreen(this, this.minecraft.options, this.minecraft.getLanguageManager()));
@@ -263,7 +288,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 });
         renderMenuButton(ctx, scheme, "btn:access",
                 en ? "Accessibility" : "Спец. возможности",
-                PulseIcon.ACCESSIBILITY, rx, listY + rowH + rowGap, halfW, rowH, 10.0f, 0, mx, my, alpha, dt, () -> {
+                PulseIcon.ACCESSIBILITY, rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 0, mx, my, alpha*lower, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new AccessibilityOptionsScreen(this, this.minecraft.options));
@@ -271,7 +296,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 });
         renderMenuButton(ctx, scheme, "btn:quit",
                 en ? "Quit Game" : "Выйти из игры",
-                PulseIcon.EXIT, rx + halfW + gap, listY + rowH + rowGap, halfW, rowH, 10.0f, 3, mx, my, alpha, dt, () -> {
+                PulseIcon.EXIT, rx + halfW + gap, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 3, mx, my, alpha*lower, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null) {
                         this.minecraft.stop();
@@ -313,14 +338,15 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.drawIcon(icon,x+29,yy+29,20+hv,ColorUtil.scaleAlpha(accent,alpha));
         ctx.drawBoldText(title,x+60,yy+11,13,ColorUtil.scaleAlpha(accent,alpha));
         ctx.drawText(subtitle,x+60,yy+32,10,ColorUtil.scaleAlpha(primaryStyle?0xff494949:0xffb7b7b7,alpha));
-        float ax=x+w-25+3*hv,ay=y+h/2;
+        float ax=x+w-25+3*hv,ay=yy+h/2;
         int ink=ColorUtil.scaleAlpha(accent,alpha);
         ctx.drawLine(ax-8,ay,ax,ay,1.3f,ink);
         ctx.drawLine(ax-4,ay-4,ax,ay,1.3f,ink);
         ctx.drawLine(ax-4,ay+4,ax,ay,1.3f,ink);
 
-        hitRects.add(new HitRect(x, y, w, h, () -> {
-            addRipple(mx, my, x, y, w, h, 14.0f, accent);
+        if (alpha < .24f) return;
+        hitRects.add(new HitRect(x, yy, w, h, () -> {
+            addRipple(mx, my, x, yy, w, h, 12.0f, accent);
             onClick.run();
         }));
     }
@@ -333,11 +359,19 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     ) {
         boolean hov = mx >= x && mx <= x + w && my >= y && my <= y + h;
         float hovT = updateHover(key, hov, dt);
-        if (emphasized || hovT > .01f) ctx.fillRoundedRect(x, y, w, h, 6,
-                ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(), alpha * (emphasized ? 1 : hovT)));
-        ctx.drawIcon(icon, x + 15, y + h / 2, 13, ColorUtil.scaleAlpha(emphasized ? scheme.primary() : scheme.onSurfaceVariant(), alpha));
-        MenuFrame.label(ctx, ctx.truncateText(text, w - 34, 11, false), x + 30, y + h / 2, 11,
-                ColorUtil.scaleAlpha(emphasized || hov ? scheme.onSurface() : scheme.onSurfaceVariant(), alpha));
+        float on = 0;
+        if (icon == PulseIcon.MUSIC) {
+            musicToggle.setTarget(emphasized ? 1 : 0);
+            on = musicToggle.update(dt);
+        }
+        float focus = Math.max(on, hovT);
+        if (focus > .01f) ctx.fillRoundedRect(x, y, w, h, 6,
+                ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(),alpha*focus));
+        ctx.drawIcon(icon, x + 15, y + h/2, 13 + hovT,
+                ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(), scheme.primary(),focus),alpha));
+        MenuFrame.label(ctx, ctx.truncateText(text, w - 36, 11, false), x + 30 + hovT*1.5f, y + h/2, 11,
+                ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.onSurface(),focus),alpha));
+        if (alpha < .24f) return;
         hitRects.add(new HitRect(x, y, w, h, onClick));
     }
 
@@ -356,12 +390,15 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         int ripCol = toneKind == 3 ? scheme.error() : scheme.primary();
         int fg = ColorUtil.scaleAlpha(toneKind == 3 ? scheme.error() : scheme.onSurface(), alpha);
         ctx.fillRoundedRect(x, y, w, h, radius, ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(), alpha * (.45f+.55f*hovT)));
-        int accent = ColorUtil.scaleAlpha(toneKind == 3 || hov || toneKind == 1 ? ripCol : scheme.onSurfaceVariant(), alpha);
-        ctx.drawIcon(icon, x + 17, y + h / 2, 13, accent);
+        int accent = ColorUtil.scaleAlpha(toneKind == 3 ? ripCol
+                : ColorUtil.lerp(scheme.onSurfaceVariant(),ripCol,hovT),alpha);
+        ctx.drawIcon(icon, x + 17, y + h / 2, 13 + hovT, accent);
         float textSize = w < 150 ? 9 : 11.5f;
-        MenuFrame.label(ctx, ctx.truncateText(label, w - 53, textSize, false), x + 30, y + h / 2, textSize, fg);
-        ctx.drawLine(x + w - 17, y + h/2 - 3, x + w - 14, y + h/2, 1.2f, accent);
-        ctx.drawLine(x + w - 14, y + h/2, x + w - 17, y + h/2 + 3, 1.2f, accent);
+        MenuFrame.label(ctx, ctx.truncateText(label,w-53,textSize,false),x + 30 + 1.5f*hovT,y+h/2,textSize,fg);
+        float ax = x + w - 14 + 2.5f*hovT;
+        ctx.drawLine(ax-3,y+h/2-3,ax,y+h/2,1.2f,accent);
+        ctx.drawLine(ax,y+h/2,ax-3,y+h/2+3,1.2f,accent);
+        if (alpha < .24f) return;
         hitRects.add(new HitRect(x, y, w, h, () -> {
             addRipple(mx, my, x, y, w, h, radius, ripCol);
             onClick.run();

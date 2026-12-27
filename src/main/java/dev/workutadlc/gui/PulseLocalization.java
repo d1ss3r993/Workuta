@@ -37,7 +37,7 @@ public final class PulseLocalization {
 
     private record ModuleCopy(String summary, String description) {}
 
-    private static final Map<String, ModuleCopy> MODULE_DESC = Map.ofEntries(
+    private static final Map<String, ModuleCopy> MODULE_DESC = Map.<String, ModuleCopy>ofEntries(
             Map.entry("aim_assist", new ModuleCopy("Плавное наведение",
                     "Плавно поворачивает прицел в сторону выбранной цели.")),
             Map.entry("aim_bot", new ModuleCopy("Наведение снарядов",
@@ -252,7 +252,7 @@ public final class PulseLocalization {
                     "Сохраняет координаты места смерти и пересчитывает их между мирами."))
     );
 
-    private static final Map<String, String> SETTING_LABELS = Map.ofEntries(
+    private static final Map<String, String> SETTING_LABELS = Map.<String, String>ofEntries(
             Map.entry("Affect Crystals", "Учитывать кристаллы"),
             Map.entry("Anti-Flag", "Пауза после отката"),
             Map.entry("Anti-Target", "Наклон в полёте"),
@@ -318,6 +318,7 @@ public final class PulseLocalization {
             Map.entry("Media Player", "Медиа-плеер"),
             Map.entry("Media Lyrics", "Текст песни"),
             Map.entry("HUD Style", "Стиль HUD"),
+            Map.entry("Lock HUD", "Закрепить HUD"),
             Map.entry("Snap Grid", "Привязка к сетке"),
             Map.entry("Grid Size", "Шаг сетки"),
             Map.entry("Style", "Стиль"),
@@ -798,7 +799,7 @@ public final class PulseLocalization {
             Map.entry("Соседние строки", "Context Lines")
     );
 
-    private static final Map<String, String> OPTION_LABELS_RU = Map.ofEntries(
+    private static final Map<String, String> OPTION_LABELS_RU = Map.<String, String>ofEntries(
             Map.entry("Combat", "Бой"),
             Map.entry("Movement", "Движение"),
             Map.entry("Render", "Визуалы"),

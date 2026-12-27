@@ -1,5 +1,6 @@
 package dev.workutadlc.mixin;
 
+import dev.workutadlc.bind.Bind;
 import dev.workutadlc.bind.BindManager;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -17,6 +18,6 @@ public final class KeyboardHandlerMixin {
         if (mc == null || mc.getWindow() == null || window == 0L || window != mc.getWindow().handle()) {
             return;
         }
-        BindManager.getInstance().onKeyEvent(event.key(), action, event.modifiers());
+        BindManager.getInstance().onKeyEvent(event.key(), action, Bind.fromInputModifiers(event.modifiers()));
     }
 }

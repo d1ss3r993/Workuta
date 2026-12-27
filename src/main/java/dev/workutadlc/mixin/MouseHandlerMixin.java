@@ -1,6 +1,7 @@
 package dev.workutadlc.mixin;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.workutadlc.bind.Bind;
 import dev.workutadlc.bind.BindManager;
 import dev.workutadlc.friend.FriendManager;
 import dev.workutadlc.module.ModuleManager;
@@ -33,11 +34,12 @@ public final class MouseHandlerMixin {
         if (mc == null || mc.getWindow() == null || window == 0L || window != mc.getWindow().handle()) {
             return;
         }
+        int modifiers = Bind.fromInputModifiers(buttonInfo.modifiers());
         ModuleManager mm = ModuleManager.getInstance();
         AutoSwapModule swap = mm.getAutoSwap();
         if (swap != null && swap.handleWheelMouseButton(buttonInfo.button(), action)) {
             if (action == 0) {
-                BindManager.getInstance().onMouseButton(buttonInfo.button(), action, buttonInfo.modifiers());
+                BindManager.getInstance().onMouseButton(buttonInfo.button(), action, modifiers);
             }
             ci.cancel();
             return;
@@ -45,14 +47,14 @@ public final class MouseHandlerMixin {
         EmotesModule emotes = mm.getEmotes();
         if (emotes != null && emotes.handleWheelMouseButton(buttonInfo.button(), action)) {
             if (action == 0) {
-                BindManager.getInstance().onMouseButton(buttonInfo.button(), action, buttonInfo.modifiers());
+                BindManager.getInstance().onMouseButton(buttonInfo.button(), action, modifiers);
             }
             ci.cancel();
             return;
         }
         MiddleClickFunctionModule mcf = mm.getMiddleClickFunction();
-        if (mcf != null && mcf.shouldConsumeMouseButton(buttonInfo.button(), action, buttonInfo.modifiers())) {
-            BindManager.getInstance().onMouseButton(buttonInfo.button(), action, buttonInfo.modifiers());
+        if (mcf != null && mcf.shouldConsumeMouseButton(buttonInfo.button(), action, modifiers)) {
+            BindManager.getInstance().onMouseButton(buttonInfo.button(), action, modifiers);
             ci.cancel();
             return;
         }
@@ -62,7 +64,7 @@ public final class MouseHandlerMixin {
             ci.cancel();
             return;
         }
-        BindManager.getInstance().onMouseButton(buttonInfo.button(), action, buttonInfo.modifiers());
+        BindManager.getInstance().onMouseButton(buttonInfo.button(), action, modifiers);
     }
 
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)

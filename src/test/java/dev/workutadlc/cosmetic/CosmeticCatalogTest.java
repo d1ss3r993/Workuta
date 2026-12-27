@@ -5,6 +5,63 @@ import static dev.workutadlc.cosmetic.CosmeticCatalog.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CosmeticCatalogTest {
+    @Test void presetsAreIndependentSnapshotsAndFavoritesRoundTrip() {
+        var previous = save();
+        try {
+            load(new com.google.gson.JsonObject());
+            toggle(Audience.SELF, get(14));
+            toggleFavorite(get(168));
+            savePreset(Audience.SELF, 0);
+            toggle(Audience.SELF, get(15));
+            savePreset(Audience.SELF, 1);
+            var stored = save();
+            load(new com.google.gson.JsonObject());
+            assertFalse(favorite(get(168)));
+            load(stored);
+            assertTrue(favorite(get(168)));
+            assertTrue(preset(Audience.FRIENDS, 0).isEmpty());
+            assertEquals(java.util.List.of(14), preset(Audience.SELF, 0));
+            assertEquals(java.util.List.of(15), preset(Audience.SELF, 1));
+            apply(Audience.FRIENDS, preset(Audience.SELF, 0));
+            assertTrue(equipped(Audience.FRIENDS, get(14)));
+            assertTrue(equipped(Audience.SELF, get(15)));
+            assertThrows(UnsupportedOperationException.class, () -> preset(Audience.SELF, 0).clear());
+        } finally { load(previous); }
+    }
+
+    @Test void oldAndDamagedConfigsRemainUsable() {
+        var previous = save();
+        try {
+            load(com.google.gson.JsonParser.parseString("""
+                    {"SELF":[14, null, 2000, 15, -1, 14.8, 1e50], "FRIENDS":[14],
+                     "presets":{"SELF":[{},[null,168]], "OTHERS":false}, "favorites":[99.5,null]}
+                    """).getAsJsonObject());
+            assertEquals(java.util.List.of(15), selection(Audience.SELF, null));
+            assertTrue(preset(Audience.SELF, 0).isEmpty());
+            assertEquals(java.util.List.of(168), preset(Audience.SELF, 1));
+            assertEquals(java.util.List.of(14), selection(Audience.FRIENDS, null));
+            assertNull(model(2000));
+        } finally { load(previous); }
+    }
+
+    @Test void previewAndCommitAgreeAtTheLimit() {
+        var previous = save();
+        try {
+            var unique = new java.util.LinkedHashMap<String,CosmeticDef>();
+            for (var item : entries()) unique.putIfAbsent(item.type,item);
+            var samples = java.util.List.copyOf(unique.values());
+            assertTrue(samples.size() > LIMIT);
+            var who = Audience.SELF;
+            apply(who, samples.stream().limit(LIMIT).map(item -> item.index).toList());
+            var full = selection(who, null);
+            assertEquals(LIMIT,full.size());
+            assertSame(full, selection(who, samples.get(LIMIT)));
+            assertFalse(toggle(who, samples.get(LIMIT)));
+            assertTrue(canEquip(who, samples.getFirst()));
+            assertEquals(full, selection(who, null));
+        } finally { load(previous); }
+    }
+
     @Test void everyWearableHasGeometryTextureAndIcon() {
         assertTrue(entries().size() >= 145, "original Warecode cosmetics must stay in catalog");
         assertEquals(entries().size(), entries().stream().map(e -> e.index).distinct().count());

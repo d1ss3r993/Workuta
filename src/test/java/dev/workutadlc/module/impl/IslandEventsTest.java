@@ -5,6 +5,41 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class IslandEventsTest {
     @Test
+    void switchesSurviveAnUnrelatedWarningAndCanBeDismissedIndividually() {
+        var events = new IslandEvents();
+        events.alert("a", "notifier", "First", "", false, 2500, 0);
+        events.alert("b", "notifier", "Second", "", false, 2500, 0);
+        events.push("one", "Module 1", "ON", true, 10);
+        events.alert("c", "notifier", "Third", "", false, 2500, 20);
+        events.push("two", "Module 2", "ON", true, 30);
+        events.dismiss(true, 100);
+        assertEquals("a", events.current(100).id());
+        assertEquals("one", events.second().id());
+        events.dismiss(false, 101);
+        assertEquals("one", events.current(101).id());
+        assertEquals("c", events.second().id());
+        events.dismiss(false, 102);
+        assertEquals("two", events.second().id());
+    }
+
+    @Test
+    void historyKeepsRealChangesInOrderAndNeverLeaksToTheNextWorld() {
+        var events = new IslandEvents();
+        events.push("a", "Module", "ON", true, 0);
+        events.push("a", "Module", "ON", true, 10);
+        events.push("a", "Module", "OFF", false, 20);
+        var frozen = events.history();
+        assertEquals(2, frozen.size());
+        assertFalse(frozen.getFirst().positive());
+        for (int i=0; i<100; i++) events.push("m"+i, "Test", "", true, 30+i);
+        assertEquals(24, events.history().size());
+        assertEquals("m99", events.history().getFirst().id());
+        assertEquals(2, frozen.size());
+        events.clear();
+        assertTrue(events.history().isEmpty());
+    }
+
+    @Test
     void warningsSurviveToggleBurstsAndQueuedUpdatesUseOneSlot() {
         var events = new IslandEvents();
         events.alert("head", "auto_armor", "Helmet", "5%", false, 2600, 0);
@@ -35,6 +70,10 @@ class IslandEventsTest {
         assertTrue(IslandStatus.air(60, 300).warning());
         assertFalse(IslandStatus.air(61, 300).warning());
         assertEquals(0f, IslandStatus.air(-5, 300).progress());
+        assertEquals(0, IslandStatus.wearLevel(11,100));
+        assertEquals(1, IslandStatus.wearLevel(10,100));
+        assertEquals(2, IslandStatus.wearLevel(2,100));
+        assertEquals(0, IslandStatus.wearLevel(0,0));
         assertEquals(.1f, IslandStatus.wear("Pickaxe", 10, 100).progress());
         assertEquals(.75f, IslandStatus.use("Apple", 8, 32).progress());
         assertTrue(IslandStatus.use("Apple", 1, 32).detail().startsWith("0.1"));

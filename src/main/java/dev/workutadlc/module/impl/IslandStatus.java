@@ -16,6 +16,11 @@ record IslandStatus(String icon, String title, String detail, float progress, bo
                 1f - ticks / (float)Math.max(1, duration), false);
     }
 
+    static int wearLevel(int left, int max) {
+        if (max <= 0 || left > max / 10) return 0;
+        return left <= Math.max(1, max / 50) ? 2 : 1;
+    }
+
     static IslandStatus wear(String name, int left, int max) {
         return new IslandStatus("auto_tool", name, PulseLocalization.ui("Прочность ", "Durability ") + left + " / " + max,
                 Math.clamp(left / (float)Math.max(1, max), 0f, 1f), true);

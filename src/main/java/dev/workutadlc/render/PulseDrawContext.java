@@ -661,12 +661,17 @@ public final class PulseDrawContext {
         }
     }
 
-    public void drawWardrobePreview(float x, float y, float w, float h, float yaw, java.util.List<Integer> outfit) {
-        drawPlayerPreview(x,y,w,h,yaw,outfit,false);
+    public void drawWardrobePreview(float x, float y, float w, float h, float yaw, java.util.List<Integer> outfit, float zoom) {
+        drawPlayerPreview(x,y,w,h,yaw,outfit,false,zoom);
     }
 
     public boolean drawPlayerPreview(float x, float y, float w, float h, float yaw,
                                      java.util.List<Integer> outfit, boolean equipped) {
+        return drawPlayerPreview(x,y,w,h,yaw,outfit,equipped,1);
+    }
+
+    private boolean drawPlayerPreview(float x, float y, float w, float h, float yaw,
+                                      java.util.List<Integer> outfit, boolean equipped, float zoom) {
         var player = minecraft.player;
         if (player == null || w < 1 || h < 1) return false;
         var renderer = minecraft.getEntityRenderDispatcher().getRenderer(player);
@@ -695,7 +700,7 @@ public final class PulseDrawContext {
         int top = Math.round(y * currentPose.m11 + currentPose.m21);
         int right = Math.round((x + w) * currentPose.m00 + currentPose.m20);
         int bottom = Math.round((y + h) * currentPose.m11 + currentPose.m21);
-        float size = Math.min((right - left) * .60f, (bottom - top) * .39f);
+        float size = Math.min((right - left) * .60f, (bottom - top) * .39f) * zoom;
         if (size < 1) return false;
         extractor.entity(state, size, new org.joml.Vector3f(0, 1.02f, 0),
                 new org.joml.Quaternionf().rotationZ((float)Math.PI), new org.joml.Quaternionf(),

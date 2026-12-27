@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.workutadlc.config.PulseConfig;
 
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -31,15 +32,66 @@ public final class HudDragManager {
     private final Map<String, Anchor> anchors = new LinkedHashMap<>();
     private final Map<String, Bounds> renderedBounds = new LinkedHashMap<>();
 
-    private HudDragManager() {
+    private static final int UNDO_LIMIT = 24;
+    private final ArrayDeque<Map<String, Anchor>> undo = new ArrayDeque<>();
+    private final ArrayDeque<Map<String, Anchor>> redo = new ArrayDeque<>();
+    private Map<String, Anchor> beforeEdit;
+    private final Map<String, Anchor> defaults;
+
+    HudDragManager() {
         resetAll(false);
+        defaults = Map.copyOf(anchors);
     }
 
     public static HudDragManager getInstance() {
         return INSTANCE;
     }
 
+    // Capture once per gesture. Mouse move events must not become individual undo steps.
+    void beginEdit() {
+        if (beforeEdit == null) beforeEdit = Map.copyOf(anchors);
+    }
+
+    void finishEdit() {
+        if (beforeEdit == null) return;
+        if (!beforeEdit.equals(anchors)) {
+            if (undo.size() >= UNDO_LIMIT) undo.removeFirst();
+            undo.addLast(beforeEdit);
+            redo.clear();
+        }
+        beforeEdit = null;
+    }
+
+    boolean canUndo() { return !undo.isEmpty(); }
+    boolean canRedo() { return !redo.isEmpty(); }
+    void undo() { restore(undo, redo); }
+    void redo() { restore(redo, undo); }
+
+    private void restore(ArrayDeque<Map<String, Anchor>> from, ArrayDeque<Map<String, Anchor>> to) {
+        if (from.isEmpty() || beforeEdit != null) return;
+        to.addLast(Map.copyOf(anchors));
+        anchors.clear();
+        anchors.putAll(from.removeLast());
+        PulseConfig.getInstance().markDirty();
+    }
+
+    void restoreDefault(String id) {
+        if (id != null && !defaults.containsKey(id)) return;
+        beginEdit();
+        if (id == null) resetAll(false);
+        else anchors.put(id, defaults.get(id));
+        finishEdit();
+        PulseConfig.getInstance().markDirty();
+    }
+
+    private void clearHistory() {
+        undo.clear();
+        redo.clear();
+        beforeEdit = null;
+    }
+
     public void resetAll() {
+        clearHistory();
         resetAll(true);
     }
 
@@ -79,6 +131,7 @@ public final class HudDragManager {
     }
 
     public void setPositionFromPixels(String id, float px, float py, float elemW, float elemH, float screenW, float screenH) {
+        if (!Float.isFinite(px) || !Float.isFinite(py) || !defaults.containsKey(id)) return;
         float maxW = Math.max(1.0f, screenW - elemW);
         float maxH = Math.max(1.0f, screenH - elemH);
         float nx = clamp(px / maxW, 0.0f, 1.0f);
@@ -242,11 +295,12 @@ public final class HudDragManager {
     }
 
     public void deserializeFromJson(JsonObject obj) {
+        clearHistory();
         if (obj == null) {
             return;
         }
         for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
-            if (!entry.getValue().isJsonObject()) {
+            if (!defaults.containsKey(entry.getKey()) || !entry.getValue().isJsonObject()) {
                 continue;
             }
             JsonObject pos = entry.getValue().getAsJsonObject();
@@ -254,9 +308,9 @@ public final class HudDragManager {
                 try {
                     float rawX = pos.get("x").getAsFloat();
                     float rawY = pos.get("y").getAsFloat();
-                    float nx = Float.isFinite(rawX) ? clamp(rawX, 0.0f, 1.0f) : 0.5f;
-                    float ny = Float.isFinite(rawY) ? clamp(rawY, 0.0f, 1.0f) : 0.5f;
-                    if ("notifications".equals(entry.getKey()) || "dynamic_island".equals(entry.getKey())) continue;
+                    if (!Float.isFinite(rawX) || !Float.isFinite(rawY)) continue;
+                    float nx = clamp(rawX, 0.0f, 1.0f);
+                    float ny = clamp(rawY, 0.0f, 1.0f);
                     anchors.put(entry.getKey(), new Anchor(nx, ny));
                 } catch (Exception ignored) {
                 }

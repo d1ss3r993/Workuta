@@ -54,6 +54,15 @@ public record Bind(InputType type, int code, BindMode mode, int modifiers) {
         return 0;
     }
 
+    // SDL reports left/right keys in separate bits. Config files keep our stable 1/2/4 mask.
+    public static int fromInputModifiers(int mask) {
+        int result = 0;
+        if ((mask & InputConstants.MOD_SHIFT) != 0) result |= MOD_SHIFT;
+        if ((mask & InputConstants.MOD_CONTROL) != 0) result |= MOD_CTRL;
+        if ((mask & InputConstants.MOD_ALT) != 0) result |= MOD_ALT;
+        return result;
+    }
+
     public static int sanitizeModifiers(int rawModifiers, InputType type, int code) {
         if (type == null || type == InputType.NONE || code < 0) {
             return 0;

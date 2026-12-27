@@ -1,0 +1,38 @@
+// Invoke explicitly with gradlew -I tools/ui-check.gradle runClient --no-daemon.
+// The test mod and its world stay in build/, never in the release jar or run/.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject
+    def out = app.layout.buildDirectory.dir("ui-test/mod")
+    def sandbox = app.layout.buildDirectory.dir("ui-test/game").get().asFile
+    app.loom.runs.named('client') {
+        runDirectory.set(sandbox)
+    }
+    def compileChecks = app.tasks.register('compileWorkutaUiCheck', JavaCompile) {
+        dependsOn app.tasks.named('classes')
+        source app.fileTree('tools/ui-check') { include '**/*.java' }
+        classpath = app.sourceSets.main.runtimeClasspath
+        destinationDirectory = out
+        options.encoding = 'UTF-8'
+        options.release = 25
+        inputs.file app.file('tools/ui-check/fabric.mod.json')
+        doLast {
+            app.copy {
+                from app.file('tools/ui-check/fabric.mod.json')
+                into out
+            }
+        }
+    }
+    app.tasks.named('runClient', JavaExec) {
+        dependsOn compileChecks
+        classpath += app.files(out)
+        workingDir sandbox
+        args '--gameDir', sandbox.absolutePath
+        systemProperty 'fabric.client.gametest', 'true'
+        systemProperty 'fabric.client.gametest.modid', 'workuta_ui_check'
+        doFirst {
+            sandbox.mkdirs()
+            assert workingDir.canonicalFile == sandbox.canonicalFile
+            assert app.loom.runs.getByName('client').runDirectory.get().asFile.canonicalFile == sandbox.canonicalFile
+        }
+    }
+}

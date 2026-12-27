@@ -45,6 +45,9 @@ public final class ChatHudEditor {
     private final Map<String, SpringAnimation> widgetHoverAnims = new HashMap<>();
     private final Map<String, SpringAnimation> toolbarHoverAnims = new HashMap<>();
 
+    private final SpringAnimation toolsReveal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private boolean toolsOpen;
+    private long resetDeadline;
     private boolean registered;
     private long lastFrameNanos;
     private float frameDt = 0.016f;
@@ -92,6 +95,10 @@ public final class ChatHudEditor {
         }
         resetDragState(false);
         toolbarButtons.clear();
+        toolsOpen = false;
+        toolsReveal.snapTo(0);
+        resetDeadline = 0;
+        HudDragManager.getInstance().clearRenderedBounds();
         openAnim.snapTo(0.0f);
         openAnim.setTarget(1.0f);
         lastFrameNanos = 0L;
@@ -101,7 +108,16 @@ public final class ChatHudEditor {
         ScreenMouseEvents.allowMouseClick(screen).register(this::onAllowMouseClick);
         ScreenMouseEvents.allowMouseDrag(screen).register(this::onAllowMouseDrag);
         ScreenMouseEvents.allowMouseRelease(screen).register(this::onAllowMouseRelease);
-        ScreenEvents.remove(screen).register(s -> resetDragState(true));
+        ScreenMouseEvents.allowMouseScroll(screen).register((scr, mx, my, dx, dy) -> {
+            InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+            return PanicManager.isPanicked() || VisualStealth.isHudSuppressed() || ui == null
+                    || !ui.scrollJournal(toLogicalX(mx), toLogicalY(my), dy);
+        });
+        ScreenEvents.remove(screen).register(s -> {
+            resetDragState(true);
+            var ui = ModuleManager.getInstance().getInterfaceModule();
+            if (ui != null) ui.closeJournal();
+        });
     }
 
     private void onBeforeExtract(Screen screen, GuiGraphicsExtractor extractor, int mouseX, int mouseY, float tickDelta) {
@@ -126,6 +142,7 @@ public final class ChatHudEditor {
         float lw = ctx.getLogicalWidth();
         float lh = ctx.getLogicalHeight();
         InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+        if (ui != null && ui.isHudLocked()) return;
         boolean gridOn = ui != null && ui.isSnapGrid();
         float gridStep = Math.max(4.0f, ui != null ? ui.getGridSize() : 8.0f);
         boolean dragging = draggingHudId != null;
@@ -135,7 +152,7 @@ public final class ChatHudEditor {
             ctx.fillRect(0.0f, 0.0f, lw, lh, ColorUtil.scaleAlpha(scheme.scrim(), 0.10f * frameAlpha));
         }
 
-        if (gridOn) {
+        if (gridOn && (dragging || toolsOpen)) {
             int minorLine = ColorUtil.scaleAlpha(scheme.outlineVariant(), (dragging ? 0.24f : 0.13f) * frameAlpha);
             int majorLine = ColorUtil.scaleAlpha(scheme.outline(), (dragging ? 0.32f : 0.20f) * frameAlpha);
             int stepIdx = 0;
@@ -148,7 +165,7 @@ public final class ChatHudEditor {
             }
         }
 
-        int axisCol = ColorUtil.scaleAlpha(scheme.primary(), (dragging ? 0.28f : 0.16f) * frameAlpha);
+        int axisCol = ColorUtil.scaleAlpha(scheme.primary(), (dragging ? 0.28f : toolsOpen ? 0.16f : 0f) * frameAlpha);
         ctx.fillRect(lw * 0.5f - 0.5f, 0.0f, 1.0f, lh, axisCol);
         ctx.fillRect(0.0f, lh * 0.5f - 0.5f, lw, 1.0f, axisCol);
         ctx.endSdfBatch();
@@ -174,11 +191,11 @@ public final class ChatHudEditor {
 
         InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
         if (ui != null && ui.isEnabled()) {
-            ui.renderHudElements(ctx, null, frameDt, true);
+            ui.renderHudElements(ctx, null, frameDt, !ui.isHudLocked());
         }
         FuntimeHelperModule ft = ModuleManager.getInstance().getFuntimeHelper();
         if (ft != null && ft.isEnabled()) {
-            ft.renderHudPills(ctx, frameDt, true);
+            ft.renderHudPills(ctx, frameDt, ui == null || !ui.isHudLocked());
         }
 
         if (draggingHudId != null) {
@@ -191,8 +208,10 @@ public final class ChatHudEditor {
             }
         }
 
+        boolean locked = ui != null && ui.isHudLocked();
         HudDragManager.Bounds hoveredBounds = draggingHudId != null ? null : drag.findTopmostAt(mx, my);
         for (HudDragManager.Bounds b : drag.getRenderedBounds()) {
+            if (locked) break;
             boolean isDragged = b.id().equals(draggingHudId);
             boolean isHover = b == hoveredBounds;
             SpringAnimation hAnim = widgetHoverAnims.computeIfAbsent(b.id(),
@@ -205,7 +224,7 @@ public final class ChatHudEditor {
                     0.9f + 0.6f * hT, ColorUtil.scaleAlpha(baseCol, boxAlpha));
 
             if (hT > 0.03f) {
-                String tag = b.label() + " • " + Math.round(b.x()) + ", " + Math.round(b.y());
+                String tag = PulseLocalization.optionLabel(b.label()) + " • " + Math.round(b.x()) + ", " + Math.round(b.y());
                 float tw = ctx.measureBoldText(tag, 7.6f) + 12.0f;
                 float th = 14.0f;
                 float tx = Mth.clamp(b.x(), 6.0f, lw - tw - 6.0f);
@@ -225,89 +244,113 @@ public final class ChatHudEditor {
             }
         }
 
-        boolean gridOn = ui != null && ui.isSnapGrid();
-        float gridStep = Math.max(4.0f, ui != null ? ui.getGridSize() : 8.0f);
-        // Toolbar hidden visually; grid/snap/reset logic remains active.
+        if (ui != null && ui.isEnabled()) {
+            float motionDt = theme.animationDelta(frameDt);
+            if (draggingHudId == null) renderToolbar(ctx, scheme, ui, mx, my, motionDt);
+            ui.drawIslandJournal(ctx, scheme, mx, my, motionDt, frameAlpha);
+        }
     }
 
-    private void renderToolbar(
-            PulseDrawContext ctx, M3ColorScheme scheme, InterfaceModule ui,
-            boolean gridOn, float gridStep, float lw, float mx, float my, float alpha
-    ) {
-        String title = "HUD";
-        String gridLabel = gridOn ? "Grid: ON" : "Grid: OFF";
-        String stepLabel = Math.round(gridStep) + "dp";
-        float titleW = ctx.measureBoldText(title, 9.8f);
-        float b1W = ctx.measureBoldText(gridLabel, 8.6f) + 16.0f;
-        float b2W = ctx.measureBoldText(stepLabel, 8.6f) + 14.0f;
-        float b3W = ctx.measureBoldText("Reset", 8.6f) + 16.0f;
-        float barW = 14.0f + titleW + 10.0f + b1W + 5.0f + b2W + 5.0f + b3W + 10.0f;
-        float barH = 30.0f;
-        float bx = (lw - barW) * 0.5f;
-        float by = 8.0f;
-
-        ctx.drawElevationShadow(bx, by, barW, barH, barH * 0.5f, 2, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
-        ctx.fillRoundedRect(bx, by, barW, barH, 7, ColorUtil.scaleAlpha(scheme.surfaceContainerLow(), 0.94f * alpha));
-        ctx.strokeRoundedRect(bx, by, barW, barH, 7, 0.9f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.72f * alpha));
-
-        float cx = bx + 14.0f;
-        float cy = by + barH * 0.5f;
-        ctx.drawBoldText(title, cx, cy - ctx.lineHeight(9.8f) * 0.5f, 9.8f,
-                ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
-        cx += titleW + 10.0f;
-
-        float pillH = 20.0f;
-        float py = cy - pillH * 0.5f;
-
-        // Grid toggle button
-        boolean hov1 = mx >= cx && mx <= cx + b1W && my >= py && my <= py + pillH;
-        float h1 = updateToolbarHover("grid", hov1);
-        int bg1Base = gridOn ? scheme.primaryContainer() : scheme.surfaceContainerHighest();
-        int fg1 = gridOn ? scheme.onPrimaryContainer() : scheme.onSurfaceVariant();
-        ctx.fillRoundedRect(cx, py, b1W, pillH, 4,
-                ColorUtil.scaleAlpha(ColorUtil.stateLayer(bg1Base, fg1, 0.10f * h1), alpha));
-        ctx.drawCenteredText(gridLabel, cx + b1W * 0.5f, cy, 8.6f, ColorUtil.scaleAlpha(fg1, alpha), true);
-        toolbarButtons.add(new ToolbarButton(cx, py, b1W, pillH, () -> {
-            if (ui != null) {
-                ui.toggleSnapGrid();
-                PulseConfig.getInstance().markDirty();
+    static float toolbarY(float right, float height, java.util.Collection<HudDragManager.Bounds> widgets) {
+        float first = Math.max(6, height - 45);
+        float y = first;
+        // Walk up the right edge until the control has room above the hotbar/armor.
+        for (int i = 0; i <= widgets.size(); i++) {
+            float next = y;
+            for (var b : widgets) {
+                if (b.x() + b.w() + 4 > right-43 && b.x() < right+4 && y+24 > b.y() && y < b.y()+b.h()+4) {
+                    next = Math.min(next, b.y()-25);
+                }
             }
-        }));
-        cx += b1W + 5.0f;
+            if (next == y) return y;
+            if (next < 6) return first;
+            y = next;
+        }
+        return first;
+    }
 
-        // Grid step cycle button
-        boolean hov2 = mx >= cx && mx <= cx + b2W && my >= py && my <= py + pillH;
-        float h2 = updateToolbarHover("step", hov2);
-        ctx.fillRoundedRect(cx, py, b2W, pillH, 4,
-                ColorUtil.scaleAlpha(ColorUtil.stateLayer(scheme.secondaryContainer(), scheme.onSecondaryContainer(), 0.10f * h2), alpha));
-        ctx.drawCenteredText(stepLabel, cx + b2W * 0.5f, cy, 8.6f,
-                ColorUtil.scaleAlpha(scheme.onSecondaryContainer(), alpha), true);
-        toolbarButtons.add(new ToolbarButton(cx, py, b2W, pillH, () -> {
-            if (ui != null) {
-                ui.cycleGridSize();
-                PulseConfig.getInstance().markDirty();
-            }
-        }));
-        cx += b2W + 5.0f;
+    private void renderToolbar(PulseDrawContext ctx, M3ColorScheme s, InterfaceModule ui, float mx, float my, float dt) {
+        float right = ctx.getLogicalWidth()-7;
+        float y = toolbarY(right,ctx.getLogicalHeight(),HudDragManager.getInstance().getRenderedBounds());
+        boolean locked = ui.isHudLocked();
+        tool(ctx,s,"hud",toolsOpen ? "HUD  ×" : "HUD",right-43,y,43,mx,my,frameAlpha,toolsOpen,true,()->{
+            toolsOpen = !toolsOpen;
+            resetDeadline = 0;
+        });
+        toolsReveal.setTarget(toolsOpen ? 1 : 0);
+        float t = toolsReveal.update(dt);
+        if (t < .01f) return;
+        float a = frameAlpha*t;
+        float w = Math.min(215, right-7);
+        float x = right-w;
+        float top = y >= 82 ? y-76 + (1-t)*8 : y+24 - (1-t)*8;
+        var drag = HudDragManager.getInstance();
+        ctx.drawElevationShadow(x,top,w,72,10,2,ColorUtil.scaleAlpha(s.shadow(),a));
+        ctx.fillRoundedRect(x,top,w,72,10,ColorUtil.scaleAlpha(s.surfaceContainerLow(),.98f*a));
+        ctx.strokeRoundedRect(x,top,w,72,10,.75f,ColorUtil.scaleAlpha(s.outlineVariant(),a));
+        if (toolsOpen) toolbarButtons.add(new ToolbarButton(x,top,w,72,()->{}));
+        float col = (w-20)/3;
+        float left = x+6;
+        float row = top+6;
+        tool(ctx,s,"lock",locked ? PulseLocalization.ui("Открепить","Unlock") : PulseLocalization.ui("Закрепить","Lock"),
+                left,row,col,mx,my,a,locked,true,ui::toggleHudLock);
+        tool(ctx,s,"grid",PulseLocalization.ui("Сетка","Grid"),left+col+4,row,col,mx,my,a,
+                ui.isSnapGrid(),!locked,ui::toggleSnapGrid);
+        tool(ctx,s,"step",Math.round(ui.getGridSize())+" dp",left+2*col+8,row,col,mx,my,a,
+                false,!locked && ui.isSnapGrid(),ui::cycleGridSize);
+        row+=23;
+        tool(ctx,s,"undo",PulseLocalization.ui("Отменить","Undo"),left,row,col,mx,my,a,
+                false,!locked && drag.canUndo(),drag::undo);
+        tool(ctx,s,"redo",PulseLocalization.ui("Повторить","Redo"),left+col+4,row,col,mx,my,a,
+                false,!locked && drag.canRedo(),drag::redo);
+        boolean confirm = System.currentTimeMillis() < resetDeadline;
+        tool(ctx,s,"reset",confirm ? PulseLocalization.ui("Точно?","Confirm?") : PulseLocalization.ui("Сброс","Reset"),
+                left+2*col+8,row,col,mx,my,a,confirm,!locked,()->{
+                    if (System.currentTimeMillis() < resetDeadline) {
+                        drag.restoreDefault(null);
+                        resetDeadline = 0;
+                    } else resetDeadline = System.currentTimeMillis()+2500;
+                });
+        String hint = locked ? PulseLocalization.ui("Положение элементов закреплено", "Widget positions are locked")
+                : PulseLocalization.ui("Shift • без привязки    ПКМ • сброс элемента", "Shift • free move    RMB • reset widget");
+        ctx.drawCenteredText(ctx.truncateText(hint,w-10,8,false), x+w/2, top+61, 8,
+                ColorUtil.scaleAlpha(s.onSurfaceVariant(),a),false);
+    }
 
-        // Reset button
-        boolean hov3 = mx >= cx && mx <= cx + b3W && my >= py && my <= py + pillH;
-        float h3 = updateToolbarHover("reset", hov3);
-        ctx.fillRoundedRect(cx, py, b3W, pillH, 4,
-                ColorUtil.scaleAlpha(ColorUtil.stateLayer(scheme.surfaceContainerHighest(), scheme.onSurface(), 0.10f * h3), alpha));
-        ctx.drawCenteredText("Reset", cx + b3W * 0.5f, cy, 8.6f, ColorUtil.scaleAlpha(scheme.onSurface(), alpha), true);
-        toolbarButtons.add(new ToolbarButton(cx, py, b3W, pillH, () -> {
-            HudDragManager.getInstance().resetAll();
-            PulseConfig.getInstance().save();
-        }));
+    private void tool(PulseDrawContext ctx, M3ColorScheme s, String key, String label,
+                      float x, float y, float w, float mx, float my, float a, boolean active,
+                      boolean enabled, Runnable action) {
+        float hover = updateToolbarHover(key, enabled && mx>=x && mx<x+w && my>=y && my<y+20);
+        int ink = active ? s.onPrimary() : s.onSurface();
+        int base = active ? s.primary() : s.surfaceContainerHighest();
+        ctx.fillRoundedRect(x,y-hover,w,20,6,ColorUtil.scaleAlpha(ColorUtil.stateLayer(base,ink,.1f*hover),a));
+        ctx.drawCenteredText(ctx.truncateText(label,w-5,8.6f,true),x+w/2,y+10-hover,8.6f,
+                ColorUtil.scaleAlpha(ink,enabled ? a : .38f*a),true);
+        if (enabled && (toolsOpen || key.equals("hud"))) {
+            toolbarButtons.add(new ToolbarButton(x,y,w,20,()->{
+                if (!key.equals("reset")) resetDeadline = 0;
+                action.run();
+            }));
+        }
     }
 
     private boolean onAllowMouseClick(Screen screen, MouseButtonEvent event) {
-        if (PanicManager.isPanicked() || event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
-            return true;
-        }
+        if (PanicManager.isPanicked() || VisualStealth.isHudSuppressed() || event.y() >= screen.height - 16.0) return true;
         float mx = toLogicalX(event.x());
         float my = toLogicalY(event.y());
+        InterfaceModule hud = ModuleManager.getInstance().getInterfaceModule();
+        if (hud != null && hud.clickIsland(mx, my, event.button())) return false;
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            if (hud == null || hud.isHudLocked() || !hud.isEnabled()) return true;
+            for (var control : toolbarButtons) if (control.contains(mx,my)) return false;
+            var manager = HudDragManager.getInstance();
+            var widget = manager.findTopmostAt(mx,my);
+            if (widget == null) return true;
+            manager.restoreDefault(widget.id());
+            playUiClick();
+            return false;
+        }
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
 
         for (int i = toolbarButtons.size() - 1; i >= 0; i--) {
             ToolbarButton btn = toolbarButtons.get(i);
@@ -318,16 +361,24 @@ public final class ChatHudEditor {
             }
         }
 
-        if (event.y() >= screen.height - 16.0) {
+        if (toolsOpen) {
+            toolsOpen = false;
+            resetDeadline = 0;
+        }
+        HudDragManager.Bounds b = HudDragManager.getInstance().findTopmostAt(mx, my);
+        if (hud != null && hud.isHudLocked()) {
+            if (b != null && b.id().equals("watermark") && hud.isEnabled() && hud.isProfileAt(mx,my)) {
+                Minecraft.getInstance().gui.setScreen(PulseClickGuiScreen.profile(screen));
+                return false;
+            }
             return true;
         }
-
-        HudDragManager.Bounds b = HudDragManager.getInstance().findTopmostAt(mx, my);
         if (b != null) {
             InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
             profileClick = "watermark".equals(b.id()) && ui != null && ui.isProfileAt(mx, my);
             profileDownX = mx;
             profileDownY = my;
+            HudDragManager.getInstance().beginEdit();
             draggingHudId = b.id();
             draggingHudOffsetX = mx - b.x();
             draggingHudOffsetY = my - b.y();
@@ -362,6 +413,12 @@ public final class ChatHudEditor {
             boolean snapGrid = ui != null && ui.isSnapGrid();
             float gridStep = ui != null ? ui.getGridSize() : 8.0f;
 
+            if ((event.modifiers() & InputConstants.MOD_SHIFT) != 0) {
+                activeGuideX = activeGuideY = Float.NaN;
+                drag.setPositionFromPixels(draggingHudId, mx-draggingHudOffsetX, my-draggingHudOffsetY,
+                        b.w(),b.h(),screenW,screenH);
+                return false;
+            }
             HudDragManager.SnapResult snapped = HudDragManager.snapPosition(
                     draggingHudId,
                     mx - draggingHudOffsetX,
@@ -383,7 +440,7 @@ public final class ChatHudEditor {
             resetDragState(false);
             return true;
         }
-        if (draggingHudId != null) {
+        if (draggingHudId != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             boolean open = profileClick && event.button() == InputConstants.MOUSE_BUTTON_LEFT
                     && Math.hypot(toLogicalX(event.x()) - profileDownX, toLogicalY(event.y()) - profileDownY) < 3;
             resetDragState(!open);
@@ -409,12 +466,13 @@ public final class ChatHudEditor {
 
     private void resetDragState(boolean saveIfDragging) {
         boolean wasDragging = draggingHudId != null;
+        if (wasDragging) HudDragManager.getInstance().finishEdit();
         draggingHudId = null;
         profileClick = false;
         activeGuideX = Float.NaN;
         activeGuideY = Float.NaN;
         if (saveIfDragging && wasDragging) {
-            PulseConfig.getInstance().save();
+            PulseConfig.getInstance().markDirty();
         }
     }
 

@@ -10,6 +10,20 @@ import static dev.workutadlc.gui.PulseClickGuiScreen.RAIL_TABS;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClickGuiNavigationTest {
+    @Test
+    void staggeredRowsFinishTogetherAndNeverReverse() {
+        for (float delay : new float[]{0, .055f, .3f, .45f}) {
+            float previous = 0;
+            for (int i = 0; i <= 100; i++) {
+                float t = PulseClickGuiScreen.stagger(i / 100f, delay);
+                assertTrue(t >= previous && t <= 1);
+                previous = t;
+            }
+            assertEquals(1, previous);
+            assertEquals(0, PulseClickGuiScreen.stagger(delay, delay));
+        }
+    }
+
     @Test void scalePersistsAndOldConfigsKeepDefaultSize() {
         var theme=dev.workutadlc.theme.M3ThemeManager.getInstance();
         var config=dev.workutadlc.config.PulseConfig.getInstance();

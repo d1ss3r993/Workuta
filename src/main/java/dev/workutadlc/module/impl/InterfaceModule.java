@@ -99,6 +99,16 @@ public final class InterfaceModule extends Module {
             "Island durability", "Warn when the held item reaches 10% durability", true), dynamicIsland::get);
     private IslandStatus islandStatus;
     private final IslandEvents islandEvents = new IslandEvents();
+    private final IslandJournal journal = new IslandJournal();
+    private final SpringAnimation pingReveal = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
+    private final SpringAnimation meter = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
+    private final SpringAnimation secondSlot = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
+    private final SpringAnimation islandFocus = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private String meterKind = "";
+    private Item wornItem;
+    private int wearLevel;
+    private long wornUntil;
+    private String islandArtist = "";
     private final SpringAnimation islandPulse = new SpringAnimation(1, SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation islandSignal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
     private IslandEvents.Event previousEvent;
@@ -154,6 +164,9 @@ public final class InterfaceModule extends Module {
             "HUD Style", "Always compact spacing",
             List.of("Compact"), "Compact"
     );
+    private final BooleanSetting lockHud = addSetting(new BooleanSetting(
+            "Lock HUD", "Keep HUD positions fixed when opening chat", false
+    ));
     private final BooleanSetting snapGrid = addSetting(new BooleanSetting(
             "Snap Grid", "Snap HUD elements to grid lines when dragging in chat", true
     ));
@@ -324,6 +337,9 @@ public final class InterfaceModule extends Module {
         return isEnabled() && isHudEnabled("Media Player");
     }
 
+    public boolean isHudLocked() { return lockHud.get(); }
+    public void toggleHudLock() { lockHud.toggle(); }
+
     public boolean isSnapGrid() {
         return snapGrid.get();
     }
@@ -337,7 +353,7 @@ public final class InterfaceModule extends Module {
     }
 
     public void cycleGridSize() {
-        int[] steps = {4, 8, 12, 16, 20};
+        int[] steps = {4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24};
         int cur = gridSize.getInt();
         int next = steps[0];
         for (int s : steps) {
@@ -673,9 +689,6 @@ public final class InterfaceModule extends Module {
             return;
         }
 
-        if (dynamicIsland.get() && (editorPreview || !(mc.gui.screen() instanceof dev.workutadlc.gui.PulseClickGuiScreen))) {
-            renderIsland(ctx,mc,scheme,sc,dt,modAlpha,false);
-        }
         if (isHudEnabled("Watermark") || watermarkVisAnim.getValue() > 0.02f) {
             renderWatermark(ctx, mc, theme, scheme, expressive, sc, dt, modAlpha, editorPreview);
         }
@@ -700,6 +713,9 @@ public final class InterfaceModule extends Module {
         if (isHudEnabled("Media Player") || mediaVisAnim.getValue() > 0.02f) {
             renderMediaPlayer(ctx, scheme, sc, dt, modAlpha, editorPreview);
         }
+        if (dynamicIsland.get() && (editorPreview || !(mc.gui.screen() instanceof dev.workutadlc.gui.PulseClickGuiScreen))) {
+            renderIsland(ctx,mc,scheme,sc,theme.animationDelta(dt),modAlpha,false);
+        }
     }
 
     private IslandStatus readIslandStatus(Minecraft mc) {
@@ -720,10 +736,17 @@ public final class InterfaceModule extends Module {
         if (islandWear.get() && held.isDamageableItem()) {
             int max = held.getMaxDamage();
             int left = max - held.getDamageValue();
-            if (max > 0 && left <= max / 10) {
-                return IslandStatus.wear(held.getHoverName().getString(), left, max);
+            int level = IslandStatus.wearLevel(left, max);
+            if (level > 0) {
+                long now = System.currentTimeMillis();
+                if (held.getItem() != wornItem || level > wearLevel) wornUntil = now + 3100;
+                wornItem = held.getItem();
+                wearLevel = level;
+                return now < wornUntil ? IslandStatus.wear(held.getHoverName().getString(), left, max) : null;
             }
         }
+        wornItem = null;
+        wearLevel = 0;
         return null;
     }
 
@@ -731,6 +754,18 @@ public final class InterfaceModule extends Module {
         islandStatus = null;
         islandHovered = false;
         islandEvents.clear();
+        journal.reset();
+        pingReveal.snapTo(0);
+        secondSlot.snapTo(0);
+        islandFocus.snapTo(0);
+        islandPulse.snapTo(1);
+        islandDetail.snapTo(0);
+        islandWidth.snapTo(68);
+        islandHeight.snapTo(23);
+        meterKind = islandArtist = "";
+        wornItem = null;
+        wearLevel = 0;
+        lastIslandBottomLogical = 0;
         warnedArmorSlots.clear();
         warnedEffects.clear();
         previousEvent = fadingEvent = null;
@@ -750,11 +785,25 @@ public final class InterfaceModule extends Module {
         var info = !local && mc.getConnection() != null && mc.player != null
                 ? mc.getConnection().getPlayerInfo(mc.player.getUUID()) : null;
         int ms = local ? -2 : info == null ? -1 : Math.max(-1, info.getLatency());
-        if (ms == signalLatency) return;
+        if (ms == signalLatency && !local) return;
         signalLatency = ms;
         signalLabel = local ? PulseLocalization.ui("Мир", "Local") : ms < 0 ? "—" : ms + " ms";
         islandSignal.setTarget(local ? 4 : IslandEvents.signalBars(ms));
     }
+
+    public void drawIslandJournal(PulseDrawContext ctx, M3ColorScheme scheme, float mx, float my, float dt, float alpha) {
+        if (dynamicIsland.get()) journal.draw(ctx, scheme, mx, my, dt, alpha, isHudEnabled("Media Player"));
+    }
+
+    public boolean clickIsland(float mx, float my, int button) {
+        return isEnabled() && dynamicIsland.get() && journal.click(mx, my, button, islandEvents);
+    }
+
+    public boolean scrollJournal(float mx, float my, double amount) {
+        return isEnabled() && dynamicIsland.get() && journal.scroll(mx, my, amount);
+    }
+
+    public void closeJournal() { journal.reset(); }
 
     private static void drawIslandLabel(PulseDrawContext ctx, String text, float cx, float cy, float size, float alpha) {
         ctx.drawCenteredText(text, cx+.6f, cy+.8f, size, ColorUtil.scaleAlpha(0xff000000, .8f*alpha), true);
@@ -827,8 +876,10 @@ public final class InterfaceModule extends Module {
         var snap = isHudEnabled("Media Player") ? MediaPlayerService.getInstance().getSnapshot() : null;
         boolean playing = snap != null && snap.active() && snap.playing();
         String track = playing ? snap.title() : "";
-        if (!track.equals(islandTrack)) {
+        String artist = playing ? snap.artist() : "";
+        if (!track.equals(islandTrack) || !artist.equals(islandArtist)) {
             islandTrack = track;
+            islandArtist = artist;
             islandTrackUntil = now + 4300;
         }
         if (mc.player != null && mc.player.hurtTime > 0) islandHurtUntil = now + 1850;
@@ -846,6 +897,15 @@ public final class InterfaceModule extends Module {
         boolean music = event == null && !hurt && status == null && playing && !track.isBlank()
                 && (now < islandTrackUntil || (chat && islandHovered));
         boolean expanded = event != null || hurt || music || status != null;
+        String kind = event != null ? "event" : hurt ? "health" : music ? "music" : status == null ? "" : status.icon();
+        boolean changed = !kind.equals(meterKind);
+        meterKind = kind;
+        if (changed && expanded && event == null) {
+            islandPulse.snapTo(.15f);
+            islandPulse.setTarget(1);
+        }
+        secondSlot.setTarget(second == null ? 0 : 1);
+        float slotT = secondSlot.update(dt);
         float pulse = Mth.clamp(islandPulse.update(dt), 0, 1);
         float compactWidth = 68 + (playing ? 18 : 0);
         islandDetail.setTarget(expanded ? 1 : 0);
@@ -863,6 +923,7 @@ public final class InterfaceModule extends Module {
         boolean signalHovered = false;
         islandHovered = false;
         if (chat) {
+            journal.anchor(x,y,w*sc,h*sc);
             float mx = ((float)mc.mouseHandler.xpos() / ctx.getPhysicalPixelsPerDp() - x) / sc;
             float my = ((float)mc.mouseHandler.ypos() / ctx.getPhysicalPixelsPerDp() - y) / sc;
             if (my >= 0 && my <= h) {
@@ -870,6 +931,8 @@ public final class InterfaceModule extends Module {
                 signalHovered = mx > w + 2 && mx <= w + ISLAND_SIDE;
             }
         }
+        islandFocus.setTarget(islandHovered ? 1 : 0);
+        float focus = islandFocus.update(dt);
         if (!menu) {
             lastIslandBottomLogical = y + h * sc;
             lastBossIslandDrawMs = now;
@@ -884,34 +947,34 @@ public final class InterfaceModule extends Module {
         ctx.drawElevationShadow(x, y, w, h, h/2, 2, ColorUtil.scaleAlpha(0xff000000, .65f * alpha));
         ctx.fillPill(x, y, w, h, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
         Frost.edge(ctx,x,y,w,h*.5f,alpha);
-        ctx.strokeRoundedRect(x, y, w, h, h/2, .7f, ColorUtil.scaleAlpha(accent, (.28f + .5f * (1-pulse)) * alpha));
+        ctx.strokeRoundedRect(x, y, w, h, h/2, .7f, ColorUtil.scaleAlpha(accent, (.28f + .36f * focus + .35f * (1-pulse)) * alpha));
         drawIslandLabel(ctx, clockLabel, x-21, cy, 9.5f, alpha);
         if (network) {
-            if (signalHovered) {
-                drawIslandLabel(ctx, signalLabel, x+w+20, cy, 8.5f, alpha);
-            } else {
-                drawSignal(ctx, x+w+8, cy, dt, signalLatency>220 ? 0xffffa26e : 0xffffffff, alpha);
-            }
+            pingReveal.setTarget(signalHovered ? 1 : 0);
+            float ping = pingReveal.update(dt);
+            if (ping > .01f) drawIslandLabel(ctx, signalLabel, x+w+20, cy+3*(1-ping), 8.5f, alpha*ping);
+            if (ping < .99f) drawSignal(ctx, x+w+8, cy-3*ping, dt, signalLatency>220 ? 0xffffa26e : 0xffffffff, alpha*(1-ping));
         }
         ctx.pushScissor(x+4, y+1, w-8, h-2);
         if (second != null) {
             float half = w/2;
-            float fade = alpha * Mth.clamp((w-138)/92,0,1);
+            float fade = alpha * Mth.clamp((w-112)/90,0,1);
             drawIslandSlot(ctx,scheme,event,x,cy,half,now,fade);
-            drawIslandSlot(ctx,scheme,second,x+half,cy,half,now,fade);
+            drawIslandSlot(ctx,scheme,second,x+half,cy+5*(1-slotT),half,now,fade*slotT);
             ctx.fillPill(x+half-.5f,cy-10,1,20,ColorUtil.scaleAlpha(0xffffffff,.2f*fade));
             ctx.popScissor();
             ctx.popTransform();
             return;
         }
-        if (event != null) {
-            ctx.fillCircle(x+16, cy, 10, ColorUtil.scaleAlpha(accent, .15f * alpha));
-            ModuleIcons.draw(ctx, event.icon(),
-                    x+16, cy, 11 + 3*pulse, ColorUtil.scaleAlpha(accent, alpha));
-        } else if (status != null) {
-            ModuleIcons.draw(ctx, status.icon(), x+16, cy, 15, ColorUtil.scaleAlpha(accent, alpha));
-        } else ThemeEmblemRenderer.drawW(ctx, scheme, x+13, cy, 10 + detail*4, alpha);
-        float compact = alpha * (1-detail);
+        float iconMix = event != null || status != null ? Mth.clamp((detail-.2f)/.6f,0,1) : 0;
+        if (iconMix < 1) ThemeEmblemRenderer.drawW(ctx, scheme, x+13, cy, 10+detail*4+focus*1.5f, alpha*(1-iconMix));
+        if (iconMix > 0) {
+            float opacity = iconMix * alpha;
+            if (event != null) ctx.fillCircle(x+16,cy,10,ColorUtil.scaleAlpha(accent,.15f*opacity));
+            ModuleIcons.draw(ctx,event != null ? event.icon() : status.icon(), x+16,cy,11+3*pulse,
+                    ColorUtil.scaleAlpha(accent,opacity));
+        }
+        float compact = alpha * Mth.clamp(1-detail*2.8f,0,1);
         if (compact > .01f) {
             ctx.drawCenteredText("Workuta", x+40, cy, 9.5f, ColorUtil.scaleAlpha(0xffffffff, compact), true);
         }
@@ -919,7 +982,10 @@ public final class InterfaceModule extends Module {
             String title = event != null ? event.title() : status != null ? status.title() : hurt ? PulseLocalization.ui("Здоровье","Health") : music ? track : "Workuta";
             String subtitle = event != null ? event.detail() : status != null ? status.detail() : hurt ? Math.round(mc.player.getHealth()*10)/10f + " / "
                     + Math.round(mc.player.getMaxHealth()) + " HP" : music ? snap.artist() : PulseLocalization.ui("Интерфейс", "Interface");
-            float fade = alpha * detail * pulse;
+            float fade = alpha * Mth.clamp((detail-.26f)/.74f,0,1) * pulse;
+            if (music && chat && islandHovered && snap.durMs() > 0) {
+                subtitle = formatMediaTime(snap.interpolatedPosMs(now)) + " / " + formatMediaTime(snap.durMs());
+            }
             float textY = cy + (1-pulse)*4;
             float available = Math.max(1, w-64);
             ctx.drawBoldText(ctx.truncateText(title, available, 9, true), x+31, textY-12, 9, ColorUtil.scaleAlpha(0xffffffff, fade));
@@ -927,7 +993,12 @@ public final class InterfaceModule extends Module {
             float progress = event != null ? event.remaining(now) : status != null ? status.progress() :
                     hurt ? mc.player.getHealth()/Math.max(1,mc.player.getMaxHealth()) :
                     music && snap.durMs()>0 ? (float)snap.interpolatedPosMs(now)/snap.durMs() : 0;
-            if (status != null) ctx.fillPill(x+31,y+h-5,available,1.4f,ColorUtil.scaleAlpha(accent,.22f*fade));
+            if (event == null) {
+                if (changed || Math.abs(meter.getValue()-progress) > .55f) meter.snapTo(progress);
+                meter.setTarget(progress);
+                progress = meter.update(dt);
+                ctx.fillPill(x+31,y+h-5,available,1.4f,ColorUtil.scaleAlpha(accent,.22f*fade));
+            }
             if (progress>.01f) ctx.fillPill(x+31,y+h-5,Math.max(1.4f,available*Mth.clamp(progress,0,1)),1.4f,ColorUtil.scaleAlpha(accent,fade));
             if (event != null) {
                 ctx.drawIcon(event.positive() ? dev.workutadlc.render.PulseIcon.CHECK : dev.workutadlc.render.PulseIcon.CLOSE,

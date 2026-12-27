@@ -37,12 +37,12 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -52,7 +52,6 @@ import java.util.concurrent.Executors;
 public final class PulseConfig {
     private static final PulseConfig INSTANCE = new PulseConfig();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Object IO_LOCK = new Object();
     private static final ExecutorService WRITER_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "workutadlc-config-writer");
         t.setDaemon(true);
@@ -79,53 +78,76 @@ public final class PulseConfig {
     }
 
     public void tickFlush() {
-        if (dirty && System.currentTimeMillis() - lastDirtyMillis >= 600L) {
-            if (PanicManager.isPanicked()) {
-                dirty = false;
-                return;
-            }
-            dirty = false;
-            Path target = getDefaultPath();
-            String json = GSON.toJson(serialize(true));
-            WRITER_EXECUTOR.execute(() -> writeAtomic(target, json));
-        }
+        if (dirty && System.currentTimeMillis() - lastDirtyMillis >= 600L) saveAsync();
     }
 
     public void load() {
         Path primary = getDefaultPath();
-        if (Files.exists(primary)) {
+        if (Files.exists(primary) || Files.isRegularFile(backup(primary))) {
             load(primary);
             return;
         }
-        Path legacy = FabricLoader.getInstance().getConfigDir().resolve("pulse.json");
-        if (Files.exists(legacy)) {
-            load(legacy);
-            if (!PanicManager.isPanicked()) {
-                save(primary);
-                try {
-                    Files.move(legacy, legacy.resolveSibling("pulse.json.migrated"), StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException ignored) {
-                }
+        Path legacy = primary.resolveSibling("pulse.json");
+        if (Files.exists(legacy) && loadWithRecovery(legacy) && !PanicManager.isPanicked()
+                && enqueueSave(primary).join()) {
+            try {
+                Files.move(legacy, legacy.resolveSibling("pulse.json.migrated"), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Cannot archive migrated config {}", legacy, e);
             }
         }
     }
 
+    private static Path backup(Path path) {
+        return path.resolveSibling(path.getFileName() + ".bak");
+    }
+
     public void load(Path path) {
-        if (!Files.exists(path)) {
-            return;
-        }
-        try {
-            String raw = Files.readString(path, StandardCharsets.UTF_8);
-            JsonObject root = JsonParser.parseString(raw).getAsJsonObject();
-            deserialize(root, true);
-        } catch (Exception e) {
-            dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Failed to load config from {} (backing up as .corrupt.bak)", path, e);
+        loadWithRecovery(path);
+    }
+
+    private boolean loadWithRecovery(Path path) {
+        Path bak = backup(path);
+        if (Files.isRegularFile(path)) {
             try {
-                Path bak = path.resolveSibling(path.getFileName() + ".corrupt.bak");
-                Files.copy(path, bak, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ignored) {
+                String raw = Files.readString(path, StandardCharsets.UTF_8);
+                deserialize(JsonParser.parseString(raw).getAsJsonObject(), true);
+                // Keep the last usable startup snapshot until the next successful load.
+                try {
+                    ConfigFiles.write(bak, raw);
+                } catch (IOException e) {
+                    dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Cannot back up config {}", path, e);
+                }
+                return true;
+            } catch (Exception e) {
+                dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Cannot load config {}", path, e);
+                try {
+                    Files.copy(path, path.resolveSibling(path.getFileName() + ".corrupt.bak"),
+                            StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException failure) {
+                    dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Cannot preserve damaged config {}", path, failure);
+                }
             }
         }
+        if (!Files.isRegularFile(bak)) return false;
+        try {
+            String raw = Files.readString(bak, StandardCharsets.UTF_8);
+            deserialize(JsonParser.parseString(raw).getAsJsonObject(), true);
+            dev.workutadlc.WorkutaDLCClient.LOGGER.info("Recovered configuration from {}", bak);
+            markDirty();
+            return true;
+        } catch (Exception e) {
+            dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Cannot read config backup {}", bak, e);
+            return false;
+        }
+    }
+
+    public void saveAsync() {
+        if (PanicManager.isPanicked()) {
+            dirty = false;
+            return;
+        }
+        enqueueSave(getDefaultPath());
     }
 
     public void save() {
@@ -137,36 +159,23 @@ public final class PulseConfig {
     }
 
     public void save(Path path) {
-        dirty = false;
-        String json = GSON.toJson(serialize(true));
-        writeAtomic(path, json);
+        enqueueSave(path).join();
     }
 
-    private static void writeAtomic(Path path, String json) {
-        synchronized (IO_LOCK) {
-            Path tmp = null;
+    // Capture game state on the caller's thread. The shutdown write must finish
+    // after all older autosaves, even if a disk write is still in progress.
+    synchronized CompletableFuture<Boolean> enqueueSave(Path path) {
+        String json = GSON.toJson(serialize(true));
+        dirty = false;
+        return CompletableFuture.supplyAsync(() -> {
             try {
-                Path parent = path.getParent();
-                if (parent != null) {
-                    Files.createDirectories(parent);
-                }
-                tmp = path.resolveSibling(path.getFileName() + ".tmp");
-                Files.writeString(tmp, json, StandardCharsets.UTF_8);
-                try {
-                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                } catch (AtomicMoveNotSupportedException e) {
-                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-                }
+                ConfigFiles.write(path, json);
+                return true;
             } catch (IOException e) {
                 dev.workutadlc.WorkutaDLCClient.LOGGER.warn("Failed to save config to {}", path, e);
-                if (tmp != null) {
-                    try {
-                        Files.deleteIfExists(tmp);
-                    } catch (IOException ignored) {
-                    }
-                }
+                return false;
             }
-        }
+        }, WRITER_EXECUTOR);
     }
 
     private final java.util.Set<String> favorites = new java.util.LinkedHashSet<>();
