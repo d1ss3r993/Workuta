@@ -28,10 +28,11 @@ class NeuroApproachTest {
         }
     }
 
-    @Test void sidewaysCameraKeepsForwardFreeAndBrakesOnlyTowardTarget() {
+    @Test void focusedYawBrakesWithoutSidewaysDrift() {
         var body = new AABB(0,0,0,.6,1.8,.6);
         var target = new AABB(0,0,1.6,.6,1.8,2.2);
         var forward = new Vec2(0,1);
+        assertEquals(Vec2.ZERO, KillAuraModule.limitApproach(forward,18,body,target,Vec3.ZERO,true));
         assertSame(forward, KillAuraModule.limitApproach(forward,90,body,target,Vec3.ZERO,true));
         assertEquals(Vec2.ZERO, KillAuraModule.limitApproach(new Vec2(1,0),90,body,target,Vec3.ZERO,true));
         assertEquals(Vec2.ZERO, KillAuraModule.limitApproach(forward,0,body,target,Vec3.ZERO,true));

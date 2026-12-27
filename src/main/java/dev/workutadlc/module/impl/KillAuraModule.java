@@ -84,7 +84,7 @@ public final class KillAuraModule extends Module {
             List.of("Off", "Smart", "Only Crits"), "Smart"
     ));
     private final ModeSetting moveFix = addSetting(new ModeSetting(
-            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Smart (camera-relative with automatic braking at one block)",
+            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Smart (Focused movement with automatic braking at one block)",
             List.of("Free", "Target", "Focused", "Smart"), "Smart"
     ));
     private final ModeSetting returnMode = addSetting(new ModeSetting(
@@ -191,8 +191,11 @@ public final class KillAuraModule extends Module {
     }
 
     private boolean consuming(LocalPlayer player) {
-        return player != null && player.isUsingItem()
-                && pausesForFood(rotation.get(), player.getUseItem().getUseAnimation());
+        if (player == null || !player.isUsingItem()) return false;
+        ItemUseAnimation animation = player.getUseItem().getUseAnimation();
+        return pausesForFood(rotation.get(), animation)
+                || (("Smart".equals(moveFix.get()) || options.isSelected("Pause On Eat"))
+                    && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK));
     }
 
     static boolean missSwing(int chance, boolean previousMiss, int roll) {
@@ -240,7 +243,7 @@ public final class KillAuraModule extends Module {
                 || !isMoveFixActive() || !"Smart".equals(getEffectiveMoveFixMode())
                 || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
                 || player.isInWater() || player.isInLava()) return input;
-        return limitApproach(input, player.getYRot(), player.getBoundingBox(), target.getBoundingBox(),
+        return limitApproach(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),
                 player.getDeltaMovement(), player.onGround());
     }
 
@@ -269,6 +272,10 @@ public final class KillAuraModule extends Module {
         double coast = Math.min(1.35, closing*(grounded ? 2.2 : 4.5));
         double allowed = Math.clamp((gap-1.0-coast)/0.38,0.0,1.0);
         if (inward <= allowed) return input;
+        // A straight W press must not turn into a strafe when aim wanders off centre.
+        if (Math.abs(input.x) < .001f && input.y > 0 && forward > .5) {
+            return allowed < .01 ? Vec2.ZERO : new Vec2(0, (float)(allowed/forward));
+        }
         double cut = inward-allowed;
         Vec2 adjusted = new Vec2((float)(input.x-left*cut), (float)(input.y-forward*cut));
         return adjusted.lengthSquared() < 0.0001f ? Vec2.ZERO : adjusted;
@@ -484,12 +491,6 @@ public final class KillAuraModule extends Module {
             relaxSilentRotation(player, mc);
             return;
         }
-        if (options.isSelected("Pause On Eat") && TriggerBotModule.isPlayerUsingOrHoldingUse(mc, player)) {
-            activeTarget = null;
-            rotationEngine.clearTarget(player);
-            relaxSilentRotation(player, mc);
-            return;
-        }
         AutoPotionModule autoPotion = ModuleManager.getInstance().getAutoPotion();
         if (autoPotion != null && autoPotion.isSilentRotationActive()) {
             rotationEngine.clearTarget(player);
@@ -597,6 +598,8 @@ public final class KillAuraModule extends Module {
         silentYaw = next.yaw();
         silentPitch = next.pitch();
 
+        // Keep tracking while blocking, without interrupting the raised shield.
+        if (player.isUsingItem() && player.getUseItem().getUseAnimation() == ItemUseAnimation.BLOCK) return;
         if (boxDist > effectiveAttackRange + 0.05) {
             return;
         }
