@@ -62,6 +62,9 @@ public final class KillAuraModule extends Module {
             "Matrix (direct), Neuro (adaptive tracking), Custom (editable curves and points)",
             List.of("Matrix", "Neuro", "Custom"), "Neuro"
     ));
+    private final NumberSetting neuroReaction = addSetting(new NumberSetting(
+            "Neuro reaction", "Delay before turning to a new target and reacting to direction changes", 50, 250, 50, 150, "ms"
+    ), () -> "Neuro".equals(rotation.get()));
     private final NumberSetting missChance = addSetting(new NumberSetting(
             "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 3, "%"
     ), () -> "Neuro".equals(rotation.get()));
@@ -581,8 +584,12 @@ public final class KillAuraModule extends Module {
             relaxSilentRotation(player, mc);
             return;
         }
+        boolean neuro = "Neuro".equals(rotMode);
         Vec3 hitPoint = reachBox.getCenter();
-        if (!options.isSelected("Through Walls")) {
+        if (neuro) {
+            // A missed stroke must not be redirected to the centre or to a gap in the same tick.
+            hitPoint = contact(eye,next,reachBox,effectiveAttackRange);
+        } else if (!options.isSelected("Through Walls")) {
             Vec3 end = eye.add(Vec3.directionFromRotation(next.pitch(),next.yaw()).scale(boxDist+3));
             Vec3 aimed = reachBox.clip(eye,end).orElse(hitPoint);
             if (!openRay(player,eye,aimed)) {
@@ -597,6 +604,9 @@ public final class KillAuraModule extends Module {
         silentActive = true;
         silentYaw = next.yaw();
         silentPitch = next.pitch();
+
+        if (neuro && (!rotationEngine.neuroReadyForSwing() || hitPoint == null
+                || (!options.isSelected("Through Walls") && !openRay(player,eye,hitPoint)))) return;
 
         // Keep tracking while blocking, without interrupting the raised shield.
         if (player.isUsingItem() && player.getUseItem().getUseAnimation() == ItemUseAnimation.BLOCK) return;
@@ -619,7 +629,7 @@ public final class KillAuraModule extends Module {
             return;
         }
 
-        if (options.isSelected("Raytrace Check")) {
+        if (!neuro && options.isSelected("Raytrace Check")) {
             float[] desired = CrystalAuraModule.computeLookAngles(eye, aimBox.getCenter());
             if (!rayIntersectsBox(eye, silentYaw, silentPitch, aimBox, effectiveAttackRange + 0.5)
                     && !rayIntersectsBox(eye, silentYaw, silentPitch, reachBox, effectiveAttackRange + 0.5)
@@ -715,6 +725,22 @@ public final class KillAuraModule extends Module {
         @Override
         public double searchRange() {
             return attackRange() + preAimRange.get();
+        }
+
+        @Override
+        public int reactionTicks() {
+            return neuroReaction.getInt()/50;
+        }
+
+        @Override
+        public Rotation visibleRotation(LocalPlayer player, LivingEntity target, Rotation desired) {
+            if (attackThroughWalls()) return desired;
+            Vec3 eye = player.getEyePosition();
+            AABB box = target.getBoundingBox();
+            Vec3 hit = contact(eye, desired, box, eye.distanceTo(box.getCenter()) + 2);
+            if (hit != null && openRay(player,eye,hit)) return desired;
+            Vec3 exposed = exposedPoint(player,target);
+            return exposed == null ? null : Rotation.between(eye,exposed);
         }
 
         @Override
@@ -889,6 +915,11 @@ public final class KillAuraModule extends Module {
         }
     }
 
+    static Vec3 contact(Vec3 eye, Rotation rotation, AABB box, double range) {
+        if (box.contains(eye)) return eye;
+        return box.clip(eye,eye.add(rotation.directionVector().scale(range))).orElse(null);
+    }
+
     private static boolean openRay(LocalPlayer player, Vec3 eye, Vec3 point) {
         return player.level().clip(new ClipContext(eye, point, ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
@@ -917,11 +948,18 @@ public final class KillAuraModule extends Module {
         return null;
     }
 
+    // Prevent tiny differences in distance restarting acquisition every tick.
+    static double focusScore(double score, boolean current, double reach) {
+        return current && score <= reach ? score - .22 : score;
+    }
+
     private LivingEntity findBestTarget(LocalPlayer self, ClientLevel level, double maxRange) {
         Vec3 eye = self.getEyePosition();
         double halfFov = fov.get() * 0.5;
         String sortMode = sort.get();
         boolean allowWalls = options.isSelected("Through Walls");
+        boolean focus = "Neuro".equals(rotation.get()) && "Distance".equals(sortMode);
+        double reach = getEffectiveAttackRange(self);
 
         LivingEntity best = null;
         double bestScore = Double.POSITIVE_INFINITY;
@@ -953,6 +991,7 @@ public final class KillAuraModule extends Module {
                 case "Armor" -> living.getArmorValue() * 100.0 + dist;
                 default -> dist;
             };
+            if (focus) score = focusScore(score, living == activeTarget, reach);
             if (score < bestScore) {
                 bestScore = score;
                 best = living;

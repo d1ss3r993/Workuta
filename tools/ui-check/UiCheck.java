@@ -15,6 +15,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 
 public final class UiCheck implements FabricClientGameTest {
     private static void shot(ClientGameTestContext ctx, String name) {
@@ -50,6 +55,80 @@ public final class UiCheck implements FabricClientGameTest {
             System.out.println("UI CHECK SOCKS5 handshake passed");
         } finally {
             future.channel().close().awaitUninterruptibly();
+        }
+    }
+
+    private static void placeCover(ClientGameTestContext ctx, BlockPos base, BlockState bottom, BlockState top) {
+        ctx.runOnClient(mc -> {
+            var server = mc.getSingleplayerServer();
+            if (server == null) throw new AssertionError("Expected local server");
+            server.execute(() -> {
+                server.overworld().setBlockAndUpdate(base, bottom);
+                server.overworld().setBlockAndUpdate(base.above(), top);
+            });
+        });
+        ctx.waitFor(mc -> mc.level.getBlockState(base).equals(bottom)
+                && mc.level.getBlockState(base.above()).equals(top), 100);
+    }
+
+    private static void checkNeuro(ClientGameTestContext ctx) {
+        var mm = ModuleManager.getInstance();
+        var aura = mm.getKillAura();
+        var dummy = mm.getFakePlayer();
+        float originalYaw = ctx.computeOnClient(mc -> mc.player.getYRot());
+        float yaw = 0;
+        BlockPos base = ctx.computeOnClient(mc -> mc.player.blockPosition().south());
+        var air = Blocks.AIR.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        var slab = Blocks.STONE_SLAB.defaultBlockState();
+        try {
+            ctx.runOnClient(mc -> {
+                if (mc.getSingleplayerServer() == null) throw new AssertionError("Expected local test world");
+                aura.resetToDefaults();
+                dummy.resetToDefaults();
+                aura.getReturnModeSetting().setValueQuiet("Instant");
+                mc.player.setYRot(yaw);
+                dummy.setEnabledQuiet(true);
+            });
+            ctx.waitFor(mc -> {
+                for (var e : mc.level.entitiesForRendering()) {
+                    if (dev.workutadlc.module.impl.FakePlayerModule.isFakePlayer(e)) return true;
+                }
+                return false;
+            },100);
+            ctx.runOnClient(mc -> {
+                mc.player.setYRot(yaw + 85);
+                aura.setEnabledQuiet(true);
+            });
+            ctx.waitFor(mc -> aura.getActiveTarget() != null,60);
+            ctx.runOnClient(mc -> {
+                if (!dev.workutadlc.module.impl.FakePlayerModule.isFakePlayer(aura.getActiveTarget()))
+                    throw new AssertionError("Unexpected target");
+                if (Math.abs(net.minecraft.util.Mth.wrapDegrees(aura.getSilentYaw()-yaw-85)) > .5f
+                        || aura.getActiveTarget().hurtTime > 0)
+                    throw new AssertionError("Turn or hit before reaction delay");
+            });
+            ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.getActiveTarget().hurtTime>0,100);
+            ctx.runOnClient(mc -> {
+                if (Math.abs(net.minecraft.util.Mth.wrapDegrees(aura.getSilentYaw()-yaw)) > 12)
+                    throw new AssertionError("Hit away from the dummy");
+                System.out.println("UI CHECK Neuro: delayed turn and hit on local dummy");
+            });
+            placeCover(ctx,base,stone,stone);
+            ctx.waitTicks(15);
+            ctx.runOnClient(mc -> {
+                if (aura.getActiveTarget()!=null) throw new AssertionError("Target behind solid cover");
+            });
+            placeCover(ctx,base,slab,slab.setValue(SlabBlock.TYPE,SlabType.TOP));
+            ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.getActiveTarget().hurtTime>0,100);
+            System.out.println("UI CHECK Neuro: regained contact through slab gap");
+            placeCover(ctx,base,air,air);
+        } finally {
+            ctx.runOnClient(mc -> {
+                aura.resetToDefaults();
+                dummy.resetToDefaults();
+                mc.player.setYRot(originalYaw);
+            });
         }
     }
 
@@ -111,6 +190,7 @@ public final class UiCheck implements FabricClientGameTest {
         try (var world = ctx.worldBuilder().create()) {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen() == null, 600);
             ctx.waitTicks(40);
+            checkNeuro(ctx);
             int oldDistance = ctx.computeOnClient(mc -> mc.options.renderDistance().get());
             boolean oldBob = ctx.computeOnClient(mc -> mc.options.bobView().get());
             ctx.runOnClient(mc -> {

@@ -24,24 +24,56 @@ class NeuroAimTest {
         assertEquals(slow,jumping.step(origin,jumping.trackHeight(25,up,-18),.05f).pitch(),.55f);
     }
 
-    @Test void trackingShakesInShortBurstsWithoutDrifting() {
+    @Test void steadyAimPausesInsteadOfAlternatingOnEveryTick() {
         var motion = new NeuroAim.Motion(new Random(94));
         var target = new Rotation(30,10);
         var pos = target;
-        float last = 0;
-        int reversals = 0, pauses = 0;
+        int changes = 0, pauses = 0;
         for (int i=0;i<200;i++) {
-            var desired = motion.tremor(target);
-            if (desired.equals(target)) pauses++;
-            var next = motion.step(pos,desired,.15f);
-            float delta = next.yaw()-pos.yaw();
-            if (last*delta < 0 && Math.abs(delta) > .5f) reversals++;
-            assertTrue(Math.abs(next.yaw()-target.yaw()) < 4);
+            var next = motion.follow(pos,target,.15f,3);
+            if (next.yaw() == pos.yaw()) pauses++;
+            else changes++;
+            assertTrue(Math.abs(next.yaw()-target.yaw()) < 1.5);
             assertTrue(Math.abs(next.pitch()-target.pitch()) < 1);
-            last = delta;
             pos = next;
         }
-        assertTrue(reversals > 65 && pauses > 20);
+        assertTrue(pauses > 150 && changes < 50);
+    }
+
+    @Test void reactionsWaitForNewTargetsAndIgnoreStaleObservations() {
+        var motion = new NeuroAim.Motion(new Random(81));
+        var start = new Rotation(0,0);
+        var target = new Rotation(74,0);
+        for (int delay=1;delay<=5;delay++) {
+            motion.reset();
+            for (int i=0;i<delay;i++) {
+                assertEquals(start,motion.follow(start,target,.15f,delay));
+                assertFalse(motion.readyForSwing());
+            }
+            var next = motion.follow(start,target,.15f,delay);
+            assertFalse(motion.readyForSwing());
+            for (int tick=0;tick<14;tick++) next = motion.follow(next,target,.15f,delay);
+            assertTrue(motion.readyForSwing());
+            assertTrue(next.closeTo(target,1.0f));
+            motion.reset();
+            for (int i=0;i<=delay;i++) next = motion.follow(start,target,.15f,delay);
+            assertTrue(next.yaw() > 0 && next.yaw()<32);
+            motion.reset();
+            for (int i=0;i<=delay;i++) next = motion.follow(start,new Rotation(-66,0),.15f,delay);
+            assertTrue(next.yaw()<0);
+        }
+    }
+
+    @Test void suddenReverseDoesNotInstantlyRedirectTheOngoingStroke() {
+        var motion = new NeuroAim.Motion(new Random(241));
+        var start = new Rotation(0,0);
+        var right = new Rotation(78,0);
+        var left = new Rotation(-48,0);
+        var pos = start;
+        for (int i=0;i<4;i++) pos = motion.follow(pos,right,.15f,3);
+        var delayed = motion.follow(pos,left,.15f,3);
+        assertTrue(delayed.yaw() > pos.yaw());
+        assertTrue(motion.follow(delayed,left,.15f,3).yaw() < delayed.yaw());
     }
 
     @Test void torsoIsPreferredButNotExclusive() {
@@ -59,10 +91,10 @@ class NeuroAimTest {
         var motion = new NeuroAim.Motion(new Random(42));
         var origin = new Rotation(0,0);
         motion.trackDistance(true);
-        assertTrue(Math.abs(motion.step(origin,origin,.1f).yaw()) >= 1.9f);
+        assertEquals(origin,motion.step(origin,origin,.1f));
         for (int i=0;i<100 && !motion.inCombo();i++) motion.onSwing();
         assertTrue(motion.inCombo());
-        assertTrue(Math.abs(motion.step(origin,origin,.1f).yaw()) > .5f);
+        assertTrue(Math.abs(motion.step(origin,origin,.1f).yaw()) < 2.5f);
         for (int i=0;i<24;i++) motion.trackDistance(false);
         assertFalse(motion.inCombo());
         motion.onSwing();
@@ -132,24 +164,29 @@ class NeuroAimTest {
         assertEquals("neuro",KillAuraRotationEngine.resolveModeKey(" Нейро "));
     }
 
-    @Test void longTurnsAccelerateThenCorrectWithDecreasingSteps() {
+    @Test void longTurnsAccelerateThenCorrectOnEitherSideOfTarget() {
+        int longStops = 0, shortStops = 0;
         for (int sign : new int[]{-1,1}) {
-            var motion = new NeuroAim.Motion(new Random(65));
-            var target = new Rotation(sign*95,0);
-            var first = motion.step(new Rotation(0,0),target,.05f);
-            var pos = motion.step(first,target,.05f);
-            assertTrue(Math.abs(pos.yaw()-first.yaw()) > Math.abs(first.yaw()));
-            for (int i=0;i<6 && sign*pos.yaw()<=95;i++) pos=motion.step(pos,target,.05f);
-            assertTrue(sign*pos.yaw()>95 && sign*pos.yaw()<100);
-            float last = 5;
-            for (int i=0;i<4;i++) {
-                var next = motion.step(pos,target,.05f);
-                float step = sign*(pos.yaw()-next.yaw());
-                assertTrue(step>0 && step<=last);
-                last = step;
-                pos = next;
+            for (int seed=0;seed<80;seed++) {
+                var motion = new NeuroAim.Motion(new Random(seed));
+                var target = new Rotation(sign*95,0);
+                var first = motion.step(new Rotation(0,0),target,.05f);
+                var pos = motion.step(first,target,.05f);
+                assertTrue(Math.abs(pos.yaw()-first.yaw()) > Math.abs(first.yaw()));
+                for (int i=0;i<6 && !pos.closeTo(target,5);i++) pos=motion.step(pos,target,.05f);
+                assertTrue(pos.closeTo(target,5));
+                if (sign*pos.yaw()>95) longStops++;
+                else shortStops++;
+                double error = Rotation.angleDistance(pos.yaw(),target.yaw());
+                for (int i=0;i<4;i++) {
+                    pos = motion.step(pos,target,.05f);
+                    double next = Rotation.angleDistance(pos.yaw(),target.yaw());
+                    assertTrue(next < error || next <= .05);
+                    error = next;
+                }
             }
         }
+        assertTrue(longStops>0 && shortStops>0);
     }
 
     @Test void variableOvershootSettlesWithoutDrift() {
@@ -171,6 +208,6 @@ class NeuroAimTest {
             assertTrue(pos.closeTo(target,.16f));
             assertEquals(pos,motion.step(pos,target,.15f));
         }
-        assertTrue(crossed>0);
+        assertTrue(crossed > 0 && crossed < 100);
     }
 }

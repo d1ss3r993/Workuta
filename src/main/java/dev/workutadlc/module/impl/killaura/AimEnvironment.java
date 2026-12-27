@@ -12,6 +12,10 @@ public interface AimEnvironment {
 
     double searchRange();
 
+    int reactionTicks();
+
+    Rotation visibleRotation(LocalPlayer player, LivingEntity target, Rotation desired);
+
     boolean attackThroughWalls();
 
     boolean canRun();
