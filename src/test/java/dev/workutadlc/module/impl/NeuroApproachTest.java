@@ -1,0 +1,42 @@
+package dev.workutadlc.module.impl;
+
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class NeuroApproachTest {
+    private static Vec2 approach(Vec2 input, double gap, double speed, boolean ground) {
+        return KillAuraModule.limitApproach(input, 0, new AABB(0,0,0,.6,1.8,.6),
+                new AABB(0,0,.6+gap,.6,1.8,1.2+gap),new Vec3(0,0,speed),ground);
+    }
+
+    @Test void preservesRetreatAndStrafing() {
+        var back = new Vec2(0,-1);
+        assertSame(back,approach(back,.5,.1,true));
+        var diagonal = approach(new Vec2(.6f,.8f),1,0,true);
+        assertEquals(.6f,diagonal.x,.001);
+        assertEquals(0,diagonal.y,.001);
+        assertEquals(Vec2.ZERO,KillAuraModule.limitApproach(new Vec2(0,1),90,
+                new AABB(0,0,0,.6,1.8,.6),new AABB(-1.6,0,0,-1,1.8,.6),Vec3.ZERO,true));
+    }
+
+    @Test void accountsForMomentumAndAirTime() {
+        var forward = new Vec2(0,1);
+        assertSame(forward,approach(forward,1.5,0,true));
+        float slowed = approach(forward,1.5,.15,true).y;
+        assertTrue(slowed > 0 && slowed < 1);
+        assertEquals(Vec2.ZERO,approach(forward,1.5,.15,false));
+    }
+
+    @Test void heldForwardSettlesAtOneBlockOnOrdinaryGround() {
+        double gap = 2.4, velocity = .15;
+        for (int i=0;i<30;i++) {
+            velocity += .127 * approach(new Vec2(0,1),gap,velocity,true).y;
+            gap -= velocity;
+            velocity *= .546;
+        }
+        assertEquals(1,gap,.025);
+    }
+}

@@ -289,6 +289,17 @@ public abstract class KeyboardInputMixin extends ClientInput {
                     mi.isSprinting()
             );
             this.moveVector = new Vec2(mi.getLeftImpulse(), mi.getForwardImpulse()).normalized();
+            // Keep the reduced magnitude after the final input normalization.
+            if (killAura != null && this.moveVector.lengthSquared() > 0) {
+                Vec2 limited = killAura.brakeNeuroApproach(lp, this.moveVector);
+                if (limited != this.moveVector) {
+                    this.moveVector = limited;
+                    Input keys = this.keyPresses;
+                    this.keyPresses = new Input(limited.y > .01f, limited.y < -.01f,
+                            limited.x > .01f, limited.x < -.01f, keys.jump(), keys.shift(), false);
+                    if (lp.isSprinting()) lp.setSprinting(false);
+                }
+            }
         }
     }
 }

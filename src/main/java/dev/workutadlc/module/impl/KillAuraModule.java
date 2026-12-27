@@ -45,6 +45,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.AABB;
 
 import java.util.List;
 import java.util.Set;
@@ -212,6 +214,45 @@ public final class KillAuraModule extends Module {
 
     public boolean isMoveFixTarget() {
         return isEnabled() && isSilentRotationActive() && "Target".equals(getEffectiveMoveFixMode());
+    }
+
+    public Vec2 brakeNeuroApproach(LocalPlayer player, Vec2 input) {
+        if (player == null || !(activeTarget instanceof Player target) || !target.isAlive()
+                || !isMoveFixActive() || !"Neuro".equals(rotation.get())
+                || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
+                || player.isInWater() || player.isInLava()) return input;
+        return limitApproach(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),
+                player.getDeltaMovement(), player.onGround());
+    }
+
+    static Vec2 limitApproach(Vec2 input, float yaw, AABB body, AABB target, Vec3 velocity, boolean grounded) {
+        if (body.maxY <= target.minY || body.minY >= target.maxY) return input;
+        // Closest horizontal faces give the actual clearance, including diagonal approaches.
+        double x = Math.max(0, target.minX-body.maxX) - Math.max(0, body.minX-target.maxX);
+        double z = Math.max(0, target.minZ-body.maxZ) - Math.max(0, body.minZ-target.maxZ);
+        double gap = Math.hypot(x,z);
+        if (gap < 1e-5) {
+            x = target.getCenter().x - body.getCenter().x;
+            z = target.getCenter().z - body.getCenter().z;
+        }
+        double length = Math.hypot(x,z);
+        if (length < 1e-5) return input;
+        x /= length;
+        z /= length;
+        double angle = Math.toRadians(yaw);
+        double left = x*Math.cos(angle) + z*Math.sin(angle);
+        double forward = z*Math.cos(angle) - x*Math.sin(angle);
+        double inward = input.x*left + input.y*forward;
+        if (inward < 1e-5) return input;
+
+        // Ground drag leaves roughly 2.2 ticks of travel. Allow more coasting in the air.
+        double closing = Math.max(0, velocity.x*x + velocity.z*z);
+        double coast = Math.min(1.35, closing*(grounded ? 2.2 : 4.5));
+        double allowed = Math.clamp((gap-1.0-coast)/0.38,0.0,1.0);
+        if (inward <= allowed) return input;
+        double cut = inward-allowed;
+        Vec2 adjusted = new Vec2((float)(input.x-left*cut), (float)(input.y-forward*cut));
+        return adjusted.lengthSquared() < 0.0001f ? Vec2.ZERO : adjusted;
     }
 
     public float getTargetYaw(LocalPlayer player) {
