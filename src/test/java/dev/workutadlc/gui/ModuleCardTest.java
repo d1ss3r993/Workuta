@@ -13,7 +13,7 @@ class ModuleCardTest {
         assertTrue(PulseClickGuiScreen.wrapDescription("  ", 8, String::length).isEmpty());
     }
 
-    @Test void allCardsHaveShortRussianLabelsAndExplanations() {
+    @Test void cardsUseExpectedLanguageAndShortLabels() {
         var old = PulseLocalization.getLanguage();
         try {
             PulseLocalization.setLanguageQuiet(PulseLocalization.Language.RU);
@@ -24,7 +24,13 @@ class ModuleCardTest {
                 var shortText = PulseLocalization.moduleSummary(m);
                 var fullText = PulseLocalization.moduleDescription(m);
                 assertFalse(m.getName().isBlank(), m.getId());
-                assertTrue(shortText.matches(".*[А-Яа-яЁё].*") && shortText.length() <= 28, m.getId());
+                if (m.getId().equals("optimization")) {
+                    assertEquals("Optimization", m.getName());
+                    assertEquals("Detail distance and LOD", shortText);
+                    assertTrue(fullText.matches("[ -~]+"));
+                } else {
+                    assertTrue(shortText.matches(".*[А-Яа-яЁё].*") && shortText.length() <= 28, m.getId());
+                }
                 assertTrue(fullText.length() > shortText.length(), m.getId());
                 assertTrue(fullText.endsWith("."), m.getId());
             }

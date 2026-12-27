@@ -1,8 +1,6 @@
 package dev.workutadlc.module.impl;
 
 import dev.workutadlc.bind.Bind;
-import dev.workutadlc.config.PulseConfig;
-import dev.workutadlc.gui.PulseLocalization;
 import dev.workutadlc.module.Category;
 import dev.workutadlc.module.Module;
 import dev.workutadlc.module.ModuleManager;
@@ -12,7 +10,6 @@ import dev.workutadlc.render.WorldRender3D;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
-import net.minecraft.client.PreferredGraphicsApi;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -34,7 +31,6 @@ public final class OptimizationModule extends Module {
     private final BooleanSetting particles = tuning("Minimal particles","Keep essential Minecraft particles");
     private final BooleanSetting shadows = tuning("Disable entity shadows","Reduce shadow rendering");
     private final BooleanSetting clouds = tuning("Disable clouds","Skip the cloud pass");
-    private final BooleanSetting vulkan = flag("Try Vulkan on restart","One-time preference. Requires restarting Minecraft.",false);
     private final TerrainLod terrain = new TerrainLod();
     private final List<OverrideValue<?>> overrides = new ArrayList<>();
     private int applied = -1;
@@ -42,7 +38,7 @@ public final class OptimizationModule extends Module {
     private boolean checkedMods;
 
     public OptimizationModule() {
-        super("optimization","Оптимизация","Distance detail, terrain LOD and graphics presets", Category.RENDER, Bind.NONE,false);
+        super("optimization","Optimization","Distance detail, terrain LOD and graphics presets", Category.RENDER, Bind.NONE,false);
     }
 
     private BooleanSetting flag(String key,String hint,boolean initial) {
@@ -117,19 +113,6 @@ public final class OptimizationModule extends Module {
             if ((mask&2)!=0) override(options.particles(),ParticleStatus.MINIMAL);
             if ((mask&4)!=0) override(options.entityShadows(),false);
             if ((mask&8)!=0) override(options.cloudStatus(),CloudStatus.OFF);
-        }
-        if (vulkan.get()) {
-            vulkan.setValueQuiet(false);
-            PulseConfig.getInstance().markDirty();
-            boolean allowed = !externalLod && com.mojang.renderpearl.backend.vulkan.VulkanBackend.checkBackendAvailable()==null;
-            if (allowed) {
-                options.preferredGraphicsBackend().set(PreferredGraphicsApi.VULKAN);
-                options.save();
-            }
-            var ui = ModuleManager.getInstance().getInterfaceModule();
-            if (ui!=null) ui.pushInfoNotice("Vulkan",allowed
-                    ? PulseLocalization.ui("После перезапуска","Restart required")
-                    : PulseLocalization.ui("Недоступен или активен LOD-мод","Unavailable or LOD mod active"),allowed);
         }
     }
 
