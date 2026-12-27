@@ -259,7 +259,9 @@ public final class PulseConfig {
         JsonObject modulesObj = new JsonObject();
         for (Module module : ModuleManager.getInstance().getModules()) {
             JsonObject mObj = new JsonObject();
-            boolean persistEnabled = module.isRawEnabled()
+            // A gesture is a one-shot action. Restoring it would force the camera on login.
+            boolean persistEnabled = !(module instanceof dev.workutadlc.module.impl.EmotesModule)
+                    && module.isRawEnabled()
                     && (!includeClickGuiKey || module.getBind() == null || module.getBind().mode() != BindMode.HOLD);
             mObj.addProperty("enabled", persistEnabled);
 
@@ -625,7 +627,8 @@ public final class PulseConfig {
                     }
                 }
                     if (mObj.has("enabled")) {
-                        boolean persisted = mObj.get("enabled").getAsBoolean();
+                        boolean persisted = !(module instanceof dev.workutadlc.module.impl.EmotesModule)
+                                && mObj.get("enabled").getAsBoolean();
                         if (applyClickGuiKey && module.getBind() != null && module.getBind().mode() == BindMode.HOLD) {
                             persisted = false;
                         }

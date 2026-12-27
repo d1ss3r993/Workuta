@@ -47,9 +47,11 @@ final class EspPreviewRenderer {
         boolean espOn=esp.isEnabled() && !target;
         boolean tagsOn=nameTags.isEnabled();
         int primary=s.primary(),ink=ColorUtil.scaleAlpha(s.onSurface(),alpha);
-        int base=ColorUtil.lerp(s.surfaceContainerLowest(),primary,.035f);
-        ctx.fillRoundedRect(x,y,w,h,13,ColorUtil.scaleAlpha(base,.965f*alpha));
-        ctx.strokeRoundedRect(x,y,w,h,13,.75f,ColorUtil.scaleAlpha(primary,.17f*alpha));
+        float opacity=dev.workutadlc.theme.M3ThemeManager.getInstance().getEffectiveMenuSurfaceAlpha();
+        ctx.drawPanel(x,y,w,h,14,s.surface(),opacity*alpha);
+        ctx.drawGlassSheen(x,y,w,h,14,.62f*alpha);
+        ctx.strokePanel(x,y,w,h,14,.7f,ColorUtil.scaleAlpha(s.onSurface(),.14f*alpha));
+        Frost.edge(ctx,x,y,w,14,alpha);
         ctx.drawIcon(PulseIcon.RENDER,x+16,y+17,12,ColorUtil.scaleAlpha(primary,alpha));
         MenuFrame.label(ctx,PulseLocalization.ui("Превью ESP","ESP Preview"),x+29,y+17,11,ink);
         if(closable) ctx.drawIcon(PulseIcon.CLOSE,x+w-16,y+17,10,ink);
@@ -67,8 +69,8 @@ final class EspPreviewRenderer {
         ctx.pushScissor(vx,vy,vw,vh);
         float floor=boxY+boxH;
         ctx.fillRoundedRectGradientV(vx,vy,vw,vh,9,ColorUtil.scaleAlpha(s.surface(),.15f*alpha),
-                ColorUtil.scaleAlpha(primary,.12f*alpha));
-        int grid=ColorUtil.scaleAlpha(primary,.16f*alpha);
+                ColorUtil.scaleAlpha(s.onSurface(),.045f*alpha));
+        int grid=ColorUtil.scaleAlpha(ColorUtil.lerp(s.onSurface(),primary,.45f),.13f*alpha);
         for(int i=-5;i<=5;i++)
             ctx.drawLine(cx+i*vw*.055f,floor-12,cx+i*vw*.22f,vy+vh,.65f,grid);
         for(int i=0;i<6;i++) {

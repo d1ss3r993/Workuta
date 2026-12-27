@@ -54,7 +54,7 @@ public final class EmotesModule extends Module {
     public static final double GRIDDY_DURATION_SEC = 11.35;
     public static final double COMBO_DURATION_SEC = 30.0;
     public static final double DEFAULT_EMOTE_DURATION_SEC = 15.0;
-    private static final float DEADZONE_DP = 12.0f;
+    private static final float HUB_FRACTION = .38f;
 
     public record LimbPose(
             float headX, float headY,
@@ -349,7 +349,7 @@ public final class EmotesModule extends Module {
         }
         boolean chordConsumed = BindManager.getInstance().hasMatchingChord(type, code, modifiers);
         if (action == InputConstants.PRESS && wb.matchesPress(type, code, modifiers, chordConsumed)) {
-            if (mc != null && (mc.gui == null || mc.gui.screen() == null) && !wheelOpen) {
+            if (canChoose(mc) && !wheelOpen) {
                 wheelOpen = true;
                 cursorX = 0.0f;
                 cursorY = 0.0f;
@@ -357,14 +357,34 @@ public final class EmotesModule extends Module {
                 wheelAnim.setTarget(1.0f);
             }
         } else if (action == InputConstants.RELEASE && wheelOpen && wb.matchesRelease(type, code)) {
-            int chosen = selectedSector;
-            wheelOpen = false;
-            wheelAnim.setTarget(0.0f);
-            selectedSector = -1;
-            if (chosen >= 0 && chosen < ALL_EMOTES.size()) {
-                activateEmoteByUser(mc, ALL_EMOTES.get(chosen));
-            }
+            finishWheel(mc, false);
         }
+    }
+
+    private static boolean canChoose(Minecraft mc) {
+        return mc != null && mc.player != null && mc.player.isAlive() && mc.level != null
+                && mc.isWindowActive() && (mc.gui == null || mc.gui.screen() == null);
+    }
+
+    public boolean cancelEmote() {
+        if (!wheelOpen && activeEmote == null) return false;
+        closeWheel();
+        cursorX = cursorY = 0;
+        if (isEnabled()) setEnabledQuiet(false);
+        else if (activeEmote != null || cameraForced) stopActiveEmoteInternal(Minecraft.getInstance(), true);
+        return true;
+    }
+
+    private void finishWheel(Minecraft mc, boolean cancel) {
+        int chosen = selectedSector;
+        if (cancel || !canChoose(mc) || chosen < 0 || chosen >= ALL_EMOTES.size()) {
+            cancelEmote();
+            return;
+        }
+        wheelOpen = false;
+        selectedSector = -1;
+        wheelAnim.setTarget(0);
+        activateEmoteByUser(mc, ALL_EMOTES.get(chosen));
     }
 
     private void activateEmoteByUser(Minecraft mc, String chosenName) {
@@ -392,28 +412,8 @@ public final class EmotesModule extends Module {
         }
         Minecraft mc = Minecraft.getInstance();
         ClientSoundModule snd = ModuleManager.getInstance().getClientSound();
-        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
-            int chosen = selectedSector;
-            wheelOpen = false;
-            wheelAnim.setTarget(0.0f);
-            selectedSector = -1;
-            if (chosen >= 0 && chosen < ALL_EMOTES.size()) {
-                if (snd != null) {
-                    snd.playUiClick();
-                }
-                activateEmoteByUser(mc, ALL_EMOTES.get(chosen));
-            }
-            return true;
-        }
-        wheelOpen = false;
-        wheelAnim.setTarget(0.0f);
-        selectedSector = -1;
-        if (snd != null) {
-            snd.playUiClick();
-        }
-        if (isEnabled()) {
-            stopActiveEmoteInternal(mc, false);
-        }
+        finishWheel(mc, button == InputConstants.MOUSE_BUTTON_RIGHT);
+        if (snd != null) snd.playUiClick();
         return true;
     }
 
@@ -429,15 +429,16 @@ public final class EmotesModule extends Module {
             cursorX = (cursorX / len) * maxR;
             cursorY = (cursorY / len) * maxR;
         }
-        selectedSector = AutoSwapModule.selectSector(cursorX, cursorY, DEADZONE_DP, ALL_EMOTES.size());
+        selectedSector = AutoSwapModule.selectSector(cursorX, cursorY, wheelRadius.getFloat() * HUB_FRACTION, ALL_EMOTES.size());
     }
 
     @Override
     public void onTick(Minecraft mc) {
-        if (wheelOpen && mc != null && mc.gui != null && mc.gui.screen() != null) {
-            wheelOpen = false;
-            selectedSector = -1;
-            wheelAnim.setTarget(0.0f);
+        if (!canChoose(mc)) {
+            cancelEmote();
+        } else if (wheelOpen && !BindManager.getInstance().isBindHeld(mc, wheelBind.get())) {
+            // Lost release event. Never replay a stale selection after a focus change.
+            cancelEmote();
         }
     }
 
@@ -963,8 +964,8 @@ public final class EmotesModule extends Module {
         if (!isEnabled() || activeEmote == null) {
             return;
         }
-        if (mc == null || mc.player == null || mc.level == null) {
-            EmoteAudioPlayer.getInstance().stop();
+        if (mc == null || mc.player == null || mc.level == null || !mc.player.isAlive()) {
+            cancelEmote();
             return;
         }
         float clampedDt = Math.min(0.05f, Math.max(0.0005f, dt));
@@ -1385,7 +1386,7 @@ public final class EmotesModule extends Module {
         float cx = ctx.getLogicalWidth() * 0.5f;
         float cy = ctx.getLogicalHeight() * 0.5f;
         float outerR = wheelRadius.getFloat();
-        float innerR = outerR * 0.38f;
+        float innerR = outerR * HUB_FRACTION;
         int count = ALL_EMOTES.size();
 
         ctx.pushTransform();
@@ -1463,10 +1464,10 @@ public final class EmotesModule extends Module {
         // Direction indicator dot
         float dotX = cx + Mth.clamp(cursorX, -outerR * 0.72f, outerR * 0.72f);
         float dotY = cy + Mth.clamp(cursorY, -outerR * 0.72f, outerR * 0.72f);
-        ctx.fillCircle(dotX, dotY, 3.2f, ColorUtil.scaleAlpha(scheme.primary(), alpha));
+        if (hasSelection) ctx.fillCircle(dotX, dotY, 3.2f, ColorUtil.scaleAlpha(scheme.primary(), alpha));
 
         // Bottom Material You hint pill
-        String hint = "Отпустить / ЛКМ — выбрать  •  ПКМ — стоп";
+        String hint = "Отпусти или нажми ЛКМ для выбора   ·   Центр / ПКМ / Esc для отмены";
         float hintW = ctx.measureText(hint, 7.2f) + 16.0f;
         float hintH = 16.0f;
         float hintX = cx - hintW * 0.5f;
@@ -1482,8 +1483,8 @@ public final class EmotesModule extends Module {
     private static String emoteWheelLabel(String emoteName) {
         return switch (emoteName) {
             case EMOTE_PITBIKE -> "Питбайк";
-            case EMOTE_GRIDDY -> "Get Griddy ♪";
-            case EMOTE_COMBO -> "Всё сразу ♪";
+            case EMOTE_GRIDDY -> "Get Griddy";
+            case EMOTE_COMBO -> "Всё сразу";
             default -> emoteName;
         };
     }

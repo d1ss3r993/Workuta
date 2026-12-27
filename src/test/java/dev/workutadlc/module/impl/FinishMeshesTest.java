@@ -34,6 +34,30 @@ class FinishMeshesTest {
         assertEquals(2*36*3*4,count[0]);
     }
 
+    @Test void skinLayersAnimateAndExpireForBothArmWidths() {
+        int[] vertices={0};
+        VertexConsumer sink=(VertexConsumer)Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{VertexConsumer.class},(proxy,method,args)->{
+            if(method.getName().equals("addVertex"))vertices[0]++;
+            if(method.getName().equals("setUv"))for(Object value:args)
+                assertTrue((float)value>=0 && (float)value<=1);
+            return proxy;
+        });
+        var pose=new PoseStack().last();
+        for(String mode: FinishMeshes.MODES) if(FinishMeshes.hasFigure(mode)) {
+            for(boolean slim:new boolean[]{true,false}){
+                vertices[0]=0;
+                FinishFigure.render(pose,sink,0,0,-3,.4f,mode,slim);
+                assertEquals(6*2*6*4,vertices[0]);
+                FinishFigure.render(pose,sink,0,0,-3,1,mode,slim);
+                assertEquals(6*2*6*4,vertices[0]);
+            }
+        }
+        assertEquals(0,FinishMeshes.lift("Ice Statue",.55f));
+        assertTrue(FinishMeshes.lift("Ascension",.94f)>4);
+        assertTrue(FinishMeshes.lift("Infernal Seal",.9f)<0);
+    }
+
     @Test void precipitationAndClockRemainBounded() {
         for(int i=-10000;i<10000;i++) {
             float seed=RainCoreModule.unit(i);
@@ -49,13 +73,19 @@ class FinishMeshesTest {
         var setting=(dev.workutadlc.module.setting.ModeSetting)module.getSettings().getFirst();
         long manual=module.getTimeTicks();
         var colors=new java.util.HashSet<Integer>();
+        var programs=new java.util.HashSet<Float>();
         module.setEnabledQuiet(true);
         for(String choice:setting.getModes().subList(1,9)) {
             setting.setValueQuiet(choice);
             assertTrue(module.getTimeTicks()>=0 && module.getTimeTicks()<24000);
             colors.add(module.reflectionTint());
+            var program=new org.joml.Vector3f();
+            module.populateSkyUniforms(new org.joml.Vector4f(),program,new org.joml.Matrix4f());
+            assertTrue(program.y>=6 && program.y<=13);
+            programs.add(program.y);
         }
         assertEquals(8,colors.size());
+        assertEquals(8,programs.size());
         setting.setValueQuiet("Вручную");
         assertEquals(manual,module.getTimeTicks());
         module.setEnabledQuiet(false);

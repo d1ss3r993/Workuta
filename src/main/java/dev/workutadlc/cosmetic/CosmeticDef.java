@@ -49,6 +49,44 @@ public final class CosmeticDef {
         this.animationJson = animationJson;
     }
 
+    // Some models were authored with a mirrored basis. Their origin and scale are a pair.
+    float modelScale() {
+        return Math.abs(scale) < .01f ? 1f : scale;
+    }
+
+    float anchorY() {
+        return y + switch (pos) {
+            case HEAD -> .5f;
+            case ABOVE_HEAD -> .75f;
+            case BODY -> -.3f;
+            case RIGHT_ARM, LEFT_ARM -> -.25f;
+            case RIGHT_LEG, LEFT_LEG -> -.35f;
+            case FREE -> 0;
+        };
+    }
+
+    // Extra clearance for wearables with a deep brim, face accessories and extended gliders.
+    float mountedY(boolean helmet) {
+        float offset = anchorY();
+        if (index == 163 || index == 164) return offset - .19f; // Carrot nose
+        if (index == 87) return offset - .19f; // Amethyst Glider
+        if (index == 96) offset += .22f; // Gentleman Tophat
+        if (index == 102) return offset + (helmet ? .19f : .07f); // Classic Bowler
+        if (helmet && pos == AttachPos.HEAD && "hat".equals(type)
+                && index != 94 && index != 95) offset += 1f / 16;
+        return offset;
+    }
+
+    float mountedZ(boolean chestplate) {
+        if (index == 163 || index == 164) return z - .19f; // Carrot nose
+        return z + (chestplate && "wings".equals(type) ? 1f / 16 : 0);
+    }
+
+    static CosmeticDef watch(int id, String label) {
+        return new CosmeticDef("watch_"+id, label, id, "watch", null, AttachPos.RIGHT_ARM,
+                1,0,0,0,0,0,0,1,0,null,null);
+    }
+
     public static CosmeticDef fromJson(JsonObject obj, int index) {
         AttachPos pos;
         String rawType;

@@ -40,6 +40,7 @@ public final class CosmeticLayer extends RenderLayer<AvatarRenderState, PlayerMo
                     : FriendManager.getInstance().isFriend(player) ? Audience.FRIENDS : Audience.OTHERS;
             selection = CosmeticCatalog.selection(who, null);
         }
-        CosmeticRenderer.submitSelection(stack, collector, light, OverlayTexture.NO_OVERLAY, getParentModel(), selection);
+        CosmeticRenderer.submitSelection(stack, collector, light, OverlayTexture.NO_OVERLAY, getParentModel(), selection,
+                !state.headEquipment.isEmpty(), !state.chestEquipment.isEmpty());
     }
 }

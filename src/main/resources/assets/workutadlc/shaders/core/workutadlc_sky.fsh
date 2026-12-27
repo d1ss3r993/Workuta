@@ -91,6 +91,9 @@ void main() {
         effectiveStars *= 0.45;
     } else if (modeIdx >= 2.5 && modeIdx < 3.5) {
         effectiveStars *= smoothstep(0.30, 0.85, dir.y) * 0.8;
+    } else if (modeIdx>5.5 && modeIdx<12.5) {
+        int scene=int(modeIdx+.5);
+        effectiveStars*=scene==10?1.9:(scene==9?.56:0.);
     } else if (modeIdx > 4.5) {
         effectiveStars*=2.6;
         if(dir.y>0.065 && starDensity>0.01) {

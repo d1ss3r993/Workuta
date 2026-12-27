@@ -33,9 +33,9 @@ public final class ClientSoundModule extends Module {
     private static final Map<String, net.minecraft.sounds.SoundEvent> SOUND_EVENTS = new ConcurrentHashMap<>();
 
     private final ModeSetting soundPack = addSetting(new ModeSetting(
-            "Sound Pack", "UI audio profile from ThunderHack & LiquidBounce",
-            List.of("ThunderHack", "LiquidSoft", "Pop", "Glass", "ApplePay"),
-            "ThunderHack"
+            "Sound Pack", "Menu and switch sounds",
+            List.of("Silk", "ThunderHack", "LiquidSoft", "Pop", "Glass", "ApplePay"),
+            "Silk"
     ));
     private final BooleanSetting moduleToggle = addSetting(new BooleanSetting(
             "Module Toggle", "Play tactile sound when toggling modules", true
@@ -51,7 +51,7 @@ public final class ClientSoundModule extends Module {
     ));
 
     public ClientSoundModule() {
-        super("client_sound", "ClientSound", "Pleasant UI sound packs (ThunderHack, LiquidSoft, Pop, Glass, ApplePay)",
+        super("client_sound", "ClientSound", "Choose sounds for menus, switches and sliders",
                 Category.MISC, Bind.NONE, true);
     }
 
@@ -82,6 +82,13 @@ public final class ClientSoundModule extends Module {
         }
         String profile = pack == null ? "ThunderHack" : pack;
         return switch (profile) {
+            case "Silk" -> switch (event) {
+                case TOGGLE_ON -> new SoundSpec("silk", 1.06f, .59f);
+                case TOGGLE_OFF -> new SoundSpec("silk", .82f, .51f);
+                case UI_CLICK -> new SoundSpec("silk", 1.27f, .32f);
+                case MENU_OPEN -> new SoundSpec("silk", .92f, .45f);
+                case MENU_CLOSE -> new SoundSpec("silk", .70f, .38f);
+            };
             case "LiquidSoft" -> switch (event) {
                 case TOGGLE_ON -> new SoundSpec("lb_soft", 1.12f, 0.80f);
                 case TOGGLE_OFF -> new SoundSpec("lb_soft", 0.86f, 0.76f);
@@ -120,8 +127,12 @@ public final class ClientSoundModule extends Module {
         };
     }
 
+    private long nextTick;
     public void playSliderTick(float position) {
         if (!isEnabled() || !guiClicks.get()) return;
+        long now=System.nanoTime();
+        if (now < nextTick) return;
+        nextTick=now+48_000_000L;
         dispatch(SoundEvent.UI_CLICK, .96f + .40f * position, .38f);
     }
 

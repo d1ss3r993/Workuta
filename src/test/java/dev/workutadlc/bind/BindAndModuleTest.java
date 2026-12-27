@@ -529,7 +529,7 @@ class BindAndModuleTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
-        for (String pack : List.of("ThunderHack", "LiquidSoft", "Pop", "Glass", "ApplePay")) {
+        for (String pack : List.of("Silk", "ThunderHack", "LiquidSoft", "Pop", "Glass", "ApplePay")) {
             for (ClientSoundModule.SoundEvent ev : ClientSoundModule.SoundEvent.values()) {
                 ClientSoundModule.SoundSpec spec = ClientSoundModule.resolveSound(pack, ev);
                 assertNotNull(spec);

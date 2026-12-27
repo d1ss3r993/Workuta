@@ -10,6 +10,7 @@ public final class CosmeticCatalog {
     public enum Audience { SELF, FRIENDS, OTHERS }
     public static final int LIMIT = 5;
     private static final Map<Integer, CosmeticDef> items = new LinkedHashMap<>();
+    private static final Map<Integer, CosmeticRenderer.PreviewBounds> bounds = new HashMap<>();
     private static final Map<Integer, GeoModel> models = new HashMap<>();
     private static final Map<Audience, Map<String,Integer>> outfits = new EnumMap<>(Audience.class);
     public static final int SLOTS = 3;
@@ -37,15 +38,34 @@ public final class CosmeticCatalog {
                 org.slf4j.LoggerFactory.getLogger(CosmeticCatalog.class).warn("Skipped {}", file, e);
             }
         }
+        for(int i=0;i<WristWatch.NAMES.size();i++) {
+            int id=WristWatch.FIRST+i;
+            items.put(id,CosmeticDef.watch(id,WristWatch.NAMES.get(i)));
+        }
         catalog = List.copyOf(items.values());
     }
 
     private CosmeticCatalog() {}
+    public static synchronized int ownWatch() {
+        return outfits.get(Audience.SELF).getOrDefault("watch", -1);
+    }
     public static List<CosmeticDef> entries() { return catalog; }
     public static CosmeticDef get(int index) { return items.get(index); }
     public static synchronized GeoModel model(int index) {
         var item = items.get(index);
-        return item == null ? null : models.computeIfAbsent(index, id -> GeoModelParser.parse(item.rawModelJson));
+        return item == null || item.rawModelJson == null ? null : models.computeIfAbsent(index, id -> {
+            GeoModel model = GeoModelParser.parse(item.rawModelJson);
+            bounds.put(id, CosmeticRenderer.measure(item, model));
+            return model;
+        });
+    }
+
+    public static synchronized CosmeticRenderer.PreviewBounds previewBounds(List<Integer> selection) {
+        var result = CosmeticRenderer.PreviewBounds.EMPTY;
+        for (int id : selection) {
+            if (model(id) != null) result = result.union(bounds.get(id));
+        }
+        return result;
     }
 
     public static synchronized boolean equipped(Audience who, CosmeticDef def) {

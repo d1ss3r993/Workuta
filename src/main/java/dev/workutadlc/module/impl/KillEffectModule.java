@@ -82,8 +82,16 @@ public final class KillEffectModule extends Module {
     }
 
     private record NativeKillEffect(
-            double x, double y, double z, boolean skyLightning, long startMs, List<BoltSegment> bolt, String model
+            double x, double y, double z, boolean skyLightning, long startMs, List<BoltSegment> bolt, String model,
+            net.minecraft.world.entity.player.PlayerSkin skin, LivingEntityRenderState snapshot, int hiddenId
     ) {
+    }
+
+    public static boolean showingFigure(net.minecraft.world.entity.Entity entity) {
+        if (NATIVE_EFFECTS.isEmpty() || entity.isAlive()) return false;
+        int id=entity.getId();
+        for (var effect : NATIVE_EFFECTS) if (effect.hiddenId()==id && id!=-1) return true;
+        return false;
     }
 
     private static final class TrackedTarget {
@@ -482,6 +490,7 @@ public final class KillEffectModule extends Module {
         long now = System.currentTimeMillis();
         NATIVE_EFFECTS.removeIf(ef -> (now - ef.startMs()) > (ef.skyLightning() ? 1600L : 2600L));
         if (lastLevel != mc.level) {
+            NATIVE_EFFECTS.clear();
             clearTracking();
             lastLevel = mc.level;
             lastSelfPos = mc.player.position();
@@ -714,8 +723,14 @@ public final class KillEffectModule extends Module {
         } else if (effect.is(MODE_SOUL_ASCENT)) {
             spawnSoulAscent(mc, spawnPos.x, spawnPos.y, spawnPos.z);
         } else if (FinishMeshes.MODES.contains(effect.get())) {
+            boolean figure=FinishMeshes.hasFigure(effect.get());
+            var skin=figure && target.entity instanceof net.minecraft.client.entity.ClientAvatarEntity avatar
+                    ? avatar.getSkin() : null;
+            var snapshot=figure && skin==null ? TccBusKillEffect.captureSnapshotSafe(mc,target.entity) : null;
+            if (NATIVE_EFFECTS.size()>=24) NATIVE_EFFECTS.removeFirst();
             NATIVE_EFFECTS.add(new NativeKillEffect(spawnPos.x,spawnPos.y,spawnPos.z,false,
-                    System.currentTimeMillis(),List.of(),effect.get()));
+                    System.currentTimeMillis(),List.of(),effect.get(),skin,snapshot,
+                    hideVanillaEntity && (skin!=null || snapshot!=null) ? target.entityId : -1));
             if (sound.get() && mc.level != null) mc.level.playLocalSound(spawnPos.x,spawnPos.y,spawnPos.z,
                     SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.PLAYERS,volume.getFloat(),.85f,false);
         } else {
@@ -765,7 +780,7 @@ public final class KillEffectModule extends Module {
             }
             px = nx; py = ny; pz = nz;
         }
-        NATIVE_EFFECTS.add(new NativeKillEffect(x, y, z, true, System.currentTimeMillis(), segs, null));
+        NATIVE_EFFECTS.add(new NativeKillEffect(x, y, z, true, System.currentTimeMillis(), segs, null,null,null,-1));
         if (sound.get() && mc.level != null) {
             mc.level.playLocalSound(x, y, z,
                     SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, volume.getFloat(), 1.0f, false);
@@ -775,7 +790,7 @@ public final class KillEffectModule extends Module {
     }
 
     private void spawnSoulAscent(Minecraft mc, double x, double y, double z) {
-        NATIVE_EFFECTS.add(new NativeKillEffect(x, y + 0.3, z, false, System.currentTimeMillis(), List.of(), null));
+        NATIVE_EFFECTS.add(new NativeKillEffect(x, y + 0.3, z, false, System.currentTimeMillis(), List.of(), null,null,null,-1));
         if (sound.get() && mc.level != null) {
             mc.level.playLocalSound(x, y, z,
                     SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, volume.getFloat() * 1.1f, 1.25f, false);
@@ -796,6 +811,42 @@ public final class KillEffectModule extends Module {
         M3ColorScheme scheme = M3ThemeManager.getInstance().getScheme();
         double cx = ctx.camX(), cy = ctx.camY(), cz = ctx.camZ();
         ctx.fillCameraBasis(camRight, camUp);
+        for (var ef:NATIVE_EFFECTS) {
+            if (!FinishMeshes.hasFigure(ef.model())) continue;
+            float age=(now-ef.startMs())/2600f;
+            if(age<0 || age>=1) continue;
+            float x=(float)(ef.x()-cx),y=(float)(ef.y()-cy),z=(float)(ef.z()-cz);
+            float lift=FinishMeshes.lift(ef.model(),age);
+            var skin=ef.skin();
+            if(skin!=null) {
+                var texture=skin.body().texturePath();
+                boolean slim=skin.model()==net.minecraft.world.entity.player.PlayerModelType.SLIM;
+                ctx.collector().submitCustomGeometry(ctx.poseStack(),RenderTypes.entityTranslucent(texture),(pose,v)->
+                        FinishFigure.render(pose,v,x,y+lift,z,age,ef.model(),slim));
+            } else if (ef.snapshot()!=null && age<.87f) {
+                var state=ef.snapshot();
+                state.bodyRot=-(float)Math.toDegrees(Math.atan2(-x,-z));
+                state.walkAnimationSpeed=0;
+                ctx.mc().getEntityRenderDispatcher().submit(state,ctx.cameraState(),x,y+lift,z,ctx.poseStack(),ctx.collector());
+            }
+            ctx.collector().submitCustomGeometry(ctx.poseStack(),Draw3D.worldAdditive(),(pose,v)->{
+                boolean angel="Ascension".equals(ef.model()),ice="Ice Statue".equals(ef.model());
+                float flash=1-Math.min(1,Math.abs(age-(angel?.37f:.22f))*9);
+                int tone=angel?0xffffda8e:ice?0xff67e8ff:0xffff5213;
+                float alpha=Math.min(1,(1-age)*4)*(.47f+.44f*flash);
+                Draw3D.emitAdditiveGlowDisc(pose,v,x,y+(angel?lift+1.39f:ice?.71f:.26f),z,
+                        camRight.x,camRight.y,camRight.z,camUp.x,camUp.y,camUp.z,
+                        1.68f+flash*.78f,ColorUtil.scaleAlpha(tone,alpha*.67f),tone&0xffffff,32);
+                if (angel) {
+                    Draw3D.emitAdditiveGlowDisc(pose,v,x,y+lift+2.18f,z,
+                            camRight.x,camRight.y,camRight.z,camUp.x,camUp.y,camUp.z,
+                            .69f,ColorUtil.scaleAlpha(0xffffc250,alpha),0x00ff8422,24);
+                } else {
+                    Draw3D.emitAdditiveGlowDisc(pose,v,x,y+.019f,z,1,0,0,0,0,1,
+                            ice?1.45f:2.24f,ColorUtil.scaleAlpha(tone,alpha),tone&0xffffff,40);
+                }
+            });
+        }
 
         ctx.collector().submitCustomGeometry(ctx.poseStack(), Draw3D.worldAdditive(), (pose, vc) -> {
             for (NativeKillEffect ef : NATIVE_EFFECTS) {
@@ -869,6 +920,7 @@ public final class KillEffectModule extends Module {
         if (starBurst.get()) {
             ctx.collector().submitCustomGeometry(ctx.poseStack(), Draw3D.worldBillboard(Draw3D.STAR_TEX), (pose, vc) -> {
                 for (NativeKillEffect ef : NATIVE_EFFECTS) {
+                    if(FinishMeshes.hasFigure(ef.model())) continue;
                     float life = ef.skyLightning() ? 1600.0f : 2600.0f;
                     float t = (now - ef.startMs()) / life;
                     float flash = (1.0f - t);

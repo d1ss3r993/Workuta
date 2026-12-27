@@ -23,7 +23,9 @@ public final class FirstPersonHandsAndItemsRendererMixin {
         if(VisualStealth.isWorldVisualSuppressed()) return;
         var inspect=ModuleManager.getInstance().getInspect();
         if(inspect==null || !inspect.isEnabled() || player.avatarRenderState==null) return;
-        inspect.submit(pose,collector);
+        int watch=dev.workutadlc.cosmetic.CosmeticCatalog.ownWatch();
+        if (watch < 0) return;
+        inspect.submit(pose,collector,watch);
         ci.cancel();
     }
 

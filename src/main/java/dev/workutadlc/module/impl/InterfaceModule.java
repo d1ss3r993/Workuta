@@ -1276,7 +1276,7 @@ public final class InterfaceModule extends Module {
                 ctx.drawElevationShadow(px, curY, row.pillW(), pillH, r, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
             }
             ctx.drawPanel(px, curY, row.pillW(), pillH, r, scheme.surfaceContainerLow(), hudAlpha * alpha);
-            Frost.edge(ctx,px,curY,row.pillW(),r,alpha);
+            if (i == 0) Frost.edge(ctx,px,curY,row.pillW(),r,alpha);
             ctx.strokePanel(px, curY, row.pillW(), pillH, r, 0.55f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.42f * alpha));
             ctx.fillRoundedRectGradientV(
                     alignLeft ? px + 2.2f : px + row.pillW() - 4.0f, curY + 3.0f, 1.9f, pillH - 6.0f, 0.95f,

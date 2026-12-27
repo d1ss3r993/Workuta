@@ -145,7 +145,59 @@ void main() {
     float yNorm = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
     float horBand = exp(-abs(dir.y) * 4.8);
 
-    if (modeIdx < 0.5) {
+    if (modeIdx > 5.5) {
+        // Scene IDs 6..13. Project onto a drifting cloud layer in direction space
+        // so the weather stays continuous across the longitude seam.
+        int scene=int(modeIdx+0.5);
+        float y=max(dir.y,0.0);
+        float cover=TextureMat[2].x;
+        float softness=TextureMat[2].y;
+        vec3 sun=normalize(vec3(-0.43,scene==11?0.34:0.14,0.88));
+        float distanceToSun=length(dir-sun);
+        float elevation=1.0-exp(-y*(scene==10?3.8:3.0));
+        col=mix(primCol,secCol,elevation);
+        vec3 air=vec3(dir.x,0.38,dir.z)/max(0.13,y+0.1);
+        air+=vec3(t*0.022,0.0,t*0.012);
+        float mass=fbm3(air*0.79,octaves);
+        float detail=fbm3(air*2.35+vec3(3.2,t*0.015,0.0),max(2,octaves-1));
+        float thickness=mass*0.74+detail*0.26;
+        float threshold=mix(.75,.35,cover);
+        if(scene==12 || scene==8) threshold-=.155;
+        if(scene==13) threshold+=.1;
+        float margin=.048+.12*softness;
+        float cloud=smoothstep(threshold-margin,threshold+margin,thickness)*smoothstep(.0,.13,y);
+        vec3 edge=mix(primCol,vec3(1.0,.95,.89),.46);
+        vec3 shade=mix(secCol,primCol,.28);
+        if(scene==8) { edge=vec3(.87,.94,1.); shade=vec3(.49,.59,.72); }
+        if(scene==9 || scene==12 || scene==13) { edge=primCol*.7; shade=secCol*.66; }
+        float light=exp(-4.3*distanceToSun);
+        if(scene==6 || scene==7 || scene==11 || scene==10) {
+            vec3 tint=scene==10?vec3(1.,.72,.87):vec3(1.,.81,.49);
+            float rayNoise=snoise01(normalize(dir-sun+vec3(0.,.0001,0.))*6.+t*.026);
+            col+=tint*(.48*light+.13*rayNoise*exp(-1.85*distanceToSun));
+            col+=vec3(1.,.94,.76)*(.77*(1.-smoothstep(.038,.048,distanceToSun))+.35*exp(-16.*distanceToSun));
+            edge+=tint*.38*light;
+        }
+        if(scene==7 || scene==9) {
+            float curtain=fbm3(dir*vec3(4.,.7,4.)+vec3(.05*t,.07*t,0.),octaves);
+            col+=vec3(.49,.17,.036)*curtain*exp(-4.*y);
+        }
+        if(scene==13 || scene==10) {
+            float wave=.32+.105*sin(dir.x*6.+t*.12)+.058*sin(dir.z*12.-t*.21);
+            float band=max(0.,y-wave);
+            float silk=fbm3(dir*vec3(8.,1.,8.)+vec3(t*.09,0.,0.),octaves);
+            float veil=smoothstep(wave-.035,wave+.055,y)*exp(-band*5.)*silk;
+            col+=veil*(scene==13?mix(vec3(.09,.69,.68),vec3(.47,.18,.72),smoothstep(.01,.27,band)):vec3(.49,.21,.38));
+            if(scene==13) col+=vec3(.77,.85,1.)*(.92*(1.-smoothstep(.034,.042,distanceToSun))+.28*exp(-10.*distanceToSun));
+        }
+        vec3 lit=mix(edge,shade,smoothstep(threshold-.025,threshold+.22,thickness));
+        col=mix(col,lit,cloud*(scene==12?.96:scene==8?.66:.52));
+        if(scene==12) {
+            float flash=exp(-pow(abs(mod(t,11.)-6.)*6.,2.));
+            col+=vec3(.24,.30,.43)*flash*cloud*mass;
+        }
+        col*=clamp(.65+intensity*.23,.6,1.32);
+    } else if (modeIdx < 0.5) {
         // 0: Nebula — silky C2-smooth volumetric cosmic clouds with fast 1-octave warp
         vec3 deepZenith = mix(vec3(0.018, 0.022, 0.052), secCol * 0.18, 0.52);
         vec3 deepHor = mix(vec3(0.045, 0.055, 0.115), horCol * 0.30, 0.62);

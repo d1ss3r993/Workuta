@@ -27,13 +27,20 @@ final class WardrobeCamera {
     private final SpringAnimation yaw = new SpringAnimation(-20, new SpringAnimation.SpringSpec(168, .94f));
     private final SpringAnimation framing = new SpringAnimation(1, new SpringAnimation.SpringSpec(220, 1));
     private final SpringAnimation zoom = new SpringAnimation(1, new SpringAnimation.SpringSpec(390, 1));
+    private final SpringAnimation fit = new SpringAnimation(1, new SpringAnimation.SpringSpec(260, 1));
     private View home = View.FRONT;
     private View candidate;
     private float hoverTime;
     private boolean manual;
 
     float yaw() { return yaw.getValue(); }
-    float scale() { return framing.getValue() * zoom.getValue(); }
+    float scale() { return Math.min(framing.getValue(), fit.getValue()) * zoom.getValue(); }
+
+    void fitOutfit(float limit) {
+        // Fit a larger item immediately. Ease back in when removing it, preserving manual zoom.
+        if (limit < fit.getValue()) fit.snapTo(limit);
+        else fit.setTarget(limit);
+    }
 
     void focus(View view) {
         home = view;
@@ -59,6 +66,7 @@ final class WardrobeCamera {
         }
         yaw.update(dt);
         framing.update(dt);
+        fit.update(dt);
         zoom.update(dt);
     }
 

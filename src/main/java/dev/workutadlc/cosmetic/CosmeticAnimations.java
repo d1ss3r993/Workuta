@@ -111,9 +111,12 @@ public final class CosmeticAnimations {
             return null;
         }
         JsonObject animations = animRoot.getAsJsonObject("animations");
-        for (Map.Entry first : animations.entrySet()) {
-            if (!((JsonElement)first.getValue()).isJsonObject()) continue;
-            JsonObject animObj = ((JsonElement)first.getValue()).getAsJsonObject();
+        // The icon pose can be listed before the wearable clip and has its own origin.
+        for (var first : animations.entrySet()) {
+            if (!first.getValue().isJsonObject()) continue;
+            String name = first.getKey();
+            if (name.equals("gui") || name.startsWith("gui.") || name.endsWith(".gui")) continue;
+            JsonObject animObj = first.getValue().getAsJsonObject();
             boolean loop = animObj.has("loop") && animObj.get("loop").isJsonPrimitive() && animObj.get("loop").getAsBoolean();
             float length = animObj.has("animation_length") && animObj.get("animation_length").isJsonPrimitive() ? animObj.get("animation_length").getAsFloat() : 1.0f;
             AnimationData data = new AnimationData(loop, length);

@@ -50,16 +50,22 @@ public final class AmbienceModule extends Module {
                          java.util.function.Supplier<net.minecraft.core.particles.SimpleParticleType> particle) {}
     private static final List<Scene> SCENES=List.of(
             new Scene("Вручную",0,0,0,"",null),
-            new Scene("Рассвет",0xffffba85,0xff58699c,23200,"Sunset",null),
-            new Scene("Пыль",0xffdda86a,0xff745543,11200,"Sunset",()->ParticleTypes.ASH),
-            new Scene("Снег",0xffb7d4ee,0xff596b90,8500,"Aurora",()->ParticleTypes.SNOWFLAKE),
-            new Scene("Угли",0xffc85938,0xff251626,13400,"Nebula",()->ParticleTypes.SMALL_FLAME),
-            new Scene("Япония",0xffffb1db,0xff61458d,12600,"Sunset",()->ParticleTypes.CHERRY_LEAVES),
-            new Scene("Осень",0xffffb361,0xff8a5630,10900,"Sunset",()->ParticleTypes.ORANGE_POPLAR_LEAVES),
-            new Scene("Гроза",0xff687799,0xff1a2039,13700,"Nebula",null),
-            new Scene("Ночь",0xff324278,0xff100c27,18000,"Nebula",()->ParticleTypes.END_ROD));
+            new Scene("Рассвет",0xffffc98c,0xff617cbb,23400,"Sunset",null),
+            new Scene("Пыль",0xffedc697,0xff898198,11200,"Sunset",()->ParticleTypes.ASH),
+            new Scene("Снег",0xffd0e4fa,0xff7289aa,8500,"Aurora",null),
+            new Scene("Угли",0xffc45a4d,0xff25182e,13400,"Nebula",()->ParticleTypes.SMALL_FLAME),
+            new Scene("Япония",0xffffafe2,0xff563c97,12600,"Sunset",()->ParticleTypes.CHERRY_LEAVES),
+            new Scene("Осень",0xffffcf86,0xff5795be,10900,"Sunset",()->ParticleTypes.ORANGE_POPLAR_LEAVES),
+            new Scene("Гроза",0xff647792,0xff18223c,13700,"Nebula",null),
+            new Scene("Ночь",0xff344976,0xff0a0922,18000,"Nebula",null));
     private final ModeSetting atmosphere=addSetting(new ModeSetting("Atmosphere","Палитра, время и частицы",
             SCENES.stream().map(Scene::title).toList(),"Вручную"));
+    private final NumberSetting seasonalDensity=addSetting(new NumberSetting(
+            "Частицы сезона","Снежинки, пыль, лепестки и искры",0,2,.1,1,"x"),()->!manual());
+    private final BooleanSetting groundCover=addSetting(new BooleanSetting(
+            "Покров","Иней на траве, осенняя листва и лепестки сакуры",true),
+            ()->atmosphere.is("Снег") || atmosphere.is("Осень") || atmosphere.is("Япония"));
+    private final SeasonalGround season=new SeasonalGround();
     private Scene scene() {
         for (Scene p:SCENES) if (p.title.equals(atmosphere.get())) return p;
         return SCENES.getFirst();
@@ -229,6 +235,7 @@ public final class AmbienceModule extends Module {
 
     @Override
     protected void onDisable() {
+        season.clear();
         resetWorldMusicState();
         InterfaceModule iface = ModuleManager.getInstance().getInterfaceModule();
         if (iface == null || !iface.isMediaPlayerActive()) {
@@ -302,14 +309,15 @@ public final class AmbienceModule extends Module {
             return;
         }
         Scene p=scene();
-        if (p.particle!=null && mc.player!=null) {
+        if (p.particle!=null && mc.player!=null && mc.level.dimension()==net.minecraft.world.level.Level.OVERWORLD) {
             var rng=ThreadLocalRandom.current();
             var particle=p.particle.get();
-            int amount=particle==ParticleTypes.SNOWFLAKE?7:2;
+            float rate=seasonalDensity.getFloat()*(atmosphere.is("Япония")?3:2);
+            int amount=(int)(rate+rng.nextFloat());
             for(int i=0;i<amount;i++) {
                 double x=mc.player.getX()+rng.nextDouble(-9,9), z=mc.player.getZ()+rng.nextDouble(-9,9);
-                double y=mc.player.getY()+rng.nextDouble(.3,8);
-                if (mc.level.canSeeSky(BlockPos.containing(x,y,z)))
+                double y=mc.player.getY()+(atmosphere.is("Угли")?rng.nextDouble(.15,2):rng.nextDouble(.3,8));
+                if (mc.level.hasChunkAt(BlockPos.containing(x,y,z)) && mc.level.canSeeSky(BlockPos.containing(x,y,z)))
                     mc.level.addParticle(particle,x,y,z,.022,particle==ParticleTypes.SMALL_FLAME?.04:-.024,.01);
             }
         }
@@ -412,6 +420,7 @@ public final class AmbienceModule extends Module {
     public int getSkyBakeConfigHash() {
         int h = 31*shader().hashCode()+Float.floatToIntBits(softness.getFloat());
         h=31*h+mode.get().hashCode();
+        h=31*h+atmosphere.get().hashCode();
         h = 31 * h + activeColor();
         h = 31 * h + activeSecondaryColor();
         h = 31 * h + Float.floatToIntBits(intensity.getFloat());
@@ -445,6 +454,7 @@ public final class AmbienceModule extends Module {
         float cov = Mth.clamp(coverage.getFloat(), 0.0f, 1.0f);
         float opacity = Mth.clamp(0.45f + cov * 0.55f, 0.2f, 1.0f);
         if (shader().equals("Starry Sunset")) opacity=.89f+.11f*cov;
+        if (!manual()) opacity=1;
         colorModulatorOut.set(
                 ColorUtil.red(prim) / 255.0f,
                 ColorUtil.green(prim) / 255.0f,
@@ -462,6 +472,7 @@ public final class AmbienceModule extends Module {
             default -> 0.0f; // Nebula
         };
         float inten = Mth.clamp(intensity.getFloat(), 0.25f, 3.0f);
+        if (!manual()) modeIdx=5+SCENES.indexOf(scene());
         modelOffsetOut.set(elapsedSec, modeIdx, inten);
 
         float octaves = switch (downscale.get()) {
@@ -503,6 +514,15 @@ public final class AmbienceModule extends Module {
         float startDist = Math.min(userStart, covStart);
         float endDist = Math.max(startDist + 4.0f, Math.min(userEnd, covEnd));
 
+        if (!manual()) {
+            float reach=switch(atmosphere.get()) {
+                case "Пыль" -> .56f;
+                case "Снег", "Гроза" -> .71f;
+                case "Япония", "Угли" -> .87f;
+                default -> 1f;
+            };
+            endDist=Math.max(startDist+4,endDist*reach);
+        }
         // Override atmospheric/weather fog directly so rain never pulls fog closer (-160m vanilla offset)
         data.environmentalStart = startDist;
         data.environmentalEnd = endDist;
@@ -517,6 +537,7 @@ public final class AmbienceModule extends Module {
         float b = ColorUtil.blue(col) / 255.0f;
         float blend = Mth.clamp((0.35f + (1.0f - softness.getFloat()) * 0.40f) * (intensity.getFloat() / 1.5f), 0.10f, 0.96f);
 
+        if (!manual()) blend=.94f;
         if (data.color == null) {
             data.color = new Vector4f(r, g, b, 1.0f);
         } else {
@@ -1059,6 +1080,9 @@ public final class AmbienceModule extends Module {
 
     @Override
     public void onWorldRender(WorldRender3D.Context ctx) {
+        if (ctx!=null && isEnabled() && !manual()) {
+            season.render(ctx,atmosphere.get(),seasonalDensity.getFloat(),groundCover.get());
+        }
         if(stormScene() && ctx!=null) {
             var rain=ModuleManager.getInstance().getRainCore();
             if(rain!=null && !rain.isEnabled()) rain.onWorldRender(ctx);

@@ -119,7 +119,7 @@ public final class M3ThemeManager {
     private M3ColorScheme fromScheme;
     private M3ColorScheme targetScheme;
     private M3ColorScheme activeScheme;
-    private final SpringAnimation morphProgress = new SpringAnimation(1.0f, SpringAnimation.EFFECTS_DEFAULT);
+    private final SpringAnimation morphProgress = new SpringAnimation(1.0f, new SpringAnimation.SpringSpec(176f, 1f));
 
     private M3ThemeManager() {
         this.targetScheme = resolveTargetScheme();

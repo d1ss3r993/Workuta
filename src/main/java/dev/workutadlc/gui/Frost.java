@@ -8,27 +8,104 @@ import dev.workutadlc.theme.M3ThemeManager;
 public final class Frost {
     private Frost() {}
     public static void edge(PulseDrawContext ctx,float x,float y,float w,float radius,float alpha) {
-        int amount=M3ThemeManager.getInstance().snow();
-        if(amount<=0 || alpha<=.01f || w<24) return;
-        float start=x+radius, span=w-2*radius;
-        if(span<8) return;
-        float t=(System.nanoTime()%62831853072L)*1e-9f;
-        int n=Math.clamp((int)(span*amount/1400f),2,52);
-        int white=ColorUtil.scaleAlpha(0xffeff6ff,alpha*.85f);
-        int cool=ColorUtil.scaleAlpha(0xffacbfe2,alpha*.65f);
-        ctx.fillPill(start,y-.45f,span,.85f,cool);
-        for(int i=0;i<n;i++) {
-            float u=(i+.5f)/n, px=start+span*u;
-            float seed=((i*73+37)%101)/101f;
-            float width=Math.min(span/n,4+10*seed);
-            float h=.8f+1.5f*seed;
-            ctx.fillRoundedRect(px-width*.5f,y-h*.72f,width,h,h*.5f,white);
-            if(i%3==1) ctx.fillPill(px,y,.95f,1.45f+2.7f*seed,cool);
-            if(i%2==0) {
-                float f=(t*.5f+seed*3)%1;
-                float sx=px+2*(float)Math.sin(2*t+i);
-                ctx.fillCircle(sx,y-9*(1-f),.52f+.53f*seed,ColorUtil.scaleAlpha(white,4*f*(1-f)));
+        edge(ctx, x, y, w, radius, alpha, Math.round(radius * 17));
+    }
+
+    private static float random(int key) {
+        key = (key ^ (key >>> 16)) * 0x7feb352d;
+        key = (key ^ (key >>> 15)) * 0x846ca68b;
+        return (key >>> 8) * 0x1.0p-24f;
+    }
+
+    private static float noise(float t, int seed) {
+        int i = (int)t;
+        float f = t - i;
+        float left = random(seed + i);
+        return left + (random(seed + i + 1) - left) * f * f * (3 - 2 * f);
+    }
+
+    // Sample in local units, so dragging a widget or changing its text never reshuffles the snow.
+    static float depth(float u, float span, float density, int seed) {
+        if (density <= 0 || u <= 0 || u >= span) return 0;
+        float taper = Math.min(1, Math.min(u, span - u) / 4f);
+        float bank = noise(u / 23, seed) * .63f + noise(u / 8, seed + 307) * .29f
+                + noise(u / 2.8f, seed + 1277) * .08f;
+        return Math.max(0, bank - .58f + .49f * density) * (2.7f + 4.85f * density)
+                * taper * (2 - taper);
+    }
+
+    static void edge(PulseDrawContext ctx, float x, float y, float w, float radius, float alpha, int pattern) {
+        float density = M3ThemeManager.getInstance().snow() * .01f;
+        float span = w - 2 * radius;
+        if (density <= 0 || alpha <= .01f || w < 24 || span < 8) return;
+        int seed = pattern * 239 + 37;
+        float start = x + radius;
+        float a = alpha * Math.min(1, density * 3);
+        int white = ColorUtil.scaleAlpha(0xfffcfdff, a);
+        int ice = ColorUtil.scaleAlpha(0xffc9dff9, .92f * a);
+        int shade = ColorUtil.scaleAlpha(0xff6587b1, .53f * a);
+        float previous = 0, bottom = y, left = start;
+        int steps = Math.min(560, (int)Math.ceil(span / 1.25f));
+        ctx.beginMeshBatch();
+        for (int i = 1; i <= steps; i++) {
+            float u = span * i / steps;
+            float right = start + u;
+            float h = depth(u, span, density, seed);
+            float lip = y + Math.min(h, 1) * (.48f + .78f * noise(u / 6, seed + 701));
+            if (previous > 0 || h > 0) {
+                ctx.fillQuad(left, y-previous, white, right, y-h, white,
+                        right, lip, ice, left, bottom, ice);
+                ctx.fillQuad(left, bottom, shade, right, lip, shade, right, lip+Math.min(h,1), 0x006587b1,
+                        left, bottom+Math.min(previous,1), 0x006587b1);
             }
+            previous = h;
+            left = right;
+            bottom = lip;
+        }
+        double t = System.nanoTime() * 1e-9;
+        // A few larger flakes settle into the bank, fading before they reach the text.
+        if (span > 64 && density > .2f) {
+            int crystals = Math.min(5, 1 + (int)(span / 160));
+            for (int i = 0; i < crystals; i++) {
+                float phase = random(seed + 481 + i);
+                double timer = t * (.21 + phase * .09) + phase;
+                float f = (float)(timer - Math.floor(timer));
+                float u = span * (i + .18f + phase * .64f) / crystals;
+                float sx = start + u + (float)Math.sin(t*1.6 + phase*12) * 7 * (1-f);
+                float sy = y - depth(u, span, density, seed) - 3 - (1-f) * 22;
+                float fade = Math.min(1, Math.min(f * 3, (1-f) * 6));
+                crystal(ctx, sx, sy, 3.3f + phase * 1.35f, t * .58 + phase * 10,
+                        ColorUtil.scaleAlpha(white, fade * (density - .2f)));
+            }
+        }
+        ctx.endMeshBatch();
+
+        int count = Math.clamp(Math.round(span * density / 12), 1, 38);
+        for (int i = 0; i < count; i++) {
+            float p = random(seed + i + 1153), layer = random(seed + i + 2281);
+            double cycle = t * (.29 + .31 * layer) + p;
+            float f = (float)(cycle - Math.floor(cycle));
+            float u = (i + .18f + .64f * p) * span / count;
+            float wind = (float)Math.sin(t * (1.1 + layer) + 32 * p) * Math.min(7, span * .1f);
+            float sx = start + u + wind * (1 - f);
+            float sy = y - depth(u, span, density, seed) - (1-f) * (14 + 17 * layer);
+            float fade = Math.min(1, Math.min(f * 4, (1-f) * 6));
+            int color = ColorUtil.scaleAlpha(white, fade * (.43f + .5f * layer));
+            ctx.fillCircle(sx, sy, .46f + .67f * layer, color);
+        }
+    }
+
+    // Draw the six branches in the caller's mesh batch.
+    static void crystal(PulseDrawContext ctx, float x, float y, float r, double angle, int color) {
+        float dx = (float)Math.cos(angle) * r, dy = (float)Math.sin(angle) * r;
+        for (int i = 0; i < 6; i++) {
+            ctx.drawLine(x, y, x + dx, y + dy, .9f, color);
+            float bx = x + .53f * dx, by = y + .53f * dy;
+            ctx.drawLine(bx, by, bx + .22f*dx + .24f*dy, by + .22f*dy - .24f*dx, .82f, color);
+            ctx.drawLine(bx, by, bx + .22f*dx - .24f*dy, by + .22f*dy + .24f*dx, .82f, color);
+            float next = .5f*dx - .8660254f*dy;
+            dy = .8660254f*dx + .5f*dy;
+            dx = next;
         }
     }
 

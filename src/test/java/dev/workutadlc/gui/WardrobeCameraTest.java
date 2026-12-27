@@ -22,6 +22,18 @@ class WardrobeCameraTest {
         assertEquals(.71f, camera.scale(), .001f);
     }
 
+    @Test void widerOutfitsFitOnTheFirstFrameAndPreserveUserZoom() {
+        camera.scroll(2);
+        settle(null);
+        camera.fitOutfit(.5f);
+        assertEquals(.58f, camera.scale(), .001f);
+        camera.fitOutfit(1);
+        camera.update(.016f, null);
+        assertTrue(camera.scale() > .58f && camera.scale() < 1.16f);
+        settle(null);
+        assertEquals(1.16f, camera.scale(), .001f);
+    }
+
     @Test void crossingCardsDoesNotSpinTheModel() {
         for (int i = 0; i < 6; i++) camera.update(.016f, WINGS);
         settle(null);

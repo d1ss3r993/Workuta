@@ -26,6 +26,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(AvatarRenderer.class)
 public final class AvatarRendererMixin {
+    @Inject(method="renderRightHand",at=@At("TAIL"))
+    private void workuta$watch(PoseStack pose, SubmitNodeCollector collector, int light,
+            net.minecraft.resources.Identifier texture, boolean sleeve, CallbackInfo ci) {
+        if (VisualStealth.isWorldVisualSuppressed()) return;
+        int watch=dev.workutadlc.cosmetic.CosmeticCatalog.ownWatch();
+        if (watch < 0) return;
+        var model=((AvatarRenderer<?>)(Object)this).getModel();
+        dev.workutadlc.cosmetic.WristWatch.attach(pose,collector,model.rightArm,watch);
+    }
+
     @Inject(method = "<init>", at = @At("TAIL"))
     private void pulse$attachEmotesLayer(EntityRendererProvider.Context ctx, boolean slim, CallbackInfo ci) {
         AvatarRenderer<?> self = (AvatarRenderer<?>) (Object) this;

@@ -34,7 +34,8 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         if (cir.getReturnValueZ()
-                && (TccBusKillEffect.shouldHideEntity(entity) || PrisonRealmKillEffect.shouldHideEntity(entity))) {
+                && (TccBusKillEffect.shouldHideEntity(entity) || PrisonRealmKillEffect.shouldHideEntity(entity)
+                || dev.workutadlc.module.impl.KillEffectModule.showingFigure(entity))) {
             cir.setReturnValue(false);
         }
     }

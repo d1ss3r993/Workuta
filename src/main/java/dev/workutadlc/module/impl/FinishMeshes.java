@@ -19,10 +19,10 @@ final class FinishMeshes {
         float fade = Math.min(1, (1-t)*3);
         float out = 1-(1-t)*(1-t)*(1-t);
         Quaternionf q = new Quaternionf();
-        if(mode.equals("Ice Statue") || mode.equals("Ascension") || mode.equals("Infernal Seal")) {
+        if(hasFigure(mode)) {
             var oriented=pose.copy();
             oriented.pose().translate(x,y,z).rotateY((float)Math.atan2(-x,-z));
-            monument(oriented,vc,0,0,0,t,mode,fade,out,q);
+            monument(oriented,vc,t,mode,fade,q);
             return;
         }
         int base = switch (mode) {
@@ -102,84 +102,198 @@ final class FinishMeshes {
         }
     }
 
-    private static void monument(PoseStack.Pose pose,VertexConsumer v,float x,float y,float z,float t,
-                                  String mode,float fade,float out,Quaternionf q) {
+    static boolean hasFigure(String mode) {
+        return "Ice Statue".equals(mode) || "Ascension".equals(mode) || "Infernal Seal".equals(mode);
+    }
+
+    static float ease(float t) {
+        t=Math.clamp(t,0f,1f);
+        return t*t*(3-2*t);
+    }
+
+    static float lift(String mode,float t) {
+        if("Ice Statue".equals(mode)) return 0;
+        if("Ascension".equals(mode)) {
+            float rise=Math.max(0,(t-.55f)/.45f);
+            return .22f*ease(t/.58f)+6.4f*rise*rise;
+        }
+        return .84f*ease(t/.58f)-1.12f*ease((t-.65f)/.17f);
+    }
+
+    private static void monument(PoseStack.Pose pose,VertexConsumer v,float t,
+                                  String mode,float fade,Quaternionf q) {
         boolean ice=mode.equals("Ice Statue"), angel=mode.equals("Ascension");
-        int main=ColorUtil.scaleAlpha(ice?0xcc64cfff:angel?0xfffee29d:0xffff6d24,fade);
-        int hot=ColorUtil.scaleAlpha(ice?0xeee3ffff:angel?0xfffffff4:0xffffd260,fade);
-        float lift=ice?0:angel?3.5f*t*t:.44f*(float)Math.sin(t*Math.PI);
-        float center=y+lift;
-        float breakUp=ice?Math.max(0,t-.65f)*2.85f:0;
-        int body=ice?main:ColorUtil.scaleAlpha(angel?0xb5fff0ce:0xbf481f2b,fade);
-        int top=ice?hot:main;
-        Draw3D.emitBoxFilled(pose,v,x-.25f,center+1.50f+breakUp,z-.25f,x+.25f,center+2+breakUp,z+.25f,body,top);
-        Draw3D.emitBoxFilled(pose,v,x-.25f,center+.75f,z-.125f,x+.25f,center+1.5f,z+.125f,body,top);
-        for(int side=-1;side<=1;side+=2) {
-            float arm=x+side*(.38f+breakUp);
-            Draw3D.emitBoxFilled(pose,v,arm-.125f,center+.75f,z-.125f,arm+.125f,center+1.5f,z+.125f,body,top);
-            float leg=x+side*(.13f+breakUp*.46f);
-            Draw3D.emitBoxFilled(pose,v,leg-.125f,center,z-.125f,leg+.125f,center+.75f,z+.125f,body,top);
+        float lift=lift(mode,t);
+        int hot=ColorUtil.scaleAlpha(ice?0xffdcffff:angel?0xfffffbe2:0xffffbe42,fade);
+        if(angel) wings(pose,v,lift,t,fade,q);
+        else if(ice) freeze(pose,v,t,fade,q);
+        else seal(pose,v,lift,t,fade,q);
+        for(int i=0;i<32;i++) {
+            float a=i*2.4f+t*2,d=.7f+(i%5)*.16f;
+            float px=d*(float)Math.sin(a),pz=d*(float)Math.cos(a);
+            float py=angel?(3.7f+i*.67f-t*2)%3:(t*3+i*.63f)%3;
+            float size=.028f+.024f*(float)Math.sin(36*t+i);
+            Draw3D.emitOctahedronCrystal(pose,v,px,py,pz,q.rotationY(a),.009f,size,hot);
+            Draw3D.emitOctahedronCrystal(pose,v,px,py,pz,q.rotationZ(1.57f),.006f,size*.82f,hot);
         }
-        // Faceted hood, visor and breastplate break up the silhouette.
-        int dark=ColorUtil.scaleAlpha(ice?0xcc2879c1:angel?0xffba8642:0xff2e0c19,fade);
-        float head=center+1.5f+breakUp;
+    }
+
+    private static void wings(PoseStack.Pose p,VertexConsumer v,float y,float t,float fade,Quaternionf q) {
+        float open=ease((t-.22f)/.19f), flap=(float)Math.sin(15*t);
+        int gold=ColorUtil.scaleAlpha(0xffffcc5e,fade);
+        int white=ColorUtil.scaleAlpha(0xfffffae9,fade);
+        float halo=y+2.18f+.036f*flap;
+        float r=.32f*ease(t/.18f);
+        Draw3D.emitGroundRing(p,v,0,halo,0,r,r+.026f,gold,white,64);
+        Draw3D.emitGroundRing(p,v,0,halo-.04f,0,r*.78f,r*.81f,white,gold,48);
+        for(int i=0;i<24;i++) {
+            float a=i*.2617994f+t*3;
+            Draw3D.emitOctahedronCrystal(p,v,r*(float)Math.sin(a),halo,r*(float)Math.cos(a),
+                    q.rotationY(a),.014f,i%6==0?.096f:.032f,white);
+        }
+        if(open<=0)return;
+        var wing=p.copy();
         for(int side=-1;side<=1;side+=2) {
-            float eye=x+side*.117f;
-            Draw3D.emitBoxFilled(pose,v,eye-.051f,head+.18f,z+.251f,eye+.051f,head+.227f,z+.259f,dark,hot);
-            Draw3D.emitOctahedronCrystal(pose,v,x+.33f*side,center+1.47f,z,q.rotationZ(-.35f*side),.16f,.21f,main);
-            for(int i=0;i<4;i++) {
-                Draw3D.emitOctahedronCrystal(pose,v,x+side*(.064f+i*.049f),head+.5f,z+.025f,
-                        q.rotationZ(-side*.2f),.055f,.1f+(i%2)*.14f,ice?main:hot);
+            wing.set(p);
+            wing.pose().translate(side*.17f,y+1.19f,-.21f)
+                    .rotateY(side*(.21f+.24f*flap)).rotateZ(side*(.27f*flap-.83f*(1-open)))
+                    .scale(side*open,open,open);
+            // Overlapping rows of pointed primary and covert feathers.
+            for(int row=0;row<3;row++) for(int i=0;i<19;i++) {
+                float u=i/18f;
+                float sx=.02f+.93f*u, sy=.35f*u+.28f*u*u+.035f*row;
+                float tx=sx+(.30f+.52f*u)*(.98f-.25f*row);
+                float ty=sy+(-.78f+1.14f*u)*(.96f-.21f*row)+.12f*row;
+                float mx=sx*.32f+tx*.68f,my=sy*.32f+ty*.68f;
+                float z=row*.044f+.07f*u;
+                float dx=(sy-ty)*.16f,dy=(tx-sx)*.16f;
+                int base=ColorUtil.scaleAlpha(row==0?0xffffd990:0xffffebba,fade);
+                Draw3D.emitDoubleSidedQuad(wing,v,sx,sy,z,base,mx+dx,my+dy,z+.027f,white,
+                        tx,ty,z-.04f,white,mx-dx,my-dy,z+.027f,white);
+            }
+            for(int n=0;n<11;n++) {
+                float age=(t*1.35f+n*.167f)%1;
+                float x=side*(.35f+age*1.55f+.12f*(float)Math.sin(t*21+n));
+                float fy=y+1.34f-age*1.87f;
+                Draw3D.emitOctahedronCrystal(p,v,x,fy,(float)Math.cos(n*4.8+t),
+                        q.rotationZ(n+age*6).rotateX(age*4),.024f,.112f,ColorUtil.scaleAlpha(white,(1-age)*open));
             }
         }
-        Draw3D.emitBoxFilled(pose,v,x-.247f,center+.78f,z+.126f,x+.247f,center+.87f,z+.14f,dark,main);
-        Draw3D.emitOctahedronCrystal(pose,v,x,center+1.23f,z+.14f,q.identity(),.106f,.18f,hot);
-        if(angel) {
-            Draw3D.emitGroundRing(pose,v,x,center+2.18f,z,.29f,.33f,hot,main,40);
-            for(int side=-1;side<=1;side+=2) for(int row=0;row<3;row++) for(int i=0;i<12;i++) {
-                float u=i/11f;
-                float reach=(.22f+1.38f*u)*(1-.19f*row)*out;
-                float height=center+1.16f+.96f*u*u-.22f*row;
-                float flap=.32f*(float)Math.sin(t*9)*u;
-                Draw3D.emitOctahedronCrystal(pose,v,x+side*reach,height,z-.32f-.38f*u+flap,
-                        q.rotationZ(-side*(.83f-u*.35f)),.112f,(.42f-.085f*row)*out,i%3==0?main:hot);
+    }
+
+    private static void freeze(PoseStack.Pose p,VertexConsumer v,float t,float fade,Quaternionf q) {
+        float grow=ease(t/.31f);
+        float burst=ease((t-.64f)/.32f);
+        int blue=ColorUtil.scaleAlpha(0xd047bcff,fade);
+        int shine=ColorUtil.scaleAlpha(0xffc2fcff,fade);
+        var part=p.copy();
+        for(int i=0;i<6;i++) {
+            float side=i%2==0?-1:1;
+            float cover=ease((t-.035f*i)/.13f)*(1-ease((t-.67f)/.12f));
+            part.set(p);
+            if(i<2)part.pose().translate(side*.125f,.75f,0).rotateX(side*.092f).translate(0,-.375f,0);
+            else if(i==2)part.pose().translate(0,1.125f,0);
+            else if(i<5)part.pose().translate(side*.375f,1.39f,0)
+                    .rotateZ(side*FinishFigure.spread("Ice Statue",t)).rotateX(side*.36f).translate(0,-.265f,0);
+            else part.pose().translate(0,1.75f,0).rotateX(-.14f);
+            float w=i==2?.27f:i==5?.288f:.15f,h=i==5?.283f:.39f,d=i==5?.283f:.153f;
+            Draw3D.emitBoxFilled(part,v,-w,-h,-d,w,h,d,
+                    ColorUtil.scaleAlpha(0xc139b3ff,cover),ColorUtil.scaleAlpha(0xb484eaff,cover));
+            // Branching fracture lines across the front of each frozen limb.
+            for(int j=0;j<7;j++) {
+                float u=j/7f, l=-h+2*h*u;
+                float x1=.55f*w*(float)Math.sin(i+j*4.73),x2=.55f*w*(float)Math.sin(i+(j+1)*4.73);
+                int bright=ColorUtil.scaleAlpha(shine,cover*.88f);
+                line(part,v,x1,l,x2,l+2*h/7,d+.005f,.005f,bright);
+                line(part,v,x1,l,((j&1)==0?1:-1)*w,l+.076f,d+.005f,.003f,bright);
             }
-        } else if(ice) {
-            for(int i=0;i<34;i++) {
-                float a=i*2.39996f, d=.26f+.3f*(i%5)/5+breakUp*(1+i%3);
-                float h=.18f+.13f*(i%4);
-                Draw3D.emitOctahedronCrystal(pose,v,x+d*(float)Math.sin(a),
-                        y+h*.35f+breakUp*(i%6)*.6f,z+d*(float)Math.cos(a),
-                        q.rotationY(a).rotateX(.48f+breakUp*5),.125f,h*(.12f+.88f*out),i%4==0?hot:main);
-            }
-        } else {
-            for(int i=0;i<3;i++) {
-                float radius=(.84f+i*.21f)*(.1f+.9f*out);
-                Draw3D.emitGroundRing(pose,v,x,y+.04f,z,radius,radius+.036f,main,hot,64);
-            }
-            var part=pose.copy();
-            for(int i=0;i<36;i++) {
-                float a=i*.174533f+t;
-                part.set(pose);
-                part.pose().translate(x,y+.046f,z).rotateY(a);
-                Draw3D.emitBoxFilled(part,v,-.014f,0,1.08f,.014f,.012f,1.22f,main,hot);
-                if(i%9!=0) continue;
-                for(int j=0;j<14;j++) {
-                    float u=j/14f;
-                    part.set(pose);
-                    part.pose().translate(x,y+.06f,z).rotateY(a).translate(0,(1.06f+lift)*u,1.25f-u)
-                            .rotateX(-.76f).rotateY(j%2*1.57f);
-                    for(int side=-1;side<=1;side+=2) {
-                        Draw3D.emitBoxFilled(part,v,side*.037f-.01f,-.076f,-.012f,side*.037f+.01f,.076f,.012f,main,hot);
-                        Draw3D.emitBoxFilled(part,v,-.04f,side*.067f-.01f,-.012f,.04f,side*.067f+.01f,.012f,main,hot);
-                    }
+        }
+        for(int i=0;i<74;i++) {
+            float a=i*2.39996f;
+            boolean head=i>=40 && i<49, loose=i>=49;
+            float d=(head?.22f:loose?.47f:.24f+.068f*(i%5))+burst*(.8f+i%4*.53f);
+            float h=head?.115f+i%3*.091f:loose?.073f:.15f+.09f*(i%4);
+            float py=head?2.08f:loose?.17f+(i%9)*.21f:h*.37f;
+            float size=loose?burst:head?ease((t-.18f)/.14f):grow;
+            Draw3D.emitOctahedronCrystal(p,v,d*(float)Math.sin(a),py+burst*(i%7)*.53f-1.42f*burst*burst,
+                    d*(float)Math.cos(a),q.rotationY(a).rotateX(.59f+burst*7),size*(head?.07f:.119f),
+                    h*size,i%4==0?shine:blue);
+        }
+        for(int i=0;i<14;i++) {
+            part.set(p);
+            part.pose().translate(0,.019f,0).rotateY(i*2.39996f).rotateX(1.5708f);
+            float r=grow*(.51f+.38f*(i%3));
+            line(part,v,0,0,.069f,r*.73f,0,.006f,shine);
+            line(part,v,.069f,r*.73f,-.062f,r,0,.004f,blue);
+        }
+    }
+
+    private static void line(PoseStack.Pose p,VertexConsumer v,float x,float y,float ex,float ey,float z,float w,int c) {
+        float inv=w/Math.max(.0001f,(float)Math.hypot(ex-x,ey-y));
+        float dx=(ey-y)*inv,dy=(x-ex)*inv;
+        Draw3D.emitDoubleSidedQuad(p,v,x-dx,y-dy,z,c,x+dx,y+dy,z,c,ex+dx,ey+dy,z,c,ex-dx,ey-dy,z,c);
+    }
+
+    private static void seal(PoseStack.Pose p,VertexConsumer v,float lift,float t,float fade,Quaternionf q) {
+        int gold=ColorUtil.scaleAlpha(0xffffc042,fade),fire=ColorUtil.scaleAlpha(0xffff5616,fade);
+        int dark=ColorUtil.scaleAlpha(0xff4b1920,fade);
+        float grow=ease(t/.25f);
+        var base=p.copy();
+        base.pose().translate(0,.026f,0).rotateY(t*.86f).scale(grow,1,grow);
+        for(int i=0;i<5;i++) {
+            float r=switch(i){case 0->.49f;case 1->1.05f;case 2->1.12f;case 3->1.46f;default->1.52f;};
+            Draw3D.emitGroundRing(base,v,0,0,0,r,r+.022f,fire,gold,72);
+        }
+        var part=p.copy();
+        for(int i=0;i<36;i++) {
+            float a=i*.174533f;
+            part.set(base);
+            part.pose().rotateY(a).rotateX(1.5708f);
+            line(part,v,-.04f,1.17f,0,1.39f,0,.011f,gold);
+            line(part,v,.069f,1.22f,-.052f,1.31f,0,.01f,fire);
+            if((i&1)==0)line(part,v,0,1.4f,.078f,1.32f,0,.013f,gold);
+            if(i%6==0)line(part,v,-.91f,.525f,.91f,.525f,0,.016f,gold);
+        }
+        float pull=ease((t-.14f)/.23f)*(1-ease((t-.72f)/.1f));
+        for(int i=0;i<4;i++) {
+            float a=i*1.5708f+.48f;
+            float height=Math.max(.12f,1.14f+lift);
+            float dist=1.04f;
+            float len=(float)Math.hypot(height,dist);
+            for(int j=0;j<18*pull;j++) {
+                float u=j/17f;
+                part.set(p);
+                part.pose().rotateY(a).translate(0,.05f+height*u,1.44f-dist*u)
+                        .rotateX(-(float)Math.atan2(dist,height)).rotateY(j%2*1.57f+.38f);
+                float h=len/25;
+                for(int s=-1;s<=1;s+=2) {
+                    Draw3D.emitBoxFilled(part,v,s*.039f-.012f,-h,-.012f,s*.039f+.012f,h,.012f,dark,fire);
+                    Draw3D.emitBoxFilled(part,v,-.044f,s*h-.013f,-.012f,.044f,s*h+.013f,.012f,dark,gold);
                 }
             }
         }
-        for(int i=0;i<23;i++) {
-            float a=i*2.4f+t*2,d=.7f+(i%5)*.12f;
-            Draw3D.emitOctahedronCrystal(pose,v,x+d*(float)Math.sin(a),y+(t*3+i*.63f)%3,
-                    z+d*(float)Math.cos(a),q.rotationY(a),.018f,.06f,hot);
+        // Two moving curtains of fire. Each tongue bends, narrows and fades at the tip.
+        for(int i=0;i<92;i++) {
+            float a=i*2.39996f+t*.3f;
+            float k=.5f+.5f*(float)Math.sin(i*19.23);
+            float age=(i*.397f+t*3)%1;
+            float radius=(1.34f+.18f*k)*grow;
+            float h=(.13f+.21f*k+.49f*ease((t-.57f)/.24f))*(.78f+.27f*(float)Math.sin(t*29+i));
+            part.set(p);
+            part.pose().rotateY(a).translate(0,.035f,radius);
+            float bottom=0,w=.098f*grow;
+            for(int j=0;j<5;j++) {
+                float u=(j+1)*.2f;
+                float next=.12f*u*(float)Math.sin(a*7+t*36+u*5)+.07f*u;
+                float width=.095f*(1-u)*grow;
+                int a1=ColorUtil.scaleAlpha(ColorUtil.lerp(gold,fire,u-.20f),(1.2f-u)*.85f);
+                int a2=ColorUtil.scaleAlpha(ColorUtil.lerp(gold,fire,u),(1-u)*.85f);
+                Draw3D.emitDoubleSidedQuad(part,v,bottom-w,h*(u-.2f),0,a1,bottom+w,h*(u-.2f),0,a1,
+                        next+width,h*u,.034f*u,a2,next-width,h*u,.034f*u,a2);
+                bottom=next;w=width;
+            }
+            if(i%2==1) Draw3D.emitOctahedronCrystal(part,v,bottom,h+age*.47f,.024f,
+                    q.rotationZ(a),.008f,.032f,ColorUtil.scaleAlpha(gold,1-age));
         }
     }
 }

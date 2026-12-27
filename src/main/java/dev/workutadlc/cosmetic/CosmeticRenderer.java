@@ -31,21 +31,27 @@ public final class CosmeticRenderer {
     private CosmeticRenderer() {
     }
 
-    public static void submitSelection(PoseStack poseStack, SubmitNodeCollector collector, int light, int overlay, PlayerModel playerModel, List<Integer> selected) {
+    public static void submitSelection(PoseStack poseStack, SubmitNodeCollector collector, int light, int overlay, PlayerModel playerModel, List<Integer> selected,
+                                       boolean helmet, boolean chestplate) {
         if (selected == null || selected.isEmpty()) {
             return;
         }
         for (int idx : selected) {
             CosmeticDef def = CosmeticCatalog.get(idx);
-            if (def == null || def.texture == null) continue;
+            if (def == null) continue;
+            if ("watch".equals(def.type)) {
+                WristWatch.attach(poseStack,collector,playerModel.rightArm,idx);
+                continue;
+            }
+            if (def.texture == null) continue;
             GeoModel model = CosmeticCatalog.model(idx);
             if (model == null || model.topLevelBones.isEmpty()) continue;
             CosmeticAnimations.apply(idx, def, model);
             poseStack.pushPose();
             try {
-                float yOffset = CosmeticRenderer.transformToPosition(def, playerModel, poseStack);
+                transformToPosition(def, playerModel, poseStack);
                 poseStack.rotate((Quaternionfc)Axis.ZP.rotationDegrees(180.0f));
-                poseStack.translate(def.x, yOffset, def.z);
+                poseStack.translate(def.x, def.mountedY(helmet), def.mountedZ(chestplate));
                 if (def.yaw != 0.0f) {
                     poseStack.rotate((Quaternionfc)Axis.YP.rotationDegrees(def.yaw));
                 }
@@ -55,19 +61,14 @@ public final class CosmeticRenderer {
                 if (def.roll != 0.0f) {
                     poseStack.rotate((Quaternionfc)Axis.ZP.rotationDegrees(def.roll));
                 }
-                float absScale = Math.abs(def.scale);
-                if (absScale < 0.01f) {
-                    absScale = 1.0f;
-                }
-                if (absScale != 1.0f) {
-                    poseStack.scale(absScale, absScale, absScale);
-                }
+                float scale = def.modelScale();
+                if (scale != 1f) poseStack.scale(scale, scale, scale);
                 collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(def.texture, false), (pose, vc) -> {
                     Matrix4f mat = new Matrix4f((Matrix4fc)pose.pose());
                     Matrix3f norm = new Matrix3f((Matrix3fc)pose.normal());
-                    for (GeoBone bone : model.topLevelBones) {
-                        CosmeticRenderer.renderBone(bone, mat, norm, vc, light, overlay);
-                    }
+                    CubeVisitor draw = (cube, transform, normals) ->
+                            drawCube(cube, transform, normals, vc, light, overlay, scale < 0);
+                    for (GeoBone bone : model.topLevelBones) visitBone(bone, mat, norm, draw);
                 });
             }
             finally {
@@ -76,39 +77,17 @@ public final class CosmeticRenderer {
         }
     }
 
-    private static float transformToPosition(CosmeticDef def, PlayerModel model, PoseStack ps) {
-        return switch (def.pos) {
-            case AttachPos.HEAD -> {
-                CosmeticRenderer.transformToModelPart(model.head, ps);
-                // Negative-scale authored hats were shifted upward when flipped; keep them upright on the head.
-                if (def.scale < 0.0f) {
-                    yield 0.5f + Math.max(0.0f, def.y);
-                }
-                yield def.y + 0.5f;
-            }
-            case AttachPos.ABOVE_HEAD -> def.y + 0.75f;
-            case AttachPos.BODY -> {
-                CosmeticRenderer.transformToModelPart(model.body, ps);
-                yield def.y - 0.3f;
-            }
-            case AttachPos.RIGHT_ARM -> {
-                CosmeticRenderer.transformToModelPart(model.rightArm, ps);
-                yield def.y - 0.25f;
-            }
-            case AttachPos.LEFT_ARM -> {
-                CosmeticRenderer.transformToModelPart(model.leftArm, ps);
-                yield def.y - 0.25f;
-            }
-            case AttachPos.RIGHT_LEG -> {
-                CosmeticRenderer.transformToModelPart(model.rightLeg, ps);
-                yield def.y - 0.35f;
-            }
-            case AttachPos.LEFT_LEG -> {
-                CosmeticRenderer.transformToModelPart(model.leftLeg, ps);
-                yield def.y - 0.35f;
-            }
-            case AttachPos.FREE -> def.y;
+    private static void transformToPosition(CosmeticDef def, PlayerModel model, PoseStack ps) {
+        ModelPart anchor = switch (def.pos) {
+            case HEAD -> model.head;
+            case BODY -> model.body;
+            case RIGHT_ARM -> model.rightArm;
+            case LEFT_ARM -> model.leftArm;
+            case RIGHT_LEG -> model.rightLeg;
+            case LEFT_LEG -> model.leftLeg;
+            case FREE, ABOVE_HEAD -> null;
         };
+        if (anchor != null) transformToModelPart(anchor, ps);
     }
 
     private static void transformToModelPart(ModelPart p, PoseStack ps) {
@@ -124,7 +103,65 @@ public final class CosmeticRenderer {
         }
     }
 
-    private static void renderBone(GeoBone bone, Matrix4f parentMat, Matrix3f parentNorm, VertexConsumer vc, int light, int overlay) {
+    private interface CubeVisitor {
+        void visit(GeoCube cube, Matrix4f mat, Matrix3f norm);
+    }
+
+    // Measure the unanimated model once, before the first frame mutates its bones.
+    // Horizontal radius covers side views too. Heights are relative to the preview centre.
+    static PreviewBounds measure(CosmeticDef def, GeoModel model) {
+        if (model == null) return PreviewBounds.EMPTY;
+        // Angel Wings use large transparent billboards. Only their inner feather region is visible.
+        if (def.index == 22) return new PreviewBounds(1.95f, 1.7f);
+        float originY = switch (def.pos) {
+            case RIGHT_LEG, LEFT_LEG -> -.27f;
+            case RIGHT_ARM, LEFT_ARM -> .355f;
+            default -> .48f;
+        };
+        float arm = def.pos == AttachPos.RIGHT_ARM ? .3125f : def.pos == AttachPos.LEFT_ARM ? -.3125f : 0f;
+        Matrix4f root = new Matrix4f().translation(def.x + arm, originY + def.mountedY(false), def.mountedZ(false))
+                .rotateY((float)Math.toRadians(def.yaw)).rotateX((float)Math.toRadians(def.pitch))
+                .rotateZ((float)Math.toRadians(def.roll)).scale(def.modelScale());
+        class Bounds implements CubeVisitor {
+            final Vector3f point = new Vector3f();
+            float radius2, height;
+
+            public void visit(GeoCube cube, Matrix4f mat, Matrix3f norm) {
+                for (GeoQuad quad : cube.quads) {
+                    if (quad == null) continue;
+                    for (GeoVertex v : quad.vertices) {
+                        mat.transformPosition(v.position.x, v.position.y, v.position.z, point);
+                        radius2 = Math.max(radius2, point.x * point.x + point.z * point.z);
+                        height = Math.max(height, Math.abs(point.y));
+                    }
+                }
+            }
+        }
+        Bounds bounds = new Bounds();
+        Matrix3f normal = new Matrix3f();
+        for (GeoBone bone : model.topLevelBones) visitBone(bone, root, normal, bounds);
+        // Buzz Neon has two nested 4-pixel extensions per wing at full span.
+        float extension = def.index == 75 ? 8f / 16 : 0;
+        return new PreviewBounds((float)Math.sqrt(bounds.radius2) + extension, bounds.height);
+    }
+
+    public record PreviewBounds(float radius, float height) {
+        public static final PreviewBounds EMPTY = new PreviewBounds(0, 0);
+
+        public PreviewBounds union(PreviewBounds other) {
+            return new PreviewBounds(Math.max(radius, other.radius), Math.max(height, other.height));
+        }
+
+        public float fit(float width, float availableHeight) {
+            float base = Math.min(width * .60f, availableHeight * .39f);
+            if (base <= 0) return 1f;
+            float size = Math.min(width * .455f / Math.max(radius, .5f),
+                    availableHeight * .46f / Math.max(height, 1.02f));
+            return Math.min(1f, size / base);
+        }
+    }
+
+    private static void visitBone(GeoBone bone, Matrix4f parentMat, Matrix3f parentNorm, CubeVisitor visitor) {
         boolean hasPivot;
         if (bone.isHidden) {
             return;
@@ -160,14 +197,14 @@ public final class CosmeticRenderer {
             mat.translate(-px, -py, -pz);
         }
         for (GeoCube cube : bone.childCubes) {
-            CosmeticRenderer.renderCube(cube, mat, norm, vc, light, overlay);
+            visitCube(cube, mat, norm, visitor);
         }
         for (GeoBone child : bone.childBones) {
-            CosmeticRenderer.renderBone(child, mat, norm, vc, light, overlay);
+            visitBone(child, mat, norm, visitor);
         }
     }
 
-    private static void renderCube(GeoCube cube, Matrix4f boneMat, Matrix3f boneNorm, VertexConsumer vc, int light, int overlay) {
+    private static void visitCube(GeoCube cube, Matrix4f boneMat, Matrix3f boneNorm, CubeVisitor visitor) {
         boolean hasPivot;
         Matrix4f mat = new Matrix4f((Matrix4fc)boneMat);
         Matrix3f norm = new Matrix3f((Matrix3fc)boneNorm);
@@ -193,6 +230,11 @@ public final class CosmeticRenderer {
         if (hasPivot) {
             mat.translate(-px, -py, -pz);
         }
+        visitor.visit(cube, mat, norm);
+    }
+
+    private static void drawCube(GeoCube cube, Matrix4f mat, Matrix3f norm, VertexConsumer vc,
+                                 int light, int overlay, boolean mirrored) {
         Vector3f n = new Vector3f();
         for (GeoQuad quad : cube.quads) {
             if (quad == null || quad.vertices.length < 4) continue;
@@ -207,7 +249,7 @@ public final class CosmeticRenderer {
                 n.z = -n.z;
             }
             for (int i = 0; i < 4; ++i) {
-                GeoVertex v = quad.vertices[i];
+                GeoVertex v = quad.vertices[mirrored ? 3 - i : i];
                 vc.addVertex((Matrix4fc)mat, v.position.x, v.position.y, v.position.z).setColor(-1).setUv(v.textureU, v.textureV).setOverlay(overlay).setLight(light).setNormal(n.x, n.y, n.z);
             }
         }

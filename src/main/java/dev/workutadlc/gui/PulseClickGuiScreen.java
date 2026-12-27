@@ -714,6 +714,7 @@ public final class PulseClickGuiScreen extends Screen {
         float hx=profilesOpen ? -9999 : mx,hy=profilesOpen ? -9999 : my;
         if(wardrobe) {
             ctx.drawPanel(x,y,span,h,14,s.surface(),.91f*a);
+            Frost.edge(ctx,x,y,span,14,a);
             ThemeEmblemRenderer.drawW(ctx,s,x+23,y+21,25,a);
             MenuFrame.label(ctx,NavTab.COSMETICS.getTitle(),x+44,y+21,13,ink);
             ctx.drawIcon(PulseIcon.CLOSE,x+span-21,y+21,12,ink);
@@ -736,7 +737,7 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.drawPanel(left,y,COL,h,14,s.surface(),M3ThemeManager.getInstance().getEffectiveMenuSurfaceAlpha()*a);
             ctx.drawGlassSheen(left,y,COL,h,14,.62f*a);
             ctx.strokePanel(left,y,COL,h,14,.7f,ColorUtil.scaleAlpha(s.onSurface(),.14f*a));
-            Frost.edge(ctx,left,y,COL,14,a);
+            Frost.edge(ctx,left,y,COL,14,a,i);
             boolean themes=i==4;
             String title=themes ? PulseLocalization.ui("Темы","Themes") : COLUMNS[i].getTitle();
             if(!themes && i==3) title=PulseLocalization.ui("Игрок и разное","Player & misc");
@@ -795,6 +796,10 @@ public final class PulseClickGuiScreen extends Screen {
                     MenuFrame.label(ctx,ctx.truncateText(p.getDisplayName(),rw-48,10.5f,false),rx+28+focus,ry+12.5f,10.5f,ink);
                     hitRects.add(new HitRect(rx,ry,rw,25,()->{
                         theme.setPreset(p);
+                        themeWaveX = rx + 13.5f;
+                        themeWaveY = ry + 12.5f;
+                        themeWaveColor = ColorUtil.scaleAlpha(p.getSeedColor(), .25f);
+                        themeWaveProgress = 0;
                         PulseConfig.getInstance().markDirty();
                         playUiClick();
                     },null));
@@ -843,9 +848,15 @@ public final class PulseClickGuiScreen extends Screen {
         float bar=y+h+9+(1-stagger(panelProgress,.12f))*7, barX=x+(span-608)/2;
         ctx.drawPanel(barX,bar,608,42,12,s.surface(),.9f*a);
         var theme=M3ThemeManager.getInstance();
-        ctx.drawIcon(theme.isDarkMode()?PulseIcon.MOON:PulseIcon.SUN,barX+22,bar+21,16,accent);
+        float daylight=updateUiActive("columns:day",!theme.isDarkMode(),dt);
+        ctx.drawIcon(PulseIcon.MOON,barX+22,bar+21+4*daylight,16-7*daylight,ColorUtil.scaleAlpha(accent,1-daylight));
+        ctx.drawIcon(PulseIcon.SUN,barX+22,bar+17+4*daylight,9+7*daylight,ColorUtil.scaleAlpha(accent,daylight));
         hitRects.add(new HitRect(barX,bar,40,42,()->{
             theme.toggleDarkMode();
+            themeWaveX=barX+22;
+            themeWaveY=bar+21;
+            themeWaveColor=ColorUtil.scaleAlpha(s.surface(),.52f);
+            themeWaveProgress=0;
             PulseConfig.getInstance().markDirty();
             playUiClick();
         },null));
@@ -859,7 +870,7 @@ public final class PulseClickGuiScreen extends Screen {
             r.render(ctx);
             return r.update(dt);
         });
-        renderProfileMenu(ctx,s,barX+46,y,h,mx,my,a,dt);
+        renderProfileMenu(ctx,s,barX+46,bar-6,h,mx,my,a,dt);
     }
 
     private void renderClassic(
@@ -883,7 +894,8 @@ public final class PulseClickGuiScreen extends Screen {
         if(frostLayout()) {
             ctx.strokeRoundedRect(x,y,width,452,16,.95f,ColorUtil.scaleAlpha(0xffe6deff,.62f*alpha));
             Frost.garland(ctx,x+17,y+1,width-34,alpha);
-        } else Frost.edge(ctx,x,y,width,16,alpha);
+        }
+        Frost.edge(ctx,x,y,width,16,alpha);
         ctx.strokeRoundedRect(x,y,width,452,16,.85f,edge);
         float center=x+width/2, right=x+width;
         float grip=updateUiHover("frame:grip",draggingWindow || (Math.abs(hx-center)<32 && hy>=y && hy<=y+12),dt);
@@ -948,11 +960,17 @@ public final class PulseClickGuiScreen extends Screen {
         if (t <= .01f) return;
         if (profilesOpen) hitRects.clear();
         int before = hitRects.size();
-        renderProfiles(ctx, scheme, x, y - 7 * (1 - t), 234, available,
+        float offset = 7 * (1 - t);
+        if (columnsVisible()) {
+            int rows = ClickGuiStyle.visibleProfiles(available, ConfigManager.getInstance().getCachedConfigs().size());
+            y -= profileHeight(rows) - offset;
+        } else y -= offset;
+        renderProfiles(ctx, scheme, x, y, 234, available,
                 profilesOpen ? mx : -10000, profilesOpen ? my : -10000, alpha * t);
         if (!profilesOpen) hitRects.subList(before, hitRects.size()).clear();
     }
 
+    static float profileHeight(int rows) { return 46 + 32 * rows; }
     private boolean profilesOpen;
     private int profileOffset;
 
@@ -972,7 +990,7 @@ public final class PulseClickGuiScreen extends Screen {
             }
         }
         profileOffset = Mth.clamp(profileOffset, 0, entries.size() - rows);
-        float h = 46 + 32 * rows;
+        float h = profileHeight(rows);
         int muted = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha);
         int accent = ColorUtil.scaleAlpha(scheme.primary(), alpha);
         ctx.drawShadow(x, y, w, h, 13, 22, 4, ColorUtil.scaleAlpha(scheme.shadow(), .68f * alpha));
@@ -1571,7 +1589,7 @@ public final class PulseClickGuiScreen extends Screen {
     private enum CollectionTab {
         ALL("Все", "All"), HATS("Шапки", "Hats"), WINGS("Крылья", "Wings"),
         BODY("Одежда", "Outfits"), PETS("Питомцы", "Pets"), FACE("Маски", "Masks"),
-        FAVORITES("Избранное", "Favorites"), EQUIPPED("Надето", "Worn");
+        WATCHES("Часы", "Watches"), FAVORITES("Избранное", "Favorites"), EQUIPPED("Надето", "Worn");
         final String ru, en;
         CollectionTab(String ru, String en) { this.ru = ru; this.en = en; }
         boolean matches(String type) {
@@ -1580,6 +1598,7 @@ public final class PulseClickGuiScreen extends Screen {
                 case "wings" -> WINGS;
                 case "bodywear", "cape" -> BODY;
                 case "pet" -> PETS;
+                case "watch" -> WATCHES;
                 default -> FACE;
             };
         }
@@ -1592,6 +1611,7 @@ public final class PulseClickGuiScreen extends Screen {
     private List<Integer> previewLook;
     private CosmeticDef previewItem;
     private List<Integer> previewOutfit;
+    private dev.workutadlc.cosmetic.CosmeticRenderer.PreviewBounds outfitBounds;
     private final SpringAnimation collectionEnter = new SpringAnimation(1, GLIDE);
     private float previewLeft, previewTop, previewWidth, previewHeight;
     private long messageUntil;
@@ -1620,7 +1640,7 @@ public final class PulseClickGuiScreen extends Screen {
                 case EQUIPPED -> CosmeticCatalog.equipped(audience, item);
                 default -> collection.matches(item.type);
             };
-            if (included && (words.matches(item.displayName + (item.index == 168 ? " Кагуне" : ""))
+            if (included && (words.matches(item.displayName + ("watch".equals(item.type) ? " часы watch" : "") + (item.index == 168 ? " Кагуне" : ""))
                     || query.equals("#" + item.index) || query.equals(Integer.toString(item.index))))
                 wardrobeItems.add(item);
         }
@@ -1739,7 +1759,7 @@ public final class PulseClickGuiScreen extends Screen {
                     });
         }
         float top = y + 27, bottom = y + h;
-        int perLine = gridW >= 484 ? 8 : 4;
+        int perLine = gridW >= 565 ? 9 : 5;
         float tabW = (gridW + 3) / perLine - 3;
         for (CollectionTab tab : CollectionTab.values()) {
             float tx = gridX + tab.ordinal() % perLine * (tabW + 3);
@@ -1750,7 +1770,7 @@ public final class PulseClickGuiScreen extends Screen {
                     });
         }
 
-        float gridTop = top + (perLine == 8 ? 24 : 45);
+        float gridTop = top + (perLine == 9 ? 24 : 45);
         float gridH = bottom - gridTop;
         int cols = Math.max(2, (int)((gridW - 3) / 70));
         float cell = (gridW - 5) / cols, step = Math.min(83, cell + 8);
@@ -1789,7 +1809,9 @@ public final class PulseClickGuiScreen extends Screen {
             if (selected+emphasis > .01f) ctx.strokeRoundedRect(tx,ty,cw,ch,7,.9f,
                     ColorUtil.scaleAlpha(accent,show*Math.max(selected*.85f,emphasis*.4f)));
             float image = Math.min(cw - 8, ch - 18) * (.88f + .08f * emphasis + .04f*show);
-            ctx.drawTexture(item.icon,tx+(cw-image)/2,ty+(ch-12-image)/2,image,image,itemAlpha);
+            if ("watch".equals(item.type)) {
+                dev.workutadlc.cosmetic.WristWatch.icon(ctx,item.index,tx+cw/2,ty+(ch-12)/2,image,itemAlpha);
+            } else ctx.drawTexture(item.icon,tx+(cw-image)/2,ty+(ch-12-image)/2,image,image,itemAlpha);
             if (selected > .02f) {
                 ctx.fillCircle(tx+cw-9,ty+9,6*selected,ColorUtil.scaleAlpha(accent,show));
                 ctx.drawIcon(PulseIcon.CHECK,tx+cw-9,ty+9,7*selected,ColorUtil.scaleAlpha(s.onPrimary(),itemAlpha*selected));
@@ -1856,13 +1878,15 @@ public final class PulseClickGuiScreen extends Screen {
         previewHeight=bodyH;
         wardrobeCamera.update(dt, hovered == null || blocked ? null : WardrobeCamera.View.forItem(hovered));
         float yaw = wardrobeCamera.yaw();
-        float zoom = wardrobeCamera.scale() * (.87f + .13f * enter);
         if (previewLook != outfit || previewItem != hovered) {
             previewLook = outfit;
             previewItem = hovered;
             previewOutfit = CosmeticCatalog.selection(audience,hovered);
+            outfitBounds = CosmeticCatalog.previewBounds(previewOutfit);
         }
-        float foot = stageY + bodyH * (.5f + .39f * zoom);
+        wardrobeCamera.fitOutfit(outfitBounds.fit(previewW, bodyH));
+        float zoom = wardrobeCamera.scale() * (.87f + .13f * enter);
+        float foot = stageY + bodyH * .5f + Math.min(previewW * .60f, bodyH * .39f) * 1.02f * zoom;
         float shadow = previewW * .22f * zoom;
         if (foot < stageY + bodyH) ctx.fillPill(center-shadow,foot,shadow*2,4,ColorUtil.scaleAlpha(s.shadow(),.28f*alpha));
         if (minecraft.player != null && alpha > .15f) {

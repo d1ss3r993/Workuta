@@ -60,16 +60,36 @@ final class NightBackdrop {
         }
         ctx.endGlowBatch();
 
+        int snow = dev.workutadlc.theme.M3ThemeManager.getInstance().snow();
+        if (snow <= 0) return;
+        int flakes = count * snow / 128;
+        float opacity = alpha * Math.min(1, snow / 30f) * (overlay ? .81f : 1f);
         ctx.beginSdfBatch();
-        int flakes=count*dev.workutadlc.theme.M3ThemeManager.getInstance().snow()/180;
-        for(int i=0;i<flakes;i++) {
-            Point p=FIELD[FIELD.length-1-i];
-            float d=p.depth*p.depth;
-            float x=p.u*(w+40)-20+driftX*d+(float)Math.sin(time*(.32+d*.31)+p.phase)*(7+d*14);
-            float y=(float)((p.v*(h+12)+time*(7+24*d))%(h+12))-6+driftY*d;
-            ctx.fillCircle(x,y,.48f+d*1.52f,ColorUtil.scaleAlpha(0xfff6f9ff,alpha*(.23f+.46f*d)));
+        for (int i = 0; i < flakes; i++) {
+            Point p = FIELD[FIELD.length-1-i];
+            float d = p.depth*p.depth;
+            float x = snowX(p, w, d);
+            float y = snowY(p, h, d);
+            ctx.fillCircle(x, y, .43f + d*1.35f, ColorUtil.scaleAlpha(0xfff6f9ff, opacity*(.25f+.54f*d)));
         }
         ctx.endSdfBatch();
+        ctx.beginMeshBatch();
+        for (int i = 0; i < flakes; i += 9) {
+            Point p = FIELD[i];
+            float d = .36f + .64f*p.depth;
+            Frost.crystal(ctx, snowX(p,w,d), snowY(p,h,d), 3.6f + 3.2f*p.depth,
+                    time * (.23 + .28*p.depth) + p.phase, ColorUtil.scaleAlpha(0xffe6f3ff,opacity*(.3f+.45f*d)));
+        }
+        ctx.endMeshBatch();
+    }
+
+    private float snowX(Point p, float w, float d) {
+        return p.u * (w+48) - 24 + driftX*d + (float)Math.sin(time*(.32+d*.31)+p.phase)*(7+d*18)
+                + (float)Math.sin(time*.49+p.v*3)*d*10;
+    }
+
+    private float snowY(Point p, float h, float d) {
+        return (float)((p.v*(h+48)+time*(12+35*d))%(h+48))-24+driftY*d;
     }
 
     private void ribbon(PulseDrawContext ctx,float w,float h,int layer,float alpha) {

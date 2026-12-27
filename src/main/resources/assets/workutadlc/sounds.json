@@ -1,4 +1,5 @@
 {
+  "silk": { "sounds": ["workutadlc:silk"] },
   "th_enable": { "sounds": ["workutadlc:th_enable"] },
   "th_disable": { "sounds": ["workutadlc:th_disable"] },
   "th_boolean": { "sounds": ["workutadlc:th_boolean"] },
