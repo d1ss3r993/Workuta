@@ -5,6 +5,26 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NeuroAimTest {
+    @Test void trackingShakesInShortBurstsWithoutDrifting() {
+        var motion = new NeuroAim.Motion(new Random(94));
+        var target = new Rotation(30,10);
+        var pos = target;
+        float last = 0;
+        int reversals = 0, pauses = 0;
+        for (int i=0;i<200;i++) {
+            var desired = motion.tremor(target);
+            if (desired.equals(target)) pauses++;
+            var next = motion.step(pos,desired,.15f);
+            float delta = next.yaw()-pos.yaw();
+            if (last*delta < 0 && Math.abs(delta) > .5f) reversals++;
+            assertTrue(Math.abs(next.yaw()-target.yaw()) < 4);
+            assertTrue(Math.abs(next.pitch()-target.pitch()) < 1);
+            last = delta;
+            pos = next;
+        }
+        assertTrue(reversals > 65 && pauses > 20);
+    }
+
     @Test void torsoIsPreferredButNotExclusive() {
         var motion = new NeuroAim.Motion(new Random(318));
         var box = new net.minecraft.world.phys.AABB(0,0,0,1,1,1);

@@ -41,7 +41,7 @@ final class NeuroAim extends AuraAimStrategy {
         Rotation current = AimRotation.resolvedRotation(player);
         Rotation desired = Rotation.between(player.getEyePosition(), center);
         motion.trackDistance(box.distanceToSqr(player.getEyePosition()) > env.attackRange()*env.attackRange());
-        Rotation next = motion.step(current, desired, controller.smoother().sensitivityStep());
+        Rotation next = motion.step(current, motion.tremor(desired), controller.smoother().sensitivityStep());
         boolean ready = env.canStartAttack(client, player, target);
         controller.updateTarget(target, current, next, ready ? RotationPriority.FORCE : RotationPriority.DEFAULT);
         if (ready) canPerformAttack(client,player,target);
@@ -54,6 +54,25 @@ final class NeuroAim extends AuraAimStrategy {
         private Vec3 start, end;
         private int farDelay, combo, comboTime;
         private float flick;
+        private int shakeTicks, restTicks;
+        private float shake;
+
+        // Alternate around the requested angle, never accumulate offsets on the player.
+        Rotation tremor(Rotation desired) {
+            if (restTicks > 0) {
+                restTicks--;
+                return desired;
+            }
+            if (shakeTicks == 0) {
+                shakeTicks = rng.nextInt(3, 7);
+                shake = rng.nextFloat(1.6f, 3.6f) * (rng.nextBoolean() ? 1 : -1);
+            }
+            shake = -shake;
+            float yaw = shake * rng.nextFloat(.58f, 1f);
+            float pitch = rng.nextFloat(-.85f, .85f);
+            if (--shakeTicks == 0) restTicks = rng.nextInt(1, 5);
+            return new Rotation(desired.yaw()+yaw, desired.pitch()+pitch).clamped();
+        }
 
         boolean inCombo() { return combo > 0; }
 
@@ -99,7 +118,7 @@ final class NeuroAim extends AuraAimStrategy {
         void reset() {
             vx = vy = nx = ny = 0;
             ticks = pointTick = duration = 0;
-            farDelay = combo = comboTime = 0;
+            farDelay = combo = comboTime = shakeTicks = restTicks = 0;
             flick = 0;
             end = new Vec3(.5,.64,.5);
         }
@@ -108,10 +127,10 @@ final class NeuroAim extends AuraAimStrategy {
             if (ticks <= 0) {
                 // Keep one rhythm for a short stroke instead of rolling a new speed every frame.
                 boolean fast = rng.nextFloat() < .68f;
-                ticks = fast ? rng.nextInt(2, 5) : rng.nextInt(3, 8);
+                ticks = fast ? rng.nextInt(1, 4) : rng.nextInt(2, 5);
                 speed = fast ? rng.nextFloat(27, 32) : rng.nextFloat(18, 26);
-                gain = fast ? rng.nextFloat(.43f, .55f) : rng.nextFloat(.29f, .40f);
-                carry = rng.nextFloat(.28f, .48f);
+                gain = fast ? rng.nextFloat(.59f, .76f) : rng.nextFloat(.33f, .47f);
+                carry = rng.nextFloat(.18f, .36f);
             }
             ticks--;
             float dx = Mth.wrapDegrees(to.yaw()-from.yaw());
@@ -128,15 +147,15 @@ final class NeuroAim extends AuraAimStrategy {
             // Brake on reversals and ease into the final correction independently of pitch.
             float stroke = Math.clamp((Math.abs(dx)-1f)/12f,0f,1f);
             float inertia = vx*dx < 0 ? .12f : .24f + (carry-.24f)*stroke;
-            float limit = Math.min(speed, 1.5f + Math.abs(dx) * speed / 58f);
-            vx = Mth.clamp(vx*inertia + dx*(.32f+(gain-.32f)*stroke) + nx,-limit,limit);
+            float limit = Math.min(speed, 1.8f + Math.abs(dx) * speed / 43f);
+            vx = Mth.clamp(vx*inertia + dx*(.49f+(gain-.49f)*stroke) + nx,-limit,limit);
             float momentum = Math.abs(dy) < 1 ? .28f : .45f;
             if (flick != 0) {
                 vx = Mth.clamp(vx + flick,-speed,speed);
                 flick = 0;
             }
             float pitchLimit = speed*.28f;
-            vy = Mth.clamp(vy*momentum + dy*(.085f+gain*.075f) + ny*.65f,-pitchLimit,pitchLimit);
+            vy = Mth.clamp(vy*momentum + dy*(.085f+Math.min(gain,.55f)*.075f) + ny*.65f,-pitchLimit,pitchLimit);
             float yaw = quantize(vx,dx,unit);
             float pitch = quantize(vy,dy,unit);
             return new Rotation(from.yaw()+yaw,from.pitch()+pitch).clamped();
