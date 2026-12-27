@@ -48,7 +48,7 @@ final class NeuroAim extends AuraAimStrategy {
 
     static final class Motion {
         private final Random rng;
-        private float vx, vy, speed, gain, nx, ny;
+        private float vx, vy, speed, gain, carry, nx, ny;
         private int ticks, pointTick, duration;
         private Vec3 start, end;
 
@@ -58,7 +58,7 @@ final class NeuroAim extends AuraAimStrategy {
                 start = end;
                 end = new Vec3(rng.nextDouble(.02,.98), rng.nextDouble(.02,.98), rng.nextDouble(.02,.98));
                 pointTick = 0;
-                duration = rng.nextInt(5,11);
+                duration = rng.nextBoolean() ? rng.nextInt(5,7) : rng.nextInt(7,13);
             }
             double t = ++pointTick / (double)duration;
             Vec3 point = start.lerp(end,t*t*(3-2*t));
@@ -76,9 +76,12 @@ final class NeuroAim extends AuraAimStrategy {
 
         Rotation step(Rotation from, Rotation to, float grid) {
             if (ticks <= 0) {
-                ticks = rng.nextInt(5, 12);
-                speed = rng.nextFloat(18, 32);
-                gain = rng.nextFloat(.23f, .34f);
+                // Keep one rhythm for a short stroke instead of rolling a new speed every frame.
+                boolean fast = rng.nextFloat() < .68f;
+                ticks = fast ? rng.nextInt(2, 5) : rng.nextInt(3, 8);
+                speed = fast ? rng.nextFloat(27, 32) : rng.nextFloat(18, 26);
+                gain = fast ? rng.nextFloat(.43f, .55f) : rng.nextFloat(.29f, .40f);
+                carry = rng.nextFloat(.28f, .48f);
             }
             ticks--;
             float dx = Mth.wrapDegrees(to.yaw()-from.yaw());
@@ -90,15 +93,16 @@ final class NeuroAim extends AuraAimStrategy {
                 return from;
             }
             // Correlated, low-amplitude movement fades as the turn settles.
-            float noise = Math.min(1,error/8);
-            nx = nx*.62f + rng.nextFloat(-.18f,.18f)*noise;
-            ny = ny*.62f + rng.nextFloat(-.11f,.11f)*noise;
-            float momentum = error < 1 ? .28f : .45f;
-            // Scale the turn limit by remaining yaw, retaining room for a small correction.
-            float limit = Math.min(speed, 1.6f + Math.abs(dx) * speed / 82f);
-            vx = Mth.clamp(vx*momentum + dx*gain + nx,-limit,limit);
+            nx = nx*.52f + rng.nextFloat(-.32f,.32f)*Math.min(1,Math.abs(dx)/9);
+            ny = ny*.62f + rng.nextFloat(-.13f,.13f)*Math.min(1,Math.abs(dy)/8);
+            // Brake on reversals and ease into the final correction independently of pitch.
+            float stroke = Math.clamp((Math.abs(dx)-1f)/12f,0f,1f);
+            float inertia = vx*dx < 0 ? .12f : .24f + (carry-.24f)*stroke;
+            float limit = Math.min(speed, 1.5f + Math.abs(dx) * speed / 58f);
+            vx = Mth.clamp(vx*inertia + dx*(.32f+(gain-.32f)*stroke) + nx,-limit,limit);
+            float momentum = Math.abs(dy) < 1 ? .28f : .45f;
             float pitchLimit = speed*.36f;
-            vy = Mth.clamp(vy*momentum + dy*gain*.48f + ny*.65f,-pitchLimit,pitchLimit);
+            vy = Mth.clamp(vy*momentum + dy*(.10f+gain*.10f) + ny*.65f,-pitchLimit,pitchLimit);
             float yaw = quantize(vx,dx,unit);
             float pitch = quantize(vy,dy,unit);
             return new Rotation(from.yaw()+yaw,from.pitch()+pitch).clamped();

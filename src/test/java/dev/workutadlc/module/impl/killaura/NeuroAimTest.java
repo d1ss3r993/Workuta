@@ -33,6 +33,23 @@ class NeuroAimTest {
         assertEquals(63,edges);
     }
 
+    @Test void shortStrokesVaryAndBrakeOnReversal() {
+        float slowest = 32, fastest = 0, total = 0;
+        var seeds = new Random(582);
+        for (int i=0; i<200; i++) {
+            var motion = new NeuroAim.Motion(new Random(seeds.nextLong()));
+            var first = motion.step(new Rotation(0,0), new Rotation(40,0), .1f);
+            slowest = Math.min(slowest,first.yaw());
+            fastest = Math.max(fastest,first.yaw());
+            total += first.yaw();
+            var reverse = motion.step(first,new Rotation(-40,0),.1f);
+            assertTrue(reverse.yaw()<first.yaw());
+            assertEquals(0f, reverse.pitch());
+        }
+        assertTrue(fastest-slowest>7);
+        assertTrue(total/200>15);
+    }
+
     @Test void pitchIsSlowerThanYawForEqualAngles() {
         for (int i=0;i<100;i++) {
             var motion = new NeuroAim.Motion(new Random(i));
