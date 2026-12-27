@@ -39,7 +39,10 @@ final class NeuroAim extends AuraAimStrategy {
         var box = target.getBoundingBox();
         var center = motion.samplePoint(box);
         Rotation current = AimRotation.resolvedRotation(player);
-        Rotation desired = Rotation.between(player.getEyePosition(), center);
+        Vec3 eye = player.getEyePosition();
+        Vec3 torso = new Vec3(box.getCenter().x, box.minY + box.getYsize()*.63, box.getCenter().z);
+        Rotation desired = motion.trackHeight(target.getY(), Rotation.between(eye, center),
+                Rotation.between(eye, torso).pitch());
         motion.trackDistance(box.distanceToSqr(player.getEyePosition()) > env.attackRange()*env.attackRange());
         Rotation next = motion.step(current, motion.tremor(desired), controller.smoother().sensitivityStep());
         boolean ready = env.canStartAttack(client, player, target);
@@ -56,6 +59,18 @@ final class NeuroAim extends AuraAimStrategy {
         private float flick;
         private int shakeTicks, restTicks;
         private float shake;
+        private double lastY;
+        private float verticalActivity;
+
+        Rotation trackHeight(double y, Rotation sampled, float torsoPitch) {
+            double change = Double.isNaN(lastY) ? 0 : Math.abs(y-lastY);
+            lastY = y;
+            // Respond immediately to jumps, then coast through the apex and settle on landing.
+            float activity = (float)Math.clamp((change-.008)/.14, 0, 1);
+            verticalActivity = Math.max(activity, verticalActivity*.76f);
+            float offset = Mth.clamp((sampled.pitch()-torsoPitch)*.07f,-1.25f,1.25f);
+            return new Rotation(sampled.yaw(), torsoPitch + offset).clamped();
+        }
 
         // Alternate around the requested angle, never accumulate offsets on the player.
         Rotation tremor(Rotation desired) {
@@ -69,7 +84,7 @@ final class NeuroAim extends AuraAimStrategy {
             }
             shake = -shake;
             float yaw = shake * rng.nextFloat(.58f, 1f);
-            float pitch = rng.nextFloat(-.85f, .85f);
+            float pitch = rng.nextFloat(-.18f, .18f);
             if (--shakeTicks == 0) restTicks = rng.nextInt(1, 5);
             return new Rotation(desired.yaw()+yaw, desired.pitch()+pitch).clamped();
         }
@@ -119,6 +134,8 @@ final class NeuroAim extends AuraAimStrategy {
             vx = vy = nx = ny = 0;
             ticks = pointTick = duration = 0;
             farDelay = combo = comboTime = shakeTicks = restTicks = 0;
+            lastY = Double.NaN;
+            verticalActivity = 0;
             flick = 0;
             end = new Vec3(.5,.64,.5);
         }
@@ -154,8 +171,8 @@ final class NeuroAim extends AuraAimStrategy {
                 vx = Mth.clamp(vx + flick,-speed,speed);
                 flick = 0;
             }
-            float pitchLimit = speed*.28f;
-            vy = Mth.clamp(vy*momentum + dy*(.085f+Math.min(gain,.55f)*.075f) + ny*.65f,-pitchLimit,pitchLimit);
+            float pitchLimit = speed*(.21f + .23f*verticalActivity);
+            vy = Mth.clamp(vy*momentum + dy*(.085f+Math.min(gain,.55f)*.075f+.19f*verticalActivity) + ny*.35f,-pitchLimit,pitchLimit);
             float yaw = quantize(vx,dx,unit);
             float pitch = quantize(vy,dy,unit);
             return new Rotation(from.yaw()+yaw,from.pitch()+pitch).clamped();

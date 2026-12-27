@@ -5,6 +5,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NeuroAimTest {
+    @Test void verticalTrackingFollowsHeightInsteadOfRandomSamples() {
+        var still = new NeuroAim.Motion(new Random(85));
+        var jumping = new NeuroAim.Motion(new Random(85));
+        var origin = new Rotation(0,0);
+        for (var m : new NeuroAim.Motion[]{still,jumping}) {
+            var quiet = m.trackHeight(64,new Rotation(20,60),0);
+            assertEquals(20,quiet.yaw());
+            assertTrue(quiet.pitch()>0 && quiet.pitch()<=1.25f);
+        }
+        var up = new Rotation(0,-18);
+        float slow = still.step(origin,still.trackHeight(64,up,-18),.05f).pitch();
+        float fast = jumping.step(origin,jumping.trackHeight(64.35,up,-18),.05f).pitch();
+        assertTrue(fast < 2*slow && slow < 0);
+        for (int i=0;i<24;i++) jumping.trackHeight(64.35,up,-18);
+        assertEquals(slow,jumping.step(origin,up,.05f).pitch() - fast*.45f,.55f);
+        jumping.reset();
+        assertEquals(slow,jumping.step(origin,jumping.trackHeight(25,up,-18),.05f).pitch(),.55f);
+    }
+
     @Test void trackingShakesInShortBurstsWithoutDrifting() {
         var motion = new NeuroAim.Motion(new Random(94));
         var target = new Rotation(30,10);
