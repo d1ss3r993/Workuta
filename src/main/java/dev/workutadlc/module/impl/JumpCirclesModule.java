@@ -44,7 +44,7 @@ public final class JumpCirclesModule extends Module {
 
     private final ModeSetting style = addSetting(new ModeSetting(
             "Style", "Jump circle animation style",
-            List.of("Wave", "Rune", "Pulse", "Neon", "Portal"), "Wave"
+            List.of("Wave", "Rune", "Pulse", "Neon", "Portal", "Ripple"), "Wave"
     ));
     private final NumberSetting maxRadius = addSetting(new NumberSetting(
             "Max Radius", "Maximum world radius of jump ripple", 0.9, 2.8, 0.1, 1.7, "m"
@@ -208,6 +208,21 @@ public final class JumpCirclesModule extends Module {
                 float rx = (float) (ring.x() - cx);
                 float ry = (float) (ring.y() - cy);
                 float rz = (float) (ring.z() - cz);
+                if ("Ripple".equals(curStyle)) {
+                    for(int i=0;i<3;i++) {
+                        float u=(rawT-i*.12f)/(1-i*.12f);
+                        if(u<0) continue;
+                        float crest=.22f+maxR*(1-(1-u)*(1-u));
+                        float width=.03f+.06f*(1-u);
+                        int hue=ColorUtil.lerp(scheme.primary(),scheme.tertiary(),i*.5f);
+                        int peak=ColorUtil.scaleAlpha(hue,fade*(1-.18f*i));
+                        int edge=ColorUtil.scaleAlpha(hue,0);
+                        float lift=ry+.012f+i*.009f;
+                        Draw3D.emitGroundRing(pose,vc,rx,lift,rz,crest-2*width,crest,edge,peak,segs);
+                        Draw3D.emitGroundRing(pose,vc,rx,lift,rz,crest,crest+width,peak,edge,segs);
+                    }
+                    continue;
+                }
 
                 double step = (Math.PI * 2.0) / segs;
                 float rIn = Math.max(0.05f, r - bandW);

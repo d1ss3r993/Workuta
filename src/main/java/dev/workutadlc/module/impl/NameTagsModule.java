@@ -394,6 +394,9 @@ public final class NameTagsModule extends Module {
         if (hpW > 0) {
             pillX += 5.0f;
             hpPillX = pillX;
+            float track = totalW-16;
+            ctx.fillPill(tx+8,ty+tagH-2.2f,track,1.3f,ColorUtil.scaleAlpha(scheme.onSurface(),.14f*alpha));
+            if(hpRatio>0) ctx.fillPill(tx+8,ty+tagH-2.2f,track*Math.min(1,hpRatio),1.3f,ColorUtil.scaleAlpha(hpFg,.94f*alpha));
             int hpBg = ColorUtil.scaleAlpha(hpFg, 0.15f * alpha);
             ctx.fillRoundedRect(hpPillX, cy - 6.0f, hpW, 12.0f, 3.5f, hpBg);
             ctx.strokeRoundedRect(hpPillX, cy - 6.0f, hpW, 12.0f, 3.5f, 0.55f, ColorUtil.scaleAlpha(hpFg, 0.32f * alpha));

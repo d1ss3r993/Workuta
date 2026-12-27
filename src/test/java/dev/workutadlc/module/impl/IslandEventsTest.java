@@ -5,6 +5,42 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class IslandEventsTest {
     @Test
+    void warningsSurviveToggleBurstsAndQueuedUpdatesUseOneSlot() {
+        var events = new IslandEvents();
+        events.alert("head", "auto_armor", "Helmet", "5%", false, 2600, 0);
+        events.alert("feet", "auto_armor", "Boots", "8%", false, 2600, 100);
+        events.alert("gps", "notifier", "GPS", "old", true, 1900, 200);
+        events.alert("gps", "notifier", "GPS", "new", true, 1900, 300);
+        events.push("a", "Alpha", "ON", true, 310);
+        assertEquals("head", events.current(2000).id());
+        assertEquals("feet", events.current(2600).id());
+        assertEquals("new", events.second().detail());
+        assertEquals(1f, events.second().remaining(2600));
+        assertEquals("gps", events.current(2700).id());
+        assertEquals("a", events.second().id());
+        assertNull(events.current(4500));
+    }
+
+    @Test
+    void switchingWorldsDiscardsPendingAlerts() {
+        var events = new IslandEvents();
+        for (int i=0; i<4; i++) events.alert("slot"+i, "auto_armor", "", "", false, 2600, 0);
+        events.clear();
+        assertNull(events.current(2800));
+        assertNull(events.second());
+    }
+
+    @Test
+    void contextualMetersTrackRemainingAirWearAndElapsedUse() {
+        assertTrue(IslandStatus.air(60, 300).warning());
+        assertFalse(IslandStatus.air(61, 300).warning());
+        assertEquals(0f, IslandStatus.air(-5, 300).progress());
+        assertEquals(.1f, IslandStatus.wear("Pickaxe", 10, 100).progress());
+        assertEquals(.75f, IslandStatus.use("Apple", 8, 32).progress());
+        assertTrue(IslandStatus.use("Apple", 1, 32).detail().startsWith("0.1"));
+    }
+
+    @Test
     void bothAppearImmediatelyAndExpireIndependently() {
         var events = new IslandEvents();
         events.push("a","Alpha","ON",true,0);

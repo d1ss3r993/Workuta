@@ -25,11 +25,15 @@ layout(location = 2) out vec2 halfSize;
 layout(location = 3) out vec4 cornerRadii;
 layout(location = 4) out float sdfMode;
 
+layout(location = 5) flat out float edgeScale;
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
     vertexColor = Color;
     localPos = UV0;
     halfSize = UV3;
-    cornerRadii = vec4(float(UV1.x), float(UV1.y), float(UV2.x), float(UV2.y)) * 0.1;
+    ivec4 encoded = ivec4(UV1, UV2);
+    int level = (UV1.x < 0 ? 1 : 0) + (UV1.y < 0 ? 2 : 0) + (UV2.x < 0 ? 4 : 0);
+    edgeScale = 0.625 + float(level) * 0.125;
+    cornerRadii = vec4(max(encoded, ~encoded)) * 0.1;
     sdfMode = LineWidth;
 }

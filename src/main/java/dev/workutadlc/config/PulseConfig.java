@@ -189,6 +189,10 @@ public final class PulseConfig {
         themeObj.add("favorites", pins);
         themeObj.addProperty("clickGuiScale", theme.getClickGuiScale());
         themeObj.addProperty("clickLayout",theme.clickLayout().name());
+        themeObj.addProperty("winterLayoutVersion",1);
+        themeObj.addProperty("snow",theme.snow());
+        themeObj.addProperty("motion",theme.motion());
+        themeObj.addProperty("edgeSoftness",theme.edgeSoftness());
         themeObj.addProperty("preset", theme.getPreset().name());
         themeObj.addProperty("schemeVariant", theme.getSchemeVariant().name());
         themeObj.addProperty("darkMode", theme.prefersDarkMode());
@@ -383,9 +387,14 @@ public final class PulseConfig {
                         if (pin.isJsonPrimitive() && pin.getAsJsonPrimitive().isString()) favorites.add(pin.getAsString());
                     }
                 }
-                themeMgr.setClickLayout(t.has("clickLayout") && t.get("clickLayout").isJsonPrimitive()
-                        && "PANELS".equals(t.get("clickLayout").getAsString())
-                        ? M3ThemeManager.ClickLayout.PANELS : M3ThemeManager.ClickLayout.CLASSIC);
+                String layout=t.has("clickLayout") && t.get("clickLayout").isJsonPrimitive()
+                        ?t.get("clickLayout").getAsString():"FROST";
+                themeMgr.setClickLayout("PANELS".equals(layout)?M3ThemeManager.ClickLayout.PANELS
+                        :"CLASSIC".equals(layout) && t.has("winterLayoutVersion")?M3ThemeManager.ClickLayout.CLASSIC
+                        :M3ThemeManager.ClickLayout.FROST);
+                themeMgr.setSnow(t.has("snow")?t.get("snow").getAsInt():80);
+                themeMgr.setMotion(t.has("motion")?t.get("motion").getAsInt():100);
+                themeMgr.setEdgeSoftness(t.has("edgeSoftness")?t.get("edgeSoftness").getAsInt():3);
                 themeMgr.setBlurEnabled(blurEnabled);
                 themeMgr.setBlurStrength(blurStrength);
                 themeMgr.setGlassStyle(glassStyle);

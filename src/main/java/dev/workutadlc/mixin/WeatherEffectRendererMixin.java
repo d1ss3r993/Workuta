@@ -25,7 +25,8 @@ public final class WeatherEffectRendererMixin {
         }
         NoRenderModule noRender = ModuleManager.getInstance().getNoRender();
         AmbienceModule ambience = ModuleManager.getInstance().getAmbience();
-        if ((noRender != null && noRender.isEnabled() && noRender.hideWeather())
+        var rain=ModuleManager.getInstance().getRainCore();
+        if ((rain!=null && rain.active()) || (noRender != null && noRender.isEnabled() && noRender.hideWeather())
                 || (ambience != null && ambience.shouldClearWeather())) {
             if (state != null) {
                 state.reset();

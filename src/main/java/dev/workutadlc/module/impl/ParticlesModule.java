@@ -258,9 +258,11 @@ public final class ParticlesModule extends Module {
                     it.remove();
                     continue;
                 }
-                double nextX = p.x + p.vx * dt;
+                double phase = p.createdAtMs*.014 + age*.0024;
+                double sway = p.affectedByGravity ? 0 : .16;
+                double nextX = p.x + (p.vx + sway*Math.sin(phase)) * dt;
                 double nextY = p.y + p.vy * dt;
-                double nextZ = p.z + p.vz * dt;
+                double nextZ = p.z + (p.vz + sway*Math.cos(phase)) * dt;
 
                 if (p.affectedByGravity && effects.isSelected("Bounce")) {
                     mutableBlockPos.set(Mth.floor(nextX), Mth.floor(nextY), Mth.floor(nextZ));
@@ -277,7 +279,7 @@ public final class ParticlesModule extends Module {
 
                 if (p.affectedByGravity) {
                     p.vy -= 5.8 * dt;
-                    double drag = Math.max(0.0, 1.0 - 1.8 * dt);
+                    double drag = Math.exp(-1.8 * dt);
                     p.vx *= drag;
                     p.vz *= drag;
                 }

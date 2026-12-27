@@ -87,7 +87,6 @@ import dev.workutadlc.module.impl.PingSpoofModule;
 import dev.workutadlc.module.impl.SafeWalkModule;
 import dev.workutadlc.module.impl.ScaffoldModule;
 import dev.workutadlc.module.impl.ScreenshotProtectorModule;
-import dev.workutadlc.module.impl.SoundEspModule;
 import dev.workutadlc.module.impl.SpeedModule;
 import dev.workutadlc.module.impl.SpiderModule;
 import dev.workutadlc.module.impl.StepModule;
@@ -204,12 +203,13 @@ public final class ModuleManager {
     private FreeLookModule freeLook;
     private KillEffectModule killEffect;
     private AmbienceModule ambience;
+    private dev.workutadlc.module.impl.RainCoreModule rainCore;
+    private dev.workutadlc.module.impl.InspectModule inspect;
     private WingsModule wings;
     private HitMarkerModule hitMarker;
     private SwingOrbitModule swingOrbit;
     private AspectRatioModule aspectRatio;
     private EmotesModule emotes;
-    private SoundEspModule soundEsp;
     private TntTimerModule tntTimer;
     private BlockEspModule blockEsp;
     private TracersModule tracers;
@@ -331,12 +331,13 @@ public final class ModuleManager {
         freeLook = register(new FreeLookModule());
         killEffect = register(new KillEffectModule());
         ambience = register(new AmbienceModule());
+        rainCore = register(new dev.workutadlc.module.impl.RainCoreModule());
+        inspect = register(new dev.workutadlc.module.impl.InspectModule());
         wings = register(new WingsModule());
         hitMarker = register(new HitMarkerModule());
         swingOrbit = register(new SwingOrbitModule());
         aspectRatio = register(new AspectRatioModule());
         emotes = register(new EmotesModule());
-        soundEsp = register(new SoundEspModule());
         tntTimer = register(new TntTimerModule());
         blockEsp = register(new BlockEspModule());
         tracers = register(new TracersModule());
@@ -544,13 +545,14 @@ public final class ModuleManager {
     public FreecamModule getFreecam() { return freecam; }
     public FreeLookModule getFreeLook() { return freeLook; }
     public KillEffectModule getKillEffect() { return killEffect; }
+    public dev.workutadlc.module.impl.RainCoreModule getRainCore() {return rainCore;}
+    public dev.workutadlc.module.impl.InspectModule getInspect() {return inspect;}
     public AmbienceModule getAmbience() { return ambience; }
     public WingsModule getWings() { return wings; }
     public HitMarkerModule getHitMarker() { return hitMarker; }
     public SwingOrbitModule getSwingOrbit() { return swingOrbit; }
     public AspectRatioModule getAspectRatio() { return aspectRatio; }
     public EmotesModule getEmotes() { return emotes; }
-    public SoundEspModule getSoundEsp() { return soundEsp; }
     public TntTimerModule getTntTimer() { return tntTimer; }
     public BlockEspModule getBlockEsp() { return blockEsp; }
     public TracersModule getTracers() { return tracers; }

@@ -135,9 +135,9 @@ public final class TracersModule extends Module {
                 float tx = (float) (ex - cx);
                 float tyMid = (float) (ey + e.getBbHeight() * 0.5 - cy);
                 float tz = (float) (ez - cz);
-                Draw3D.emitLine(pose, vc, ox, oy, oz, tx, tyMid, tz, col, col, lw);
+                Draw3D.emitLine(pose, vc, ox, oy, oz, tx, tyMid, tz, ColorUtil.scaleAlpha(col,.24f), col, lw);
                 if (drawStem) {
-                    Draw3D.emitLine(pose, vc, tx, (float) (ey - cy), tz, tx, (float) (ey + e.getBbHeight() - cy), tz, col, col, lw);
+                    Draw3D.emitLine(pose, vc, tx, (float) (ey - cy), tz, tx, (float) (ey + e.getBbHeight() - cy), tz, ColorUtil.scaleAlpha(col,.24f), col, lw);
                 }
             }
         });
@@ -189,7 +189,13 @@ public final class TracersModule extends Module {
             WorldProjection.Projected cp = WorldProjection.project(ex, ey, ez, camPos, viewProj, lw, lh);
             if (cp != null && cp.w() > 0.02f) {
                 float a = computeDistanceAlpha(Math.sqrt(dSq), maxDist, baseAlpha);
-                ctx.drawLine(midX, midY, cp.x(), cp.y(), widthPx, ColorUtil.scaleAlpha(baseCol, a));
+                float dx=cp.x()-midX,dy=cp.y()-midY;
+                float length=(float)Math.hypot(dx,dy);
+                if(length<=14) continue;
+                float gap=12/length;
+                int endpoint=ColorUtil.scaleAlpha(baseCol,a);
+                ctx.drawLine(midX+dx*gap,midY+dy*gap,cp.x(),cp.y(),widthPx,ColorUtil.scaleAlpha(baseCol,a*.74f));
+                ctx.fillPill(cp.x()-2,cp.y()-2,4,4,endpoint);
             }
         }
         ctx.endMeshBatch();

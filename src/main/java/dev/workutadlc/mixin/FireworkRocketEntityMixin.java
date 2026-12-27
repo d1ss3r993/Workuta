@@ -71,8 +71,9 @@ public final class FireworkRocketEntityMixin {
         if (!(this.attachedToEntity instanceof LocalPlayer player)) {
             return;
         }
-        FireworkRocketEntity self = (FireworkRocketEntity) (Object) this;
-        pulse$boostRotation = self.getLookAngle();
+        // The entity riding the rocket supplies its direction. The rocket's own
+        // rotation can still point at its initial heading for several frames.
+        pulse$boostRotation = player.getLookAngle();
         if (pulse$silentAngleApplied) {
             player.setYRot(pulse$savedYRot);
             player.setXRot(pulse$savedXRot);
@@ -90,9 +91,10 @@ public final class FireworkRocketEntityMixin {
     )
     private Vec3 pulse$applyElytraBoosterBoost(Vec3 velocity, double dx, double dy, double dz) {
         LivingEntity attached = this.attachedToEntity;
-        if (attached == null) {
-            return velocity.add(dx, dy, dz);
-        }
+        // Keep vanilla physics on the integrated server and when no boost override is enabled.
+        if (!(attached instanceof LocalPlayer)) return velocity.add(dx,dy,dz);
+        ElytraBoosterModule booster = ModuleManager.getInstance().getElytraBooster();
+        if (booster == null || !booster.isEnabled()) return velocity.add(dx,dy,dz);
         Vec3 rotation = this.pulse$boostRotation;
         if (rotation == null) {
             rotation = new Vec3(dx, dy, dz);
@@ -100,12 +102,7 @@ public final class FireworkRocketEntityMixin {
         FireworkBoostEvent event = new FireworkBoostEvent(attached, 1.5F, 1.5F, 1.5F);
         event.setLookVector(rotation);
         event.setCurrentVelocity(velocity);
-        if (attached instanceof LocalPlayer) {
-            ElytraBoosterModule booster = ModuleManager.getInstance().getElytraBooster();
-            if (booster != null && booster.isEnabled()) {
-                booster.handleFireworkBoost(event);
-            }
-        }
+        booster.handleFireworkBoost(event);
         Vec3 replaced = event.getReplacementVelocity();
         if (replaced != null) {
             return replaced;

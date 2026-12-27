@@ -23,6 +23,7 @@ import net.minecraft.client.renderer.state.LightmapRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
@@ -44,6 +45,27 @@ import java.util.concurrent.ThreadLocalRandom;
  * (Nebula, Aurora, Caustic, Sunset, Cyber Void), custom distance Fog, World Time, Weather & World Color.
  */
 public final class AmbienceModule extends Module {
+    // Retain the old module id and all manual controls when switching scenes.
+    private record Scene(String title, int horizon, int zenith, int ticks, String shader,
+                         java.util.function.Supplier<net.minecraft.core.particles.SimpleParticleType> particle) {}
+    private static final List<Scene> SCENES=List.of(
+            new Scene("Вручную",0,0,0,"",null),
+            new Scene("Рассвет",0xffffba85,0xff58699c,23200,"Sunset",null),
+            new Scene("Пыль",0xffdda86a,0xff745543,11200,"Sunset",()->ParticleTypes.ASH),
+            new Scene("Снег",0xffb7d4ee,0xff596b90,8500,"Aurora",()->ParticleTypes.SNOWFLAKE),
+            new Scene("Угли",0xffc85938,0xff251626,13400,"Nebula",()->ParticleTypes.SMALL_FLAME),
+            new Scene("Япония",0xffffb1db,0xff61458d,12600,"Sunset",()->ParticleTypes.CHERRY_LEAVES),
+            new Scene("Осень",0xffffb361,0xff8a5630,10900,"Sunset",()->ParticleTypes.ORANGE_POPLAR_LEAVES),
+            new Scene("Гроза",0xff687799,0xff1a2039,13700,"Nebula",null),
+            new Scene("Ночь",0xff324278,0xff100c27,18000,"Nebula",()->ParticleTypes.END_ROD));
+    private final ModeSetting atmosphere=addSetting(new ModeSetting("Atmosphere","Палитра, время и частицы",
+            SCENES.stream().map(Scene::title).toList(),"Вручную"));
+    private Scene scene() {
+        for (Scene p:SCENES) if (p.title.equals(atmosphere.get())) return p;
+        return SCENES.getFirst();
+    }
+    private boolean manual() { return atmosphere.is("Вручную"); }
+    private String shader() { return manual()?skyStyle.get():scene().shader; }
     private final BooleanSetting fog = addSetting(new BooleanSetting(
             "Туман", "Custom atmosphere fog color and density", true
     ));
@@ -59,17 +81,17 @@ public final class AmbienceModule extends Module {
     private final ModeSetting skyStyle = addSetting(new ModeSetting(
             "Sky Style", "Volumetric GPU procedural skybox shader",
             List.of("Vanilla", "Nebula", "Aurora", "Caustic", "Sunset", "Cyber Void", "Starry Sunset"), "Nebula"
-    ));
+    ),this::manual);
     private final ModeSetting mode = addSetting(new ModeSetting(
             "Режим", "Ambience color source (Theme or Custom colors)",
             List.of("Theme", "Custom"), "Theme"
-    ));
+    ),this::manual);
     private final ColorSetting firstColor = addSetting(new ColorSetting(
             "Первый цвет", "Primary custom ambience tint color", 0xFF22E58B
-    ), () -> mode.is("Custom"));
+    ), () -> manual() && mode.is("Custom"));
     private final ColorSetting secondColor = addSetting(new ColorSetting(
             "Второй цвет", "Secondary custom ambience tint color", 0xFF8B4DFF
-    ), () -> mode.is("Custom"));
+    ), () -> manual() && mode.is("Custom"));
     private final NumberSetting intensity = addSetting(new NumberSetting(
             "Интенсивность", "Color tint intensity multiplier", 0.2, 3.0, 0.1, 1.5, "x"
     ));
@@ -98,10 +120,10 @@ public final class AmbienceModule extends Module {
     private final ModeSetting weather = addSetting(new ModeSetting(
             "Weather", "Override client precipitation weather",
             List.of("Vanilla", "Clear", "Rain", "Thunder"), "Vanilla"
-    ));
+    ),this::manual);
     private final NumberSetting timeOfDay = addSetting(new NumberSetting(
             "Время суток", "Client world time in ticks", 0.0, 24000.0, 250.0, 18000.0, "t"
-    ));
+    ),this::manual);
     private final BooleanSetting worldMusic = addSetting(new BooleanSetting(
             "Музыка в мире", "Spawn monumental 3D song lyrics at random world positions around the player", false
     ));
@@ -193,7 +215,7 @@ public final class AmbienceModule extends Module {
     private boolean lastWorldMusicState;
 
     public AmbienceModule() {
-        super("ambience", "Ambience", "Volumetric GPU sky shaders, custom fog, time, weather & world lighting",
+        super("ambience", "Atmosphere", "Volumetric GPU sky shaders, custom fog, time, weather & world lighting",
                 Category.RENDER, Bind.NONE, false);
     }
 
@@ -219,6 +241,9 @@ public final class AmbienceModule extends Module {
         lastWorldLyricLine = "";
     }
 
+    public boolean stormScene() { return isEnabled() && atmosphere.is("Гроза"); }
+    public int reflectionTint() { return isEnabled()?activeColor():0xffaecae2; }
+
     public boolean isWorldMusicActive() {
         return isEnabled() && worldMusic.get();
     }
@@ -240,15 +265,15 @@ public final class AmbienceModule extends Module {
     }
 
     public boolean isCustomSkyShaderActive() {
-        return isEnabled() && sky.get() && !skyStyle.is("Vanilla");
+        return isEnabled() && sky.get() && !shader().equals("Vanilla");
     }
 
     public boolean shouldClearWeather() {
-        return isEnabled() && weather.is("Clear");
+        return isEnabled() && (manual()?weather.is("Clear"):!atmosphere.is("Гроза"));
     }
 
     public long getTimeTicks() {
-        return timeOfDay.getInt();
+        return manual()?timeOfDay.getInt():scene().ticks;
     }
 
     public ModeSetting getModeSetting() {
@@ -276,6 +301,20 @@ public final class AmbienceModule extends Module {
         if (mc.level == null) {
             return;
         }
+        Scene p=scene();
+        if (p.particle!=null && mc.player!=null) {
+            var rng=ThreadLocalRandom.current();
+            var particle=p.particle.get();
+            int amount=particle==ParticleTypes.SNOWFLAKE?7:2;
+            for(int i=0;i<amount;i++) {
+                double x=mc.player.getX()+rng.nextDouble(-9,9), z=mc.player.getZ()+rng.nextDouble(-9,9);
+                double y=mc.player.getY()+rng.nextDouble(.3,8);
+                if (mc.level.canSeeSky(BlockPos.containing(x,y,z)))
+                    mc.level.addParticle(particle,x,y,z,.022,particle==ParticleTypes.SMALL_FLAME?.04:-.024,.01);
+            }
+        }
+        // Presets leave the server weather intact. RainCore supplies its own precipitation.
+        if (!manual()) return;
         String w = weather.get();
         if ("Clear".equals(w)) {
             mc.level.setRainLevel(0.0f);
@@ -307,6 +346,7 @@ public final class AmbienceModule extends Module {
     }
 
     private int activeColor() {
+        if(!manual()) return scene().horizon;
         if (mode.is("Custom")) {
             return firstColor.get();
         }
@@ -314,6 +354,7 @@ public final class AmbienceModule extends Module {
     }
 
     private int activeSecondaryColor() {
+        if(!manual()) return scene().zenith;
         if (mode.is("Custom")) {
             return secondColor.get();
         }
@@ -369,7 +410,7 @@ public final class AmbienceModule extends Module {
     }
 
     public int getSkyBakeConfigHash() {
-        int h = 31*skyStyle.get().hashCode()+Float.floatToIntBits(softness.getFloat());
+        int h = 31*shader().hashCode()+Float.floatToIntBits(softness.getFloat());
         h=31*h+mode.get().hashCode();
         h = 31 * h + activeColor();
         h = 31 * h + activeSecondaryColor();
@@ -396,14 +437,14 @@ public final class AmbienceModule extends Module {
      * Fills the DynamicTransforms fields for {@code workutadlc_sky.vsh/.fsh} and {@code workutadlc_sky_bake.fsh}.
      */
     public void populateSkyUniforms(Vector4f colorModulatorOut, Vector3f modelOffsetOut, Matrix4f packedTexMatOut) {
-        boolean twilight=skyStyle.is("Starry Sunset") && !mode.is("Custom");
+        boolean twilight=shader().equals("Starry Sunset") && !mode.is("Custom");
         int prim = twilight ? 0xfff9a4a8 : activeColor();
         int sec = twilight ? 0xff524883 : activeSecondaryColor();
         int hor = ColorUtil.lerp(prim, sec, 0.5f);
 
         float cov = Mth.clamp(coverage.getFloat(), 0.0f, 1.0f);
         float opacity = Mth.clamp(0.45f + cov * 0.55f, 0.2f, 1.0f);
-        if (skyStyle.is("Starry Sunset")) opacity=.89f+.11f*cov;
+        if (shader().equals("Starry Sunset")) opacity=.89f+.11f*cov;
         colorModulatorOut.set(
                 ColorUtil.red(prim) / 255.0f,
                 ColorUtil.green(prim) / 255.0f,
@@ -412,7 +453,7 @@ public final class AmbienceModule extends Module {
         );
 
         float elapsedSec = (float) ((System.nanoTime() - startNanos) / 1_000_000_000.0) * speed.getFloat();
-        float modeIdx = switch (skyStyle.get()) {
+        float modeIdx = switch (shader()) {
             case "Aurora" -> 1.0f;
             case "Caustic" -> 2.0f;
             case "Sunset" -> 3.0f;
@@ -470,7 +511,7 @@ public final class AmbienceModule extends Module {
         data.skyEnd = Math.max(endDist * 1.35f, 48.0f);
         data.cloudEnd = Math.max(endDist * 1.35f, 48.0f);
 
-        int col = sky.get() && skyStyle.is("Starry Sunset") && !mode.is("Custom") ? 0xffffc1a6 : activeColor();
+        int col = sky.get() && shader().equals("Starry Sunset") && !mode.is("Custom") ? 0xffffc1a6 : activeColor();
         float r = ColorUtil.red(col) / 255.0f;
         float g = ColorUtil.green(col) / 255.0f;
         float b = ColorUtil.blue(col) / 255.0f;
@@ -489,7 +530,7 @@ public final class AmbienceModule extends Module {
         if (!isEnabled() || !sky.get() || state == null) {
             return;
         }
-        int col = skyStyle.is("Starry Sunset") && !mode.is("Custom") ? 0xffffc1a6 : activeColor();
+        int col = shader().equals("Starry Sunset") && !mode.is("Custom") ? 0xffffc1a6 : activeColor();
         float inten = Mth.clamp(intensity.getFloat() * 0.55f, 0.25f, 1.35f);
         float r = Mth.clamp((ColorUtil.red(col) / 255.0f) * inten, 0.0f, 1.0f);
         float g = Mth.clamp((ColorUtil.green(col) / 255.0f) * inten, 0.0f, 1.0f);
@@ -1018,6 +1059,10 @@ public final class AmbienceModule extends Module {
 
     @Override
     public void onWorldRender(WorldRender3D.Context ctx) {
+        if(stormScene() && ctx!=null) {
+            var rain=ModuleManager.getInstance().getRainCore();
+            if(rain!=null && !rain.isEnabled()) rain.onWorldRender(ctx);
+        }
         if (!isEnabled() || !worldMusic.get() || ctx == null || ctx.mc() == null || ctx.mc().font == null
                 || ctx.cameraState() == null || ctx.cameraState().orientation == null) {
             return;

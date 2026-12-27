@@ -72,6 +72,11 @@ public final class SdfBatchRenderState implements GuiElementRenderState {
             int uv1y = encodeRadius(rTR, maxR);
             int uv2x = encodeRadius(rBR, maxR);
             int uv2y = encodeRadius(rBL, maxR);
+            // UV1/UV2 are signed shorts. Complementing a radius keeps all 15 magnitude bits.
+            int softness=dev.workutadlc.theme.M3ThemeManager.getInstance().edgeSoftness();
+            if((softness&1)!=0) uv1x=~uv1x;
+            if((softness&2)!=0) uv1y=~uv1y;
+            if((softness&4)!=0) uv2x=~uv2x;
 
             float x0 = x - pad;
             float y0 = y - pad;

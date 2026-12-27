@@ -60,7 +60,7 @@ hit_marker @marker
 swing_orbit atom-2
 aspect_ratio aspect-ratio
 emotes mood-happy
-sound_esp wave-sine
+- -
 tnt_timer bomb
 block_esp cube
 tracers @trace

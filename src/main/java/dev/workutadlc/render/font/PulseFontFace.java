@@ -58,9 +58,10 @@ public final class PulseFontFace implements AutoCloseable {
     }
 
     private static final String[] PREFERRED_FAMILIES = {
-            "Google Sans",
-            "Segoe UI Variable Display",
+            "Onest",
+            "Segoe UI Variable Text",
             "Segoe UI",
+            "Google Sans",
             "SF Pro Text",
             "SF Pro Display",
             "Helvetica Neue",
@@ -234,7 +235,8 @@ public final class PulseFontFace implements AutoCloseable {
             for (String candidate : PREFERRED_FAMILIES) {
                 for (String avail : available) {
                     if (avail.equalsIgnoreCase(candidate)) {
-                        return new Font(avail, weight.awtStyle, pixelSize);
+                        Font font=new Font(avail,weight.awtStyle,pixelSize);
+                        if(font.canDisplayUpTo("Клиент Ёё 0123456789")<0) return font;
                     }
                 }
             }

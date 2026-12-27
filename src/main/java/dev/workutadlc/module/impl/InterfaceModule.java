@@ -17,6 +17,7 @@ import dev.workutadlc.module.setting.NumberSetting;
 import dev.workutadlc.render.ColorUtil;
 import dev.workutadlc.render.ModuleIcons;
 import dev.workutadlc.render.PulseDrawContext;
+import dev.workutadlc.gui.Frost;
 import dev.workutadlc.render.ThemeEmblemRenderer;
 import dev.workutadlc.gui.PulseLocalization;
 import dev.workutadlc.render.anim.SpringAnimation;
@@ -54,7 +55,6 @@ import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -65,33 +65,7 @@ import java.util.Set;
  * Unified Material You Expressive Render module controlling all sleek, draggable WorkutaDLC HUD elements and the Snap Grid.
  */
 public final class InterfaceModule extends Module {
-    public enum NoticeType {
-        ARMOR,
-        EFFECT,
-        TOGGLE_ON,
-        TOGGLE_OFF
-    }
-
     public record WordPillBounds(float x, float width) {
-    }
-
-    private static final class Notice {
-        final String title;
-        final String badge;
-        final NoticeType type;
-        final long createdAt;
-        final long durationMs;
-        final SpringAnimation spring = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
-        final SpringAnimation ySpring = new SpringAnimation(-1.0f, SpringAnimation.SPATIAL_FAST);
-
-        Notice(String title, String badge, NoticeType type, long durationMs) {
-            this.title = title;
-            this.badge = badge;
-            this.type = type;
-            this.createdAt = System.currentTimeMillis();
-            this.durationMs = durationMs;
-            this.spring.setTarget(1.0f);
-        }
     }
 
     private static final int GOLD_HEART_LIGHT = 0xFFFDE047;
@@ -117,6 +91,13 @@ public final class InterfaceModule extends Module {
             "Island network", "Show server latency and signal bars", true), dynamicIsland::get);
     private final BooleanSetting islandLevels = addSetting(new BooleanSetting(
             "Island levels", "Show experience level changes", true), dynamicIsland::get);
+    private final BooleanSetting islandAir = addSetting(new BooleanSetting(
+            "Island air", "Show remaining air while diving", true), dynamicIsland::get);
+    private final BooleanSetting islandUse = addSetting(new BooleanSetting(
+            "Island use", "Show progress for short item uses", true), dynamicIsland::get);
+    private final BooleanSetting islandWear = addSetting(new BooleanSetting(
+            "Island durability", "Warn when the held item reaches 10% durability", true), dynamicIsland::get);
+    private IslandStatus islandStatus;
     private final IslandEvents islandEvents = new IslandEvents();
     private final SpringAnimation islandPulse = new SpringAnimation(1, SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation islandSignal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
@@ -127,7 +108,9 @@ public final class InterfaceModule extends Module {
     private String signalLabel = "—";
     private int signalLatency = -1;
     private long signalNext;
-    private final SpringAnimation islandWidth=new SpringAnimation(112,SpringAnimation.SPATIAL_DEFAULT);
+    private static final float ISLAND_SIDE = 39f;
+    private boolean islandHovered;
+    private final SpringAnimation islandWidth=new SpringAnimation(68,SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation islandHeight=new SpringAnimation(21,SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation islandDetail=new SpringAnimation(0,SpringAnimation.EFFECTS_DEFAULT);
     private static final java.time.format.DateTimeFormatter CLOCK=java.time.format.DateTimeFormatter.ofPattern("HH:mm");
@@ -140,8 +123,8 @@ public final class InterfaceModule extends Module {
     private final MultiSelectSetting hudElements = addSetting(new MultiSelectSetting(
             "HUD Elements",
             "Select which HUD widgets appear on screen",
-            List.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Keybinds HUD", "Armor HUD", "Keystrokes", "Notifications", "Media Player"),
-            Set.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Armor HUD", "Notifications", "Media Player")
+            List.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Keybinds HUD", "Armor HUD", "Keystrokes", "Media Player"),
+            Set.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Armor HUD", "Media Player")
     ));
     private final MultiSelectSetting hudOptions = addSetting(new MultiSelectSetting(
             "HUD Options",
@@ -157,16 +140,16 @@ public final class InterfaceModule extends Module {
     ), () -> hudElements.isSelected("ArrayList"));
     private final MultiSelectSetting alerts = addSetting(new MultiSelectSetting(
             "Alerts",
-            "Select which notifications appear under crosshair",
-            List.of("Поломка брони", "Окончание эффектов", "Вкл/Выкл функций"),
-            Set.of("Поломка брони", "Окончание эффектов", "Вкл/Выкл функций")
-    ), () -> hudElements.isSelected("Notifications"));
+            "Select warnings shown in Dynamic Island",
+            List.of("Поломка брони", "Окончание эффектов"),
+            Set.of("Поломка брони", "Окончание эффектов")
+    ), dynamicIsland::get);
     private final NumberSetting armorThreshold = addSetting(new NumberSetting(
             "Armor %", "Armor durability alert threshold", 5.0, 40.0, 1.0, 15.0, "%"
-    ), () -> hudElements.isSelected("Notifications") && alerts.isSelected("Поломка брони"));
+    ), () -> dynamicIsland.get() && alerts.isSelected("Поломка брони"));
     private final NumberSetting effectSeconds = addSetting(new NumberSetting(
             "Effect Time", "Seconds before effect expiry warning", 3.0, 15.0, 1.0, 5.0, "s"
-    ), () -> hudElements.isSelected("Notifications") && alerts.isSelected("Окончание эффектов"));
+    ), () -> dynamicIsland.get() && alerts.isSelected("Окончание эффектов"));
     private final ModeSetting hudStyle = new ModeSetting(
             "HUD Style", "Always compact spacing",
             List.of("Compact"), "Compact"
@@ -273,8 +256,6 @@ public final class InterfaceModule extends Module {
     private float lastTargetHp = -1.0f;
     private long lastTargetDmgMs;
 
-    // Notifications state
-    private final List<Notice> notices = new ArrayList<>();
     private final Set<EquipmentSlot> warnedArmorSlots = EnumSet.noneOf(EquipmentSlot.class);
     private final Set<Holder<MobEffect>> warnedEffects = new HashSet<>();
     private final Set<Holder<MobEffect>> activeTickEffectsScratch = new HashSet<>();
@@ -481,26 +462,12 @@ public final class InterfaceModule extends Module {
                     enabled ? PulseLocalization.ui("Включено", "Enabled") : PulseLocalization.ui("Выключено", "Disabled"),
                     enabled, System.currentTimeMillis());
         }
-        if (!isHudEnabled("Notifications") || !isAlertEnabled("Вкл/Выкл функций")) return;
-        pushNotice(module.getName(), enabled ? "ON" : "OFF",
-                enabled ? NoticeType.TOGGLE_ON : NoticeType.TOGGLE_OFF, 1700L);
     }
 
     public void pushInfoNotice(String title, String badge, boolean positive) {
-        if (!isEnabled() || !isHudEnabled("Notifications") || title == null || title.isEmpty()) {
-            return;
-        }
-        pushNotice(title, badge, positive ? NoticeType.TOGGLE_ON : NoticeType.TOGGLE_OFF, 1900L);
-    }
-
-    private void pushNotice(String title, String badge, NoticeType type, long durationMs) {
-        synchronized (notices) {
-            notices.removeIf(n -> n.title.equals(title));
-            notices.add(new Notice(title, badge, type, durationMs));
-            while (notices.size() > 4) {
-                notices.removeFirst();
-            }
-        }
+        if (!isEnabled() || !dynamicIsland.get() || title == null || title.isBlank()) return;
+        islandEvents.alert("info:" + title, "notifier", title, badge == null ? "" : badge,
+                positive, 1900, System.currentTimeMillis());
     }
 
     @Override
@@ -549,9 +516,6 @@ public final class InterfaceModule extends Module {
         cachedTotemCount = 0;
         warnedArmorSlots.clear();
         warnedEffects.clear();
-        synchronized (notices) {
-            notices.clear();
-        }
         synchronized (leftClicks) {
             leftClicks.clear();
         }
@@ -606,6 +570,7 @@ public final class InterfaceModule extends Module {
                         "XP   " + previousLevel + "  →  " + level, true, System.currentTimeMillis());
             }
             previousLevel = level;
+            islandStatus = readIslandStatus(mc);
         }
         if (isHudEnabled("Media Player")) {
             MediaPlayerService.getInstance().ensureStarted();
@@ -640,8 +605,7 @@ public final class InterfaceModule extends Module {
             trackedTarget = null;
         }
 
-        boolean notifsOn = isHudEnabled("Notifications");
-        if (notifsOn && isAlertEnabled("Поломка брони")) {
+        if (dynamicIsland.get() && isAlertEnabled("Поломка брони")) {
             float threshold = armorThreshold.getFloat();
             for (EquipmentSlot slot : ARMOR_SLOTS) {
                 ItemStack stack = mc.player.getItemBySlot(slot);
@@ -654,9 +618,9 @@ public final class InterfaceModule extends Module {
                 double remainingPct = ((double) (max - dmg) * 100.0) / max;
                 if (isArmorLow(dmg, max, threshold)) {
                     if (warnedArmorSlots.add(slot)) {
-                        pushNotice(armorSlotName(slot) + " ломается",
-                                Math.max(0, (int) Math.round(remainingPct)) + "%",
-                                NoticeType.ARMOR, 2600L);
+                        islandEvents.alert("armor:" + slot, "auto_armor", armorSlotName(slot),
+                                PulseLocalization.ui("Прочность ", "Durability ") + Math.max(0, Math.round(remainingPct)) + "%",
+                                false, 2600, System.currentTimeMillis());
                     }
                 } else if (remainingPct > threshold + 5.0) {
                     warnedArmorSlots.remove(slot);
@@ -666,7 +630,7 @@ public final class InterfaceModule extends Module {
             warnedArmorSlots.clear();
         }
 
-        if (notifsOn && isAlertEnabled("Окончание эффектов")) {
+        if (dynamicIsland.get() && isAlertEnabled("Окончание эффектов")) {
             int warnTicks = effectSeconds.getInt() * 20;
             activeTickEffectsScratch.clear();
             for (MobEffectInstance inst : mc.player.getActiveEffects()) {
@@ -675,7 +639,10 @@ public final class InterfaceModule extends Module {
                 if (shouldWarnEffect(holder.value().getCategory(), inst.getDuration(), inst.isInfiniteDuration(), warnTicks)) {
                     if (warnedEffects.add(holder)) {
                         int secs = Math.max(1, (int) Math.ceil(inst.getDuration() / 20.0));
-                        pushNotice(holder.value().getDisplayName().getString(), secs + "с", NoticeType.EFFECT, 2500L);
+                        String name = holder.value().getDisplayName().getString();
+                        islandEvents.alert("effect:" + name, "auto_potion", name,
+                                PulseLocalization.ui("Истекает через " + secs + " с", "Expires in " + secs + " s"),
+                                false, 2500, System.currentTimeMillis());
                     }
                 } else if (inst.getDuration() > warnTicks + 40) {
                     warnedEffects.remove(holder);
@@ -707,7 +674,7 @@ public final class InterfaceModule extends Module {
         }
 
         if (dynamicIsland.get() && (editorPreview || !(mc.gui.screen() instanceof dev.workutadlc.gui.PulseClickGuiScreen))) {
-            renderIsland(ctx,mc,scheme,sc,dt,modAlpha,editorPreview,false);
+            renderIsland(ctx,mc,scheme,sc,dt,modAlpha,false);
         }
         if (isHudEnabled("Watermark") || watermarkVisAnim.getValue() > 0.02f) {
             renderWatermark(ctx, mc, theme, scheme, expressive, sc, dt, modAlpha, editorPreview);
@@ -730,16 +697,42 @@ public final class InterfaceModule extends Module {
         if (isHudEnabled("Keystrokes") || keystrokesVisAnim.getValue() > 0.02f) {
             renderKeystrokes(ctx, mc, scheme, sc, dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Notifications") || !notices.isEmpty()) {
-            renderNotifications(ctx, scheme, sc, dt, modAlpha, editorPreview);
-        }
         if (isHudEnabled("Media Player") || mediaVisAnim.getValue() > 0.02f) {
             renderMediaPlayer(ctx, scheme, sc, dt, modAlpha, editorPreview);
         }
     }
 
+    private IslandStatus readIslandStatus(Minecraft mc) {
+        var player = mc.player;
+        if (player.isSpectator() || !player.isAlive()) return null;
+        if (islandAir.get() && player.getAirSupply() < player.getMaxAirSupply()) {
+            return IslandStatus.air(player.getAirSupply(), player.getMaxAirSupply());
+        }
+        if (islandUse.get() && player.isUsingItem()) {
+            ItemStack stack = player.getUseItem();
+            int duration = stack.getUseDuration(player);
+            // Shields and other indefinite actions have no useful countdown.
+            if (duration > 0 && duration <= 200) {
+                return IslandStatus.use(stack.getHoverName().getString(), player.getUseItemRemainingTicks(), duration);
+            }
+        }
+        ItemStack held = player.getMainHandItem();
+        if (islandWear.get() && held.isDamageableItem()) {
+            int max = held.getMaxDamage();
+            int left = max - held.getDamageValue();
+            if (max > 0 && left <= max / 10) {
+                return IslandStatus.wear(held.getHoverName().getString(), left, max);
+            }
+        }
+        return null;
+    }
+
     private void resetIsland() {
+        islandStatus = null;
+        islandHovered = false;
         islandEvents.clear();
+        warnedArmorSlots.clear();
+        warnedEffects.clear();
         previousEvent = fadingEvent = null;
         previousLevel = -1;
         lastIslandWorld = null;
@@ -760,14 +753,15 @@ public final class InterfaceModule extends Module {
         if (ms == signalLatency) return;
         signalLatency = ms;
         signalLabel = local ? PulseLocalization.ui("Мир", "Local") : ms < 0 ? "—" : ms + " ms";
-        islandSignal.setTarget(IslandEvents.signalBars(ms));
+        islandSignal.setTarget(local ? 4 : IslandEvents.signalBars(ms));
+    }
+
+    private static void drawIslandLabel(PulseDrawContext ctx, String text, float cx, float cy, float size, float alpha) {
+        ctx.drawCenteredText(text, cx+.6f, cy+.8f, size, ColorUtil.scaleAlpha(0xff000000, .8f*alpha), true);
+        ctx.drawCenteredText(text, cx, cy, size, ColorUtil.scaleAlpha(0xffffffff, alpha), true);
     }
 
     private void drawSignal(PulseDrawContext ctx, float x, float cy, float dt, int accent, float alpha) {
-        if (signalLatency == -2) {
-            ModuleIcons.draw(ctx, "block_esp", x + 6, cy, 11, ColorUtil.scaleAlpha(accent, alpha));
-            return;
-        }
         float bars = islandSignal.update(dt);
         for (int i = 0; i < 4; i++) {
             float strength = Mth.clamp(bars - i, 0, 1);
@@ -777,12 +771,12 @@ public final class InterfaceModule extends Module {
         }
     }
 
-    /** Draw above the menu blur, without changing the draggable in-world anchor. */
+    /** Draw above the menu blur at the same fixed top margin as the in-game HUD. */
     public void renderMenuIsland(PulseDrawContext ctx, Minecraft mc, M3ColorScheme scheme, float dt, float menuTop) {
         if (!isEnabled() || !dynamicIsland.get() || mc.player == null || mc.level == null
                 || dev.workutadlc.render.VisualStealth.isHudSuppressed()) return;
         float scale = Math.min(hudScale.getFloat(), Math.max(.68f, (menuTop-8)/41f));
-        renderIsland(ctx,mc,scheme,scale,dt,1,false,true);
+        renderIsland(ctx,mc,scheme,scale,dt,1,true);
     }
 
     private static void drawIslandSlot(PulseDrawContext ctx, M3ColorScheme scheme, IslandEvents.Event event,
@@ -791,7 +785,7 @@ public final class InterfaceModule extends Module {
         int accent = event.positive() ? ColorUtil.lerp(scheme.primary(),0xffffffff,.2f) : 0xffff808c;
         int tint = ColorUtil.scaleAlpha(accent,alpha);
         ctx.fillCircle(x+17,cy,10,ColorUtil.scaleAlpha(tint,.16f));
-        ModuleIcons.draw(ctx,event.id().equals("xp") ? "particles" : event.id(),x+17,cy,14,tint);
+        ModuleIcons.draw(ctx,event.icon(),x+17,cy,14,tint);
         float available = width-54;
         ctx.drawBoldText(ctx.truncateText(event.title(),available,9,true),x+32,cy-12,9,
                 ColorUtil.scaleAlpha(0xffffffff,alpha));
@@ -802,7 +796,6 @@ public final class InterfaceModule extends Module {
     }
 
     private long lastBossIslandDrawMs;
-    private float lastIslandTopLogical;
     private float lastIslandBottomLogical;
 
     public float getBossBarShiftGuiY(Minecraft mc) {
@@ -812,7 +805,7 @@ public final class InterfaceModule extends Module {
         if (System.currentTimeMillis() - lastBossIslandDrawMs > 500L) {
             return 0.0f;
         }
-        if (lastIslandTopLogical > 90.0f || lastIslandBottomLogical <= 0.0f) {
+        if (lastIslandBottomLogical <= 0.0f) {
             return 0.0f;
         }
         int guiScale = Math.max(1, mc.getWindow().getGuiScale());
@@ -823,7 +816,7 @@ public final class InterfaceModule extends Module {
     }
 
     private void renderIsland(PulseDrawContext ctx, Minecraft mc, M3ColorScheme scheme, float sc,
-                              float dt, float alpha, boolean preview, boolean menu) {
+                              float dt, float alpha, boolean menu) {
         long now = System.currentTimeMillis();
         if (now / 60000 != clockMinute) {
             clockMinute = now / 60000;
@@ -848,38 +841,58 @@ public final class InterfaceModule extends Module {
         previousEvent = event;
         if (event != null) fadingEvent = event;
         boolean hurt = event == null && mc.player != null && now < islandHurtUntil;
-        boolean music = event == null && !hurt && playing && !track.isBlank() && now < islandTrackUntil;
-        boolean expanded = preview || event != null || hurt || music;
+        IslandStatus status = event == null && !hurt ? islandStatus : null;
+        boolean chat = !menu && ChatHudEditor.isActive();
+        boolean music = event == null && !hurt && status == null && playing && !track.isBlank()
+                && (now < islandTrackUntil || (chat && islandHovered));
+        boolean expanded = event != null || hurt || music || status != null;
         float pulse = Mth.clamp(islandPulse.update(dt), 0, 1);
-        float compactWidth = 72 + (network ? 42 : 0) + (playing ? 16 : 0);
+        float compactWidth = 68 + (playing ? 18 : 0);
         islandDetail.setTarget(expanded ? 1 : 0);
-        islandWidth.setTarget(second != null ? 304 : expanded ? 184 : compactWidth);
+        islandWidth.setTarget(second != null ? 270 : expanded ? 164 : compactWidth);
         islandHeight.setTarget(expanded ? 38 : 23);
-        float w = preview ? 184 : Mth.clamp(islandWidth.update(dt), 68, 310);
+        float w = Mth.clamp(islandWidth.update(dt), 68, 276);
         
-        float h = preview ? 38 : Mth.clamp(islandHeight.update(dt), 20, 41);
-        float detail = preview ? 1 : Mth.clamp(islandDetail.update(dt), 0, 1);
-        // Shrink the expanded capsule around its anchor without resizing the idle clock.
-        sc = Math.min(sc * (1f - .22f * detail), (ctx.getLogicalWidth()-10)/w);
-        var drag = HudDragManager.getInstance();
-        float x = menu ? (ctx.getLogicalWidth()-w*sc)/2 : drag.resolveX("dynamic_island", w * sc, ctx.getLogicalWidth());
-        float y = menu ? 4 : drag.resolveY("dynamic_island", h * sc, ctx.getLogicalHeight());
+        float h = Mth.clamp(islandHeight.update(dt), 20, 41);
+        float detail = Mth.clamp(islandDetail.update(dt), 0, 1);
+        // Reserve room for the clock and signal even at narrow screen widths.
+        float fullWidth = w + ISLAND_SIDE * 2;
+        sc = Math.min(sc * (.82f - .13f * detail), (ctx.getLogicalWidth()-10)/fullWidth);
+        float x = (ctx.getLogicalWidth() - w * sc) / 2f;
+        float y = 4f;
+        boolean signalHovered = false;
+        islandHovered = false;
+        if (chat) {
+            float mx = ((float)mc.mouseHandler.xpos() / ctx.getPhysicalPixelsPerDp() - x) / sc;
+            float my = ((float)mc.mouseHandler.ypos() / ctx.getPhysicalPixelsPerDp() - y) / sc;
+            if (my >= 0 && my <= h) {
+                islandHovered = mx >= 0 && mx <= w;
+                signalHovered = mx > w + 2 && mx <= w + ISLAND_SIDE;
+            }
+        }
         if (!menu) {
-            drag.recordBounds("dynamic_island", "Dynamic Island", x, y, w * sc, h * sc);
-            lastIslandTopLogical = y;
             lastIslandBottomLogical = y + h * sc;
             lastBossIslandDrawMs = now;
         }
-        if ((event == null && detail < .025f) || hurt || music) fadingEvent = null;
+        if ((event == null && detail < .025f) || hurt || music || status != null) fadingEvent = null;
         if (!expanded && detail > .025f) event = fadingEvent;
         ctx.pushTransform();
         ctx.scaleAround(x, y, sc, sc);
         float cy = y + h / 2;
-        int accent = hurt || (event != null && !event.positive()) ? 0xffff808c :
+        int accent = hurt || (status != null && status.warning()) || (event != null && !event.positive()) ? 0xffff808c :
                 ColorUtil.lerp(scheme.primary(), 0xffffffff, .19f);
         ctx.drawElevationShadow(x, y, w, h, h/2, 2, ColorUtil.scaleAlpha(0xff000000, .65f * alpha));
         ctx.fillPill(x, y, w, h, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
+        Frost.edge(ctx,x,y,w,h*.5f,alpha);
         ctx.strokeRoundedRect(x, y, w, h, h/2, .7f, ColorUtil.scaleAlpha(accent, (.28f + .5f * (1-pulse)) * alpha));
+        drawIslandLabel(ctx, clockLabel, x-21, cy, 9.5f, alpha);
+        if (network) {
+            if (signalHovered) {
+                drawIslandLabel(ctx, signalLabel, x+w+20, cy, 8.5f, alpha);
+            } else {
+                drawSignal(ctx, x+w+8, cy, dt, signalLatency>220 ? 0xffffa26e : 0xffffffff, alpha);
+            }
+        }
         ctx.pushScissor(x+4, y+1, w-8, h-2);
         if (second != null) {
             float half = w/2;
@@ -893,34 +906,33 @@ public final class InterfaceModule extends Module {
         }
         if (event != null) {
             ctx.fillCircle(x+16, cy, 10, ColorUtil.scaleAlpha(accent, .15f * alpha));
-            ModuleIcons.draw(ctx, event.id().equals("xp") ? "particles" : event.id(),
+            ModuleIcons.draw(ctx, event.icon(),
                     x+16, cy, 11 + 3*pulse, ColorUtil.scaleAlpha(accent, alpha));
-        } else ThemeEmblemRenderer.drawW(ctx, scheme, x+15, cy, 13 + detail*6, alpha);
+        } else if (status != null) {
+            ModuleIcons.draw(ctx, status.icon(), x+16, cy, 15, ColorUtil.scaleAlpha(accent, alpha));
+        } else ThemeEmblemRenderer.drawW(ctx, scheme, x+13, cy, 10 + detail*4, alpha);
         float compact = alpha * (1-detail);
         if (compact > .01f) {
-            ctx.drawCenteredText(clockLabel, x+40, cy, 9.2f, ColorUtil.scaleAlpha(0xffffffff, compact), true);
-            if (network) {
-                ctx.fillPill(x+58,cy-4, .8f,8,ColorUtil.scaleAlpha(0xffffffff,.2f*compact));
-                ctx.drawCenteredText(signalLabel,x+76,cy,7.3f,ColorUtil.scaleAlpha(0xffd5dae7,compact),false);
-                drawSignal(ctx,x+92,cy,dt,signalLatency>220?0xffffa26e:accent,compact);
-            } else if (!playing) ctx.fillCircle(x+61,cy,2,ColorUtil.scaleAlpha(accent,compact));
+            ctx.drawCenteredText("Workuta", x+40, cy, 9.5f, ColorUtil.scaleAlpha(0xffffffff, compact), true);
         }
         if ((expanded || event != null) && detail > .02f) {
-            String title = event != null ? event.title() : hurt ? PulseLocalization.ui("Здоровье","Health") : music ? track : "WorkutaDLC";
-            String subtitle = event != null ? event.detail() : hurt ? Math.round(mc.player.getHealth()*10)/10f + " / "
-                    + Math.round(mc.player.getMaxHealth()) + " HP" : music ? snap.artist() : clockLabel;
+            String title = event != null ? event.title() : status != null ? status.title() : hurt ? PulseLocalization.ui("Здоровье","Health") : music ? track : "Workuta";
+            String subtitle = event != null ? event.detail() : status != null ? status.detail() : hurt ? Math.round(mc.player.getHealth()*10)/10f + " / "
+                    + Math.round(mc.player.getMaxHealth()) + " HP" : music ? snap.artist() : PulseLocalization.ui("Интерфейс", "Interface");
             float fade = alpha * detail * pulse;
             float textY = cy + (1-pulse)*4;
-            ctx.drawBoldText(ctx.truncateText(title, 116, 9, true), x+31, textY-12, 9, ColorUtil.scaleAlpha(0xffffffff, fade));
-            ctx.drawText(ctx.truncateText(subtitle, 116, 7.5f, false), x+31, textY+1, 7.5f, ColorUtil.scaleAlpha(accent, fade));
-            float progress = event != null ? event.remaining(now) :
+            float available = Math.max(1, w-64);
+            ctx.drawBoldText(ctx.truncateText(title, available, 9, true), x+31, textY-12, 9, ColorUtil.scaleAlpha(0xffffffff, fade));
+            ctx.drawText(ctx.truncateText(subtitle, available, 7.5f, false), x+31, textY+1, 7.5f, ColorUtil.scaleAlpha(accent, fade));
+            float progress = event != null ? event.remaining(now) : status != null ? status.progress() :
                     hurt ? mc.player.getHealth()/Math.max(1,mc.player.getMaxHealth()) :
                     music && snap.durMs()>0 ? (float)snap.interpolatedPosMs(now)/snap.durMs() : 0;
-            if (progress>.01f) ctx.fillPill(x+31,y+h-5,Math.max(1.4f,(w-65)*Mth.clamp(progress,0,1)),1.4f,ColorUtil.scaleAlpha(accent,fade));
+            if (status != null) ctx.fillPill(x+31,y+h-5,available,1.4f,ColorUtil.scaleAlpha(accent,.22f*fade));
+            if (progress>.01f) ctx.fillPill(x+31,y+h-5,Math.max(1.4f,available*Mth.clamp(progress,0,1)),1.4f,ColorUtil.scaleAlpha(accent,fade));
             if (event != null) {
                 ctx.drawIcon(event.positive() ? dev.workutadlc.render.PulseIcon.CHECK : dev.workutadlc.render.PulseIcon.CLOSE,
                         x+w-18, cy, 12, ColorUtil.scaleAlpha(accent, fade));
-            } else if (!music && network) drawSignal(ctx,x+w-24,cy,dt,accent,fade);
+            }
         }
         if (music || (!expanded && playing && event == null)) {
             for (int i=0;i<5;i++) {
@@ -959,6 +971,7 @@ public final class InterfaceModule extends Module {
         ctx.fillPill(x+w-radius-len+1,y+h-.75f,len,1.2f,rim);
         ctx.fillPill(x-.45f,y+h-radius-len,1.2f,len,rim);
         ctx.fillPill(x+w-.75f,y+radius,1.2f,len,rim);
+        Frost.edge(ctx,x,y,w,radius,alpha);
     }
 
     private void renderWatermark(
@@ -1192,6 +1205,7 @@ public final class InterfaceModule extends Module {
                 ctx.drawElevationShadow(px, curY, row.pillW(), pillH, r, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
             }
             ctx.drawPanel(px, curY, row.pillW(), pillH, r, scheme.surfaceContainerLow(), hudAlpha * alpha);
+            Frost.edge(ctx,px,curY,row.pillW(),r,alpha);
             ctx.strokePanel(px, curY, row.pillW(), pillH, r, 0.55f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.42f * alpha));
             ctx.fillRoundedRectGradientV(
                     alignLeft ? px + 2.2f : px + row.pillW() - 4.0f, curY + 3.0f, 1.9f, pillH - 6.0f, 0.95f,
@@ -1319,6 +1333,7 @@ public final class InterfaceModule extends Module {
         float abs = preview && trackedTarget == null ? 4.0f : cachedTargetAbs;
         float hpRatio = Mth.clamp(hp / Math.max(1.0f, maxHp), 0.0f, 1.0f);
 
+        dt=M3ThemeManager.getInstance().animationDelta(dt);
         targetHpAnim.setTarget(hpRatio);
         float animHpRatio = preview ? hpRatio : Mth.clamp(targetHpAnim.update(dt), 0.0f, 1.0f);
 
@@ -1342,7 +1357,7 @@ public final class InterfaceModule extends Module {
         targetAbsVisAnim.setTarget(abs > 0.05f ? 1.0f : 0.0f);
         float absVis = preview ? (abs > 0.05f ? 1.0f : 0.0f) : Mth.clamp(targetAbsVisAnim.update(dt), 0.0f, 1.0f);
 
-        float cardW = 144;
+        float cardW = 154;
         float cardH = 38;
         HudDragManager drag = HudDragManager.getInstance();
         float x = drag.resolveX("target_hud", cardW * sc, ctx.getLogicalWidth());
@@ -1350,29 +1365,36 @@ public final class InterfaceModule extends Module {
         drag.recordBounds("target_hud", "Target HUD", x, y, cardW * sc, cardH * sc);
 
         float alpha = Math.max(0.0f, Math.min(1.0f, vis)) * modAlpha;
-        float enterScale = (0.90f + 0.10f * vis) * swScale * (1.0f + 0.024f * hurt);
+        float enterScale = (0.84f + 0.16f * vis) * swScale * (1.0f + 0.024f * hurt);
         boolean isFriend = cachedTargetFriend && !preview;
 
         ctx.pushTransform();
         ctx.scaleAround(x, y, sc, sc);
         ctx.scaleAround(x + cardW * 0.5f, y + cardH * 0.5f, enterScale, enterScale);
 
-        float boxSize = 22;
+        float boxSize = 24;
         float boxX = x + 5;
         float boxY = y + (cardH - boxSize) / 2;
         String rawName = cachedTargetName.isEmpty() ? "WorkutaDLC Target" : cachedTargetName;
         float contentX = boxX + boxSize + 5;
-        float contentW = cardW - 65;
+        float contentW = cardW - 67;
         String distance = String.format(Locale.ROOT, "%.1fm", preview && trackedTarget == null ? 3.2f : cachedTargetDist);
         String distLabel = isFriend ? PulseLocalization.ui("Друг", "Friend") : distance;
         float distW = ctx.measureText(distLabel, 6.5f);
         String displayName = ctx.truncateText(rawName, contentW - distW - 4, 8.4f, true);
-        float barX = contentX, barY = y + 31, barW = contentW, barH = 3;
+        float barX = contentX, barY = y + 30, barW = contentW, barH = 3.4f;
         int accent = isFriend ? FriendManager.FRIEND_COLOR : scheme.primary();
 
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, cardW, cardH, 6, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
         hudSurface(ctx, scheme, x, y, cardW, cardH, 6, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
+        if(M3ThemeManager.getInstance().snow()>0) {
+            float mid=x+cardW*.5f;
+            ctx.fillRoundedRect(mid-25,y-8,50,11,4,ColorUtil.scaleAlpha(scheme.surfaceContainerLowest(),.96f*alpha));
+            ctx.strokeRoundedRect(mid-25,y-8,50,11,4,.65f,ColorUtil.scaleAlpha(0xffdfecff,.8f*alpha));
+            Frost.edge(ctx,mid-25,y-8,50,4,alpha);
+            ctx.drawCenteredText("Target HUD",mid,y-2.5f,6.6f,ColorUtil.scaleAlpha(scheme.onSurface(),alpha),true);
+        }
         ctx.fillRoundedRect(boxX, boxY, boxSize, boxSize, 4,
                 ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.surfaceContainerHigh(), scheme.error(), hurt * .5f), alpha));
         ctx.fillPill(barX, barY, barW, barH, ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(), alpha));
@@ -1399,7 +1421,7 @@ public final class InterfaceModule extends Module {
             int tint = hurt > 0.05f
                     ? ColorUtil.lerp(0xFFFFFFFF, scheme.error(), 0.50f * hurt)
                     : 0xFFFFFFFF;
-            float headSize = 20.0f * headPulse;
+            float headSize = 22.0f * headPulse;
             ctx.drawPlayerHead(skin, boxX + (boxSize - headSize) * 0.5f, boxY + (boxSize - headSize) * 0.5f,
                     headSize, ColorUtil.scaleAlpha(tint, alpha));
             renderedAvatar = true;
@@ -2165,6 +2187,7 @@ public final class InterfaceModule extends Module {
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, w, h, rad, 1, ColorUtil.scaleAlpha(scheme.shadow(), (1.0f - 0.5f * p) * modAlpha));
         ctx.drawPanel(x, y, w, h, rad, bg, M3ThemeManager.getInstance().getEffectiveHudAlpha() * modAlpha);
+        Frost.edge(ctx,x,y,w,rad,modAlpha);
         if (M3ThemeManager.getInstance().isLiquidGlass() && p > .01f) {
             ctx.fillRoundedRect(x, y, w, h, rad, ColorUtil.scaleAlpha(scheme.primary(), modAlpha * p * .85f));
         }
@@ -2180,140 +2203,6 @@ public final class InterfaceModule extends Module {
             ctx.drawCenteredText(sub, x + w * 0.5f, y + h * 0.72f, 4.9f,
                     ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(), scheme.onPrimaryContainer(), p), modAlpha), false);
         }
-        ctx.popTransform();
-    }
-
-    private void renderNotifications(PulseDrawContext ctx, M3ColorScheme scheme, float sc, float dt, float modAlpha, boolean preview) {
-        synchronized (notices) {
-            if (notices.isEmpty() && !preview) {
-                return;
-            }
-            float pillH = 18.5f;
-            float radius = Math.min(6, pillH * 0.32f);
-            float titleSize = 8.3f;
-            float badgeSize = 7.0f;
-            float dotR = 1.7f;
-
-            HudDragManager drag = HudDragManager.getInstance();
-            float boxW = 92.0f;
-            if (notices.isEmpty() && preview) {
-                boxW = Math.max(boxW, 5.5f + dotR * 2.0f + 4.0f + ctx.measureBoldText("Notifications", titleSize)
-                        + 5.0f + ctx.measureBoldText("ON", badgeSize) + 7.0f + 4.0f);
-            } else {
-                for (int i = 0; i < notices.size(); i++) {
-                    Notice n = notices.get(i);
-                    float pw = 5.5f + dotR * 2.0f + 4.0f + ctx.measureBoldText(n.title, titleSize)
-                            + 5.0f + ctx.measureBoldText(n.badge, badgeSize) + 7.0f + 4.0f;
-                    boxW = Math.max(boxW, pw);
-                }
-            }
-            float boxH = preview && notices.isEmpty() ? pillH : Math.max(pillH, notices.size() * (pillH + 2.5f) - 2.5f);
-            float baseX = drag.resolveX("notifications", boxW * sc, ctx.getLogicalWidth());
-            float baseY = drag.resolveY("notifications", pillH * sc, ctx.getLogicalHeight());
-            float centerX = baseX + boxW * 0.5f;
-            drag.recordBounds("notifications", "Notifications", baseX, baseY, boxW * sc, boxH * sc);
-
-            ctx.pushTransform();
-            ctx.scaleAround(baseX, baseY, sc, sc);
-
-            if (notices.isEmpty() && preview) {
-                drawSingleNoticePill(ctx, scheme, centerX, baseY, pillH, radius, titleSize, badgeSize, dotR,
-                        "Notifications", "ON", NoticeType.TOGGLE_ON, modAlpha, 1.0f, 0.72f);
-                ctx.popTransform();
-                return;
-            }
-
-            float targetY = baseY;
-            long now = System.currentTimeMillis();
-            Iterator<Notice> it = notices.iterator();
-            while (it.hasNext()) {
-                Notice n = it.next();
-                long age = now - n.createdAt;
-                if (age > n.durationMs) {
-                    n.spring.setTarget(0.0f);
-                }
-                float anim = n.spring.update(dt);
-                if (age > n.durationMs && anim <= 0.02f) {
-                    it.remove();
-                    continue;
-                }
-                if (n.ySpring.getTarget() < 0.0f) {
-                    n.ySpring.snapTo(targetY);
-                } else {
-                    n.ySpring.setTarget(targetY);
-                }
-                float smoothY = n.ySpring.update(dt);
-                float alpha = Math.max(0.0f, Math.min(1.0f, anim)) * modAlpha;
-                float scale = 0.88f + 0.12f * Math.min(1.0f, anim);
-                float slideY = -(1.0f - Math.min(1.0f, anim)) * 5.0f;
-                float remainingFrac = n.durationMs > 0L ? Mth.clamp(1.0f - (float) age / n.durationMs, 0.0f, 1.0f) : 1.0f;
-                drawSingleNoticePill(ctx, scheme, centerX, smoothY + slideY, pillH, radius, titleSize, badgeSize, dotR,
-                        n.title, n.badge, n.type, alpha, scale, remainingFrac);
-                targetY += (pillH + 2.5f) * Math.min(1.0f, anim);
-            }
-            ctx.popTransform();
-        }
-    }
-
-    private static void drawSingleNoticePill(
-            PulseDrawContext ctx, M3ColorScheme scheme,
-            float centerX, float y, float pillH, float radius,
-            float titleSize, float badgeSize, float dotR,
-            String title, String badge, NoticeType type, float alpha, float scale, float remainingFrac
-    ) {
-        float titleW = ctx.measureBoldText(title, titleSize);
-        float badgeTextW = ctx.measureBoldText(badge, badgeSize);
-        float badgeW = badgeTextW + 7.0f;
-        float badgeH = 12.0f;
-        float pillW = 5.5f + dotR * 2.0f + 4.0f + titleW + 5.0f + badgeW + 4.0f;
-        float px = centerX - pillW * 0.5f;
-
-        int dotCol=switch(type) {
-            case ARMOR -> scheme.error();
-            case EFFECT -> scheme.tertiary();
-            case TOGGLE_ON -> scheme.primary();
-            default -> ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.error(),.6f);
-        };
-        int borderCol=dotCol;
-        int badgeBg=type==NoticeType.TOGGLE_ON ? scheme.primary() :
-                type==NoticeType.TOGGLE_OFF ? scheme.surfaceContainerHighest() : dotCol;
-        int badgeFg=switch(type) {
-            case TOGGLE_ON -> scheme.onPrimary();
-            case TOGGLE_OFF -> scheme.onSurfaceVariant();
-            case EFFECT -> scheme.onTertiary();
-            case ARMOR -> scheme.onError();
-        };
-        boolean urgent = type == NoticeType.ARMOR || type == NoticeType.EFFECT;
-        float dotPulse = urgent ? (0.65f + 0.35f * (float) Math.sin(System.currentTimeMillis() * 0.008)) : 1.0f;
-
-        ctx.pushTransform();
-        ctx.scaleAround(centerX, y + pillH * 0.5f, scale, scale);
-        float dotCx = px + 5.5f + dotR;
-        float cy = y + pillH * 0.5f - 0.3f;
-        float textX = dotCx + dotR + 4.0f;
-        float bx = textX + titleW + 5.0f;
-        float by = cy - badgeH * 0.5f;
-
-        ctx.beginSdfBatch();
-        ctx.drawElevationShadow(px, y, pillW, pillH, radius, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
-        ctx.drawPanel(px,y,pillW,pillH,radius,scheme.surfaceContainerLowest(),.93f*alpha);
-        ctx.fillCircle(dotCx,cy,dotR*2.35f,ColorUtil.scaleAlpha(dotCol,.14f*alpha));
-        ctx.strokeRoundedRect(px, y, pillW, pillH, radius, 0.7f,
-                ColorUtil.scaleAlpha(borderCol, (urgent ? 0.65f : 0.27f) * alpha));
-        ctx.fillCircle(dotCx, cy, dotR, ColorUtil.scaleAlpha(dotCol, dotPulse * alpha));
-        ctx.fillRoundedRect(bx, by, badgeW, badgeH, 3, ColorUtil.scaleAlpha(badgeBg, alpha));
-        if (remainingFrac > 0.01f) {
-            float barMaxW = Math.max(8.0f, pillW - radius * 1.4f);
-            float barW = barMaxW * remainingFrac;
-            float barX = px + (pillW - barMaxW) * 0.5f;
-            ctx.fillPill(barX, y + pillH - 1.05f, barW, .8f, ColorUtil.scaleAlpha(dotCol, 0.78f * alpha));
-        }
-        ctx.endSdfBatch();
-
-        ctx.beginTextBatch();
-        ctx.drawBoldText(title, textX, cy - ctx.lineHeight(titleSize) * 0.5f, titleSize, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
-        ctx.drawCenteredText(badge, bx + badgeW * 0.5f, by + badgeH * 0.5f, badgeSize, ColorUtil.scaleAlpha(badgeFg, alpha), true);
-        ctx.endTextBatch();
         ctx.popTransform();
     }
 
@@ -2847,11 +2736,11 @@ public final class InterfaceModule extends Module {
 
     private static String armorSlotName(EquipmentSlot slot) {
         return switch (slot) {
-            case HEAD -> "Шлем";
-            case CHEST -> "Нагрудник";
-            case LEGS -> "Поножи";
-            case FEET -> "Ботинки";
-            default -> "Броня";
+            case HEAD -> PulseLocalization.ui("Шлем", "Helmet");
+            case CHEST -> PulseLocalization.ui("Нагрудник", "Chestplate");
+            case LEGS -> PulseLocalization.ui("Поножи", "Leggings");
+            case FEET -> PulseLocalization.ui("Ботинки", "Boots");
+            default -> PulseLocalization.ui("Броня", "Armor");
         };
     }
 }

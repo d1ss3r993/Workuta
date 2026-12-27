@@ -33,7 +33,6 @@ import dev.workutadlc.theme.AnimeMascot;
 import dev.workutadlc.theme.M3ColorScheme;
 import dev.workutadlc.theme.M3ThemeManager;
 import dev.workutadlc.theme.M3ThemePreset;
-import dev.workutadlc.theme.SeasonalTheme;
 import dev.workutadlc.theme.TonalPalette;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -119,8 +118,7 @@ public final class PulseClickGuiScreen extends Screen {
     private static final SpringAnimation.SpringSpec GLIDE = new SpringAnimation.SpringSpec(430f, 1f);
     private final SpringAnimation scrollAnim = new SpringAnimation(0, GLIDE);
     private final SpringAnimation inspectorMotion = new SpringAnimation(0, GLIDE);
-    private final SpringAnimation detailMotion = new SpringAnimation(0, GLIDE);
-    private Module lastDetail;
+    private final NightBackdrop sky = new NightBackdrop();
     private static float lightness(M3ColorScheme scheme) {
         return Mth.clamp((ColorUtil.green(scheme.surface()) - 25f) / 218f, 0, 1);
     }
@@ -152,10 +150,6 @@ public final class PulseClickGuiScreen extends Screen {
     private final SpringAnimation filterSlide = new SpringAnimation(0, SpringAnimation.SPATIAL_FAST);
     private final SpringAnimation railSlide = new SpringAnimation(0, SpringAnimation.SPATIAL_FAST);
     private boolean railReady;
-    private static final M3ThemePreset[] QUICK_THEMES = {
-            M3ThemePreset.LAVENDER_MIST, M3ThemePreset.SAKURA_BLOSSOM, M3ThemePreset.CORAL_PEACH,
-            M3ThemePreset.AMBER_SUNSET, M3ThemePreset.MINT_FROST, M3ThemePreset.SKY_AZURE
-    };
 
     // Theme switch wave transition
     private float themeWaveProgress = 1.0f;
@@ -214,10 +208,10 @@ public final class PulseClickGuiScreen extends Screen {
             hintText = null;
         }
         if (hintModule == null || profilesOpen || closing) return;
-        // The classic sidebar already displays the description unless a preview or another module owns it.
-        if (!columnsVisible() && (hintModule==expandedModule || (expandedModule==null && !classicPreview()))) return;
+        // A floating hint must never cover the open inspector or the module grid.
+        if (draggingWindow || activeDrag!=null || (!columnsVisible() && expandedModule!=null)) return;
         hintTime += dt;
-        if (hintTime <= .28f) return;
+        if (hintTime <= .52f) return;
         String description = PulseLocalization.moduleDescription(hintModule);
         if (description == null || description.isBlank()) return;
         float limit = Math.min(244, ctx.getLogicalWidth()-36);
@@ -230,7 +224,7 @@ public final class PulseClickGuiScreen extends Screen {
             hintLines.addAll(wrapDescription(description,limit,line->ctx.measureText(line,9.5f)));
             for (String value : hintLines) hintWidth = Math.max(hintWidth,ctx.measureText(value,9.5f));
         }
-        float fade = alpha * Mth.clamp((hintTime-.28f)/.12f,0,1);
+        float fade = alpha * Mth.clamp((hintTime-.52f)/.15f,0,1);
         float w = Math.min(limit,hintWidth)+20, h = 29 + 13*hintLines.size();
         float x = Mth.clamp(mx+10,6,ctx.getLogicalWidth()-w-6);
         float y = my+h+22 <= ctx.getLogicalHeight() ? my+16 : Math.max(6,my-h-14);
@@ -367,6 +361,7 @@ public final class PulseClickGuiScreen extends Screen {
         long now = System.nanoTime();
         float dt = lastFrameNanos == 0L ? 0.016f : Math.min(0.05f, (now - lastFrameNanos) / 1_000_000_000.0f);
         lastFrameNanos = now;
+        dt=M3ThemeManager.getInstance().animationDelta(dt);
 
         float open = Mth.clamp(openAnim.update(dt), 0.0f, 1.08f);
         if (closing && open <= 0.06f) {
@@ -397,14 +392,12 @@ public final class PulseClickGuiScreen extends Screen {
         if (alpha > 0.02f) {
             ctx.fillRect(0.0f, 0.0f, ctx.getLogicalWidth(), ctx.getLogicalHeight(),
                     ColorUtil.scaleAlpha(scheme.scrim(), theme.getEffectiveMenuScrimAlpha() * alpha));
-            if (dialog == null && theme.getActiveSeason() != null) {
-                renderClickGuiSeasonalDecor(ctx, theme.getActiveSeason(), alpha);
-            }
+            if (dialog == null) sky.draw(ctx, mouseX, mouseY, dt, alpha, minecraft.level!=null);
             float animation = dialog == null ? (.93f + .07f * open) * (1 - .04f * (1 - alpha)) : 1;
             float slide = dialog == null ? (1 - open) * 14 : 0;
             float lw = ctx.getLogicalWidth(), lh = ctx.getLogicalHeight();
-            float maxOffX = Math.max(0.0f, lw * 0.42f);
-            float maxOffY = Math.max(0.0f, lh * 0.38f);
+            float maxOffX = Math.max(0.0f, lw * 0.5f);
+            float maxOffY = Math.max(0.0f, lh * 0.5f);
             menuOffsetX = Mth.clamp(menuOffsetX, -maxOffX, maxOffX);
             menuOffsetY = Mth.clamp(menuOffsetY, -maxOffY, maxOffY);
             float offX = dialog == null ? menuOffsetX : 0.0f;
@@ -413,13 +406,20 @@ public final class PulseClickGuiScreen extends Screen {
             boolean panels=columnsVisible();
             if(dialog==null) {
                 float span=panels ? panelSpan() : classicWidth();
-                float fit=baseFit(lw,lh,span,panels);
+                // Keep text and height at the original scale even on width-limited screens.
+                float fit=baseFit(lw,lh,panels ? span : FRAME_WIDTH,panels);
                 float scale=fit*theme.getClickGuiScale()/100f;
                 float height=panels ? panelHeight(lh,fit)+54 : 452;
                 // Continue to expose the outer columns when the user zooms past the viewport.
                 boolean pan = activeDrag==null && !draggingWindow && minecraft.gui.screen()==this;
                 panX=edgePan(panX,pan ? mouseX : -1,lw,span*scale,dt);
                 panY=edgePan(panY,pan ? mouseY : -1,lh,height*scale,dt);
+                if(!panels) {
+                    float reachX=Math.max(0,(lw-span*scale)/2);
+                    float reachY=Math.max(0,(lh-height*scale)/2);
+                    offX=menuOffsetX=Mth.clamp(offX,-reachX,reachX);
+                    offY=menuOffsetY=Mth.clamp(offY,-reachY,reachY);
+                }
                 var frame=windowTransform(panels,lw,lh,span,scale,animation,slide,offX,offY);
                 transform=new MenuFrame.Transform(frame.cx(),frame.cy(),frame.scale(),frame.slideY(),
                         frame.offsetX()+panX,frame.offsetY()+panY);
@@ -475,8 +475,6 @@ public final class PulseClickGuiScreen extends Screen {
         lastWinW = w;
         lastWinH = h;
         boolean profile = dialog == Dialog.PROFILE;
-        // Depth scrim & blur backdrop over the underlying menu so the modal floats cleanly above it
-        ctx.fillRect(0, 0, ctx.getLogicalWidth(), ctx.getLogicalHeight(), ColorUtil.scaleAlpha(0xFF000000, 0.48f * alpha));
         ctx.fillRoundedRect(x - 6, y - 6, w + 12, h + 12, 18, ColorUtil.scaleAlpha(scheme.surface(), 0.25f * alpha));
         ctx.drawElevationShadow(x, y, w, h, 14, 5, ColorUtil.scaleAlpha(scheme.shadow(), Math.min(1.0f, alpha * 1.25f)));
         ctx.drawPanel(x, y, w, h, 14, scheme.surface(), alpha);
@@ -561,7 +559,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private boolean classicPreview() {
-        return !favoritesOnly && searchQuery.isBlank() && activeTab!=NavTab.COSMETICS && (activeTab==NavTab.RENDER || preview);
+        return !favoritesOnly && searchQuery.isBlank() && activeTab!=NavTab.COSMETICS && preview;
     }
 
     static float baseFit(float w,float h,float span,boolean panels) {
@@ -600,8 +598,14 @@ public final class PulseClickGuiScreen extends Screen {
         return new MenuFrame.Transform(lw/2,lh/2,fit*Math.min(animation,1),slide,dx,dy);
     }
 
+    private static final float FRAME_WIDTH = 768f;
+
     private float classicWidth() {
-        return 768;
+        return frostLayout() ? FRAME_WIDTH : FRAME_WIDTH * .9f;
+    }
+
+    private static float inspectorDivider(float width) {
+        return 172 + (width - 188) / 2 + 2;
     }
 
     private void renderPreview(PulseDrawContext ctx,M3ColorScheme scheme,float x,float y,float w,float h,
@@ -628,6 +632,10 @@ public final class PulseClickGuiScreen extends Screen {
                 playUiClick();
             },()->selectModule(target)));
         }
+    }
+
+    private boolean frostLayout() {
+        return dialog==null && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.FROST;
     }
 
     private boolean columnsVisible() {
@@ -682,11 +690,17 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.drawPanel(left,y,COL,h,14,s.surface(),M3ThemeManager.getInstance().getEffectiveMenuSurfaceAlpha()*a);
             ctx.drawGlassSheen(left,y,COL,h,14,.62f*a);
             ctx.strokePanel(left,y,COL,h,14,.7f,ColorUtil.scaleAlpha(s.onSurface(),.14f*a));
+            Frost.edge(ctx,left,y,COL,14,a);
             boolean themes=i==4;
             String title=themes ? PulseLocalization.ui("Темы","Themes") : COLUMNS[i].getTitle();
-            float tx=left+COL/2-ctx.measureText(title,13)/2;
+            if(!themes && i==3) title=PulseLocalization.ui("Игрок и разное","Player & misc");
+            int matches=themes?PRESETS.length:groups.get(i).size();
+            ctx.fillRoundedRect(left+COL-30,y+12,23,17,5,ColorUtil.scaleAlpha(s.primary(),.11f*a));
+            ctx.drawCenteredText(String.valueOf(matches),left+COL-18.5f,y+20.5f,8,accent,true);
+            ctx.fillRect(left+8,y+36,COL-16,.65f,ColorUtil.scaleAlpha(s.onSurface(),.10f*a));
+            float tx=left+21;
             ctx.drawIcon(themes ? PulseIcon.PALETTE : COLUMNS[i].icon, tx-6,y+21,13,accent);
-            MenuFrame.label(ctx,title,tx+6,y+21,13,ink);
+            MenuFrame.label(ctx,title,tx+7,y+21,11.3f,ink);
             float top=y+42, bottom=y+h-9;
             if(themes) {
                 for(int b=0;b<2;b++) {
@@ -721,7 +735,7 @@ public final class PulseClickGuiScreen extends Screen {
                 boolean hover=hx>=rx && hx<=rx+rw && hy>=Math.max(top,ry) && hy<=Math.min(bottom,ry+25);
                 Module m=themes?null:groups.get(i).get(j);
                 M3ThemeManager theme=M3ThemeManager.getInstance();
-                boolean on=themes ? !theme.isCustomThemeActive() && theme.getPreset()==PRESETS[j] : m.isEnabled() || selectedModule==m;
+                boolean on=themes ? !theme.isCustomThemeActive() && theme.getPreset()==PRESETS[j] : m.isEnabled();
                 float focus=themes ? (hover?1:0) : updateUiHover(m.getId(),hover,dt);
                 float enabled=themes ? (on?1:0) : updateUiActive(m.getId(),on,dt);
                 int surface=ColorUtil.lerp(s.onSurface(),s.primary(),enabled);
@@ -764,13 +778,26 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.popScissor();
             clipHitRects(start,left,top,left+COL,bottom);
             if(limits[i]>0) {
-                float thumb=visible*visible/(visible+limits[i]);
-                ctx.fillPill(left+COL-4,top+(visible-thumb)*scroll/limits[i],1.7f,thumb,ColorUtil.scaleAlpha(accent,.55f));
+                float thumb=Math.min(visible-1,Math.max(18,visible*visible/(visible+limits[i])));
+                float barY=top+(visible-thumb)*scroll/limits[i];
+                ctx.fillPill(left+COL-4,barY,1.9f,thumb,ColorUtil.scaleAlpha(accent,.62f));
+                final int col=i;
+                final float edge=top,grip=hy>=barY && hy<=barY+thumb?hy-barY:thumb/2;
+                hitRects.add(new HitRect(left+COL-7,top,7,visible,()->{
+                    activeDrag=(px,py)->positions[col]=COLUMN_OFFSETS[col]=Mth.clamp((py-edge-grip)/(visible-thumb),0,1)*limits[col];
+                    activeDrag.onDrag(mx,my);
+                },null));
             }
         }
         float bar=y+h+9, barX=x+(span-608)/2;
         ctx.drawPanel(barX,bar,608,42,12,s.surface(),.9f*a);
-        ThemeEmblemRenderer.drawW(ctx,s,barX+22,bar+21,26,a);
+        var theme=M3ThemeManager.getInstance();
+        ctx.drawIcon(theme.isDarkMode()?PulseIcon.MOON:PulseIcon.SUN,barX+22,bar+21,16,accent);
+        hitRects.add(new HitRect(barX,bar,40,42,()->{
+            theme.toggleDarkMode();
+            PulseConfig.getInstance().markDirty();
+            playUiClick();
+        },null));
         renderAppBar(ctx,s,barX+37,bar-6,364,54,hx,hy,a,dt);
         wardrobeButton(ctx,s,PulseIcon.WARDROBE,wardrobe?PulseLocalization.ui("Назад","Back"):NavTab.COSMETICS.getTitle(),
                 wardrobe,barX+403,bar+7,101,28,hx,hy,a,()->switchTab(wardrobe?lastActiveTab:NavTab.COSMETICS));
@@ -799,86 +826,53 @@ public final class PulseClickGuiScreen extends Screen {
         float hx=profilesOpen ? -10000 : mx, hy=profilesOpen ? -10000 : my;
         var theme=M3ThemeManager.getInstance();
         float day=lightness(scheme);
-        int bg=ColorUtil.lerp(ColorUtil.lerp(0xFF101012,0xFFF6F6F9,day),scheme.surface(),.16f);
-        int edge=ColorUtil.scaleAlpha(scheme.onSurface(),.10f*alpha);
-        ctx.drawElevationShadow(x,y,width,452,14,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
-        ctx.drawPanel(x,y,width,452,14,bg,(.73f+.27f*theme.getEffectiveMenuSurfaceAlpha())*alpha);
-        // Preserve the glass rim while keeping the main content legible over bright worlds.
-        ctx.fillRoundedRect(x+1,y+1,width-2,450,13,ColorUtil.scaleAlpha(bg,alpha*(.38f+.36f*theme.getEffectiveMenuSurfaceAlpha())));
-        ctx.strokeRoundedRect(x,y,width,452,14,.8f,edge);
-        float split=x+536;
-        ctx.fillRoundedRect(split+1,y+1,width-538,450,0,13,13,0,ColorUtil.scaleAlpha(scheme.onSurface(),.018f*alpha));
-        ctx.fillRect(split,y+10,.7f,432,edge);
-        renderAppBar(ctx,scheme,x+3,y,534,54,hx,hy,alpha,dt);
-
+        int bg=ColorUtil.lerp(ColorUtil.lerp(frostLayout()?0xff141223:0xff191b21,0xffeeeeF3,day),scheme.primary(),.05f);
+        int edge=ColorUtil.scaleAlpha(scheme.onSurface(),.14f*alpha);
+        int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
+        ctx.drawElevationShadow(x,y,width,452,16,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
+        ctx.drawPanel(x,y,width,452,16,bg,(.46f+.32f*theme.getEffectiveMenuSurfaceAlpha()+day*.17f)*alpha);
+        renderSidebar(ctx,scheme,x,y,hx,hy,alpha,dt);
+        if(frostLayout()) {
+            ctx.strokeRoundedRect(x,y,width,452,16,.95f,ColorUtil.scaleAlpha(0xffe6deff,.62f*alpha));
+            Frost.garland(ctx,x+17,y+1,width-34,alpha);
+        } else Frost.edge(ctx,x,y,width,16,alpha);
+        ctx.strokeRoundedRect(x,y,width,452,16,.85f,edge);
+        float center=x+width/2, right=x+width;
+        float grip=updateUiHover("frame:grip",draggingWindow || (Math.abs(hx-center)<32 && hy>=y && hy<=y+12),dt);
+        ctx.fillPill(center-22-grip*5,y+4,44+10*grip,2,ColorUtil.scaleAlpha(scheme.onSurface(),(.13f+.45f*grip)*alpha));
+        renderAppBar(ctx,scheme,x+157,y,width-157,54,hx,hy,alpha,dt);
+        ctx.fillRect(x+166,y+52,width-176,.55f,edge);
         if(wardrobe) {
-            renderWardrobe(ctx,scheme,x+12,y+55,512,344,hx,hy,alpha,dt);
+            renderWardrobe(ctx,scheme,x+168,y+55,width-180,386,hx,hy,alpha,dt);
         } else {
-            renderContent(ctx,scheme,x+12,y+49,512,356,hx,hy,alpha,dt);
-        }
-        renderDock(ctx,scheme,x+12,y+407,512,hx,hy,alpha,dt);
-        float side=split+11;
-        if(expandedModule!=null && !wardrobe) {
-            renderInspector(ctx,scheme,side,y+12,210,386,hx,hy,alpha,dt);
-        } else if(classicPreview()) {
-            renderPreview(ctx,scheme,side,y+12,210,386,alpha,hx,false);
-        } else {
-            int ink=ColorUtil.scaleAlpha(scheme.onSurface(),alpha);
-            int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
-            int accent=ColorUtil.scaleAlpha(scheme.primary(),alpha);
-            if (hoveredModule!=null && lastDetail!=hoveredModule) {
-                lastDetail=hoveredModule;
-                detailMotion.snapTo(0);
+            MenuFrame.label(ctx,listTitle(),x+174,y+67,10.5f,muted);
+            if(activeTab==NavTab.RENDER && searchQuery.isBlank() && !favoritesOnly) {
+                float hover=updateUiHover("preview",hx>=right-123 && hx<right-12 && Math.abs(hy-y-67)<12,dt);
+                int tone=ColorUtil.lerp(muted,ColorUtil.scaleAlpha(scheme.primary(),alpha),preview?1:hover);
+                ctx.drawIcon(PulseIcon.RENDER,right-107,y+67,11+hover,tone);
+                MenuFrame.label(ctx,PulseLocalization.ui("Предпросмотр","Preview"),right-95,y+67,9,tone);
+                hitRects.add(new HitRect(right-123,y+55,111,24,()->{
+                    selectModule(null);
+                    preview=!preview;
+                    playUiClick();
+                },null));
             }
-            detailMotion.setTarget(hoveredModule!=null && !wardrobe ? 1 : 0);
-            float detail=Mth.clamp(detailMotion.update(dt),0,1);
-            if (lastDetail!=null && detail>.01f && !wardrobe) {
-                Module m=lastDetail;
-                float fade=detail*alpha;
-                float dy=y+9*(1-detail);
-                ink=ColorUtil.scaleAlpha(scheme.onSurface(),fade);
-                muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),fade);
-                accent=ColorUtil.scaleAlpha(scheme.primary(),fade);
-                ctx.fillRoundedRect(side+4,dy+68,30,30,9,ColorUtil.scaleAlpha(scheme.primary(),.11f*fade));
-                ModuleIcons.draw(ctx,m.getId(),side+19,dy+83,18,accent);
-                ctx.drawBoldText(ctx.truncateText(m.getName(),161,12,true),side+42,dy+68,12,ink);
-                MenuFrame.label(ctx,PulseLocalization.categoryName(m.getCategory()),side+42,dy+91,9,muted);
-                drawDescription(ctx,m,side+5,dy+115,200,10.4f,15,ink);
-                ctx.fillRect(side+5,dy+224,200,.65f,ColorUtil.scaleAlpha(edge,detail));
-                String[] keys = {PulseLocalization.ui("ЛКМ","LMB"),PulseLocalization.ui("ПКМ","RMB"),PulseLocalization.ui("СКМ","MMB")};
-                String toggle = m.isEnabled() ? PulseLocalization.ui("Выключить","Disable") : PulseLocalization.ui("Включить","Enable");
-                String[] actions = {toggle,PulseLocalization.ui("Настройки","Settings"),PulseLocalization.ui("Назначить клавишу","Assign key")};
-                for(int i=0;i<keys.length;i++) {
-                    float cy=dy+246+i*27;
-                    ctx.fillRoundedRect(side+5,cy-9,35,18,5,ColorUtil.scaleAlpha(scheme.primary(),.10f*fade));
-                    ctx.drawCenteredText(keys[i],side+22.5f,cy,8.5f,accent,true);
-                    MenuFrame.label(ctx,actions[i],side+50,cy,9.5f,muted);
-                }
-            } else {
-                ThemeEmblemRenderer.drawW(ctx,scheme,side+105,y+123,57,alpha);
-                String title = wardrobe ? activeTab.getTitle() : listTitle();
-                ctx.drawCenteredText(title,side+105,y+176,14,ink,true);
-                String help=wardrobe ? PulseLocalization.ui("Примерочная","Dressing room")
-                        : PulseLocalization.ui("Наведи на модуль для описания","Hover over a module for details");
-                ctx.drawCenteredText(help,side+105,y+198,9,muted,false);
-                if(!wardrobe) {
-                    int enabled=0;
-                    for(Module m:visibleModules) if(m.isEnabled()) enabled++;
-                    ctx.drawCenteredText(PulseLocalization.ui("Включено  ","Enabled  ")+enabled+" / "+visibleModules.size(),
-                            side+105,y+243,10,accent,false);
-                    ctx.fillPill(side+30,y+258,150,3,edge);
-                    if(enabled>0) ctx.fillPill(side+30,y+258,150f*enabled/visibleModules.size(),3,accent);
-                }
+            boolean split=(!frostLayout() && expandedModule!=null) || classicPreview();
+            int inset=ColorUtil.lerp(0xff080a0d,0xffffffff,day);
+            ctx.fillRoundedRect(x+166,y+81,width-176,361,11,ColorUtil.scaleAlpha(inset,(frostLayout()?.32f:.73f)*alpha));
+            float divider = x + inspectorDivider(width);
+            renderContent(ctx,scheme,x+172,y+84,split ? divider-x-178 : width-188,355,hx,hy,alpha,dt);
+            int enabled=0;
+            for(Module m:visibleModules) if(m.isEnabled()) enabled++;
+            String count=PulseLocalization.ui("Включено  ","Enabled  ")+enabled+" / "+visibleModules.size();
+            MenuFrame.label(ctx,count,x+184+ctx.measureText(listTitle(),10.5f),y+67,8.5f,
+                    ColorUtil.scaleAlpha(scheme.primary(),alpha));
+            if(split) {
+                ctx.fillRect(divider,y+92,.6f,339,edge);
+                if(expandedModule!=null) renderInspector(ctx,scheme,divider+12,y+89,right-divider-34,345,hx,hy,alpha,dt);
+                else renderPreview(ctx,scheme,divider+7,y+86,right-divider-22,350,alpha,hx,true);
             }
         }
-        ctx.fillRoundedRect(side,y+408,210,32,8,ColorUtil.scaleAlpha(scheme.onSurface(),.055f*alpha));
-        ctx.strokeRoundedRect(side,y+408,210,32,8,.65f,edge);
-        ThemeEmblemRenderer.drawClientAvatarBadge(ctx,scheme,side+6,y+413,22,10,alpha);
-        String user=minecraft.player==null?"WorkutaDLC":minecraft.player.getName().getString();
-        ctx.drawBoldText(ctx.truncateText(user,140,10,true),side+35,y+412,10,ColorUtil.scaleAlpha(scheme.onSurface(),alpha));
-        MenuFrame.label(ctx,"WorkutaDLC  /  Fabric 26.3",side+35,y+431,7.5f,ColorUtil.scaleAlpha(scheme.primary(),alpha));
-        ctx.drawIcon(PulseIcon.MISC,side+193,y+424,13,ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha));
-        hitRects.add(new HitRect(side,y+408,210,32,()->minecraft.gui.setScreen(profile(this)),null));
         Iterator<RippleEffect> it = ripples.iterator();
         while (it.hasNext()) {
             RippleEffect r = it.next();
@@ -891,7 +885,7 @@ public final class PulseClickGuiScreen extends Screen {
         }
         if (profilesOpen) {
             hitRects.clear();
-            renderProfiles(ctx, scheme, x+12, y+47, 234, 393, mx, my, alpha);
+            renderProfiles(ctx, scheme, x+168, y+47, 234, 393, mx, my, alpha);
         }
     }
 
@@ -988,74 +982,69 @@ public final class PulseClickGuiScreen extends Screen {
     private boolean favoritesOnly;
     private float inspectorScroll, inspectorLimit;
 
-    private void renderDock(PulseDrawContext ctx,M3ColorScheme s,float x,float y,float w,
-                            float mx,float my,float a,float dt) {
+    private void renderSidebar(PulseDrawContext ctx,M3ColorScheme s,float x,float y,
+                               float mx,float my,float a,float dt) {
         var theme=M3ThemeManager.getInstance();
-        int ink=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
         int accent=ColorUtil.scaleAlpha(s.primary(),a);
-        ctx.fillRoundedRect(x,y,w,35,10,ColorUtil.scaleAlpha(s.onSurface(),.046f*a));
-        ctx.strokeRoundedRect(x,y,w,35,10,.65f,ColorUtil.scaleAlpha(s.onSurface(),.08f*a));
-        boolean overTheme=mx>=x && mx<x+39 && my>=y && my<y+35;
-        float hover=updateUiHover("dock:theme",overTheme,dt);
-        float day=updateUiActive("dock:day",!theme.isDarkMode(),dt);
-        ctx.fillRoundedRect(x+5,y+3,30,29,8,ColorUtil.scaleAlpha(s.primary(),a*(.06f+.13f*hover)));
-        ctx.strokeRoundedRect(x+5,y+3,30,29,8,.6f,ColorUtil.scaleAlpha(s.onSurface(),a*(.08f+.09f*hover)));
-        int tone=ColorUtil.lerp(s.onSurface(),s.primary(),hover);
-        if(day<1) ctx.drawIcon(PulseIcon.MOON,x+20,y+17-5*day,15+hover*2-4*day,ColorUtil.scaleAlpha(tone,a*(1-day)));
-        if(day>0) ctx.drawIcon(PulseIcon.SUN,x+20,y+17+5*(1-day),11+day*4+hover*2,ColorUtil.scaleAlpha(tone,a*day));
-        if(overTheme) {
-            String hint=theme.isDarkMode()?PulseLocalization.ui("Светлая тема","Light mode"):PulseLocalization.ui("Тёмная тема","Dark mode");
-            float length=ctx.measureText(hint,9)+16;
-            ctx.fillRoundedRect(x,y-26,length,21,6,ColorUtil.scaleAlpha(s.surfaceContainerHighest(),a));
-            ctx.drawCenteredText(hint,x+length/2,y-15,9,ink,false);
-        }
-        hitRects.add(new HitRect(x,y,39,35,()->{
+        int rail=ColorUtil.lerp(0xff08090d,0xfffafafd,lightness(s));
+        ctx.fillRoundedRect(x,y,156,452,16,0,0,16,ColorUtil.scaleAlpha(rail,.87f*a));
+        ThemeEmblemRenderer.drawW(ctx,s,x+31,y+28,31,a);
+        ctx.drawBoldText("WorkutaDLC",x+54,y+15,12.5f,ink);
+        MenuFrame.label(ctx,"Fabric  /  26.3",x+54,y+37,8.6f,muted);
+        MenuFrame.label(ctx,PulseLocalization.ui("Функции","Modules"),x+16,y+66,10,muted);
+
+        boolean fav=favoritesOnly && activeTab!=NavTab.COSMETICS;
+        float hover=updateUiHover("rail:theme",Math.abs(mx-x-107)<12 && Math.abs(my-y-66)<12,dt);
+        float day=updateUiActive("rail:day",!theme.isDarkMode(),dt);
+        int tone=ColorUtil.lerp(muted,accent,hover);
+        if(day<1) ctx.drawIcon(PulseIcon.MOON,x+107,y+66-4*day,13+hover*2,ColorUtil.scaleAlpha(tone,1-day));
+        if(day>0) ctx.drawIcon(PulseIcon.SUN,x+107,y+70-4*day,13+hover*2,ColorUtil.scaleAlpha(tone,day));
+        hitRects.add(new HitRect(x+95,y+54,24,24,()->{
             theme.toggleDarkMode();
-            themeWaveX = x + 20;
-            themeWaveY = y + 17;
-            themeWaveColor = theme.getScheme().surface();
-            themeWaveProgress = 0.0f;
+            themeWaveX=x+107;
+            themeWaveY=y+66;
+            themeWaveColor=theme.getScheme().surface();
+            themeWaveProgress=0;
             PulseConfig.getInstance().markDirty();
             playUiClick();
         },null));
-        boolean fav=favoritesOnly && activeTab!=NavTab.COSMETICS;
-        star(ctx,x+55,y+17,fav?accent:ink,fav);
-        int count=PulseConfig.getInstance().favoriteCount();
-        if(count>0) {
-            ctx.fillCircle(x+64,y+8,6,accent);
-            ctx.drawCenteredText(count>99?"99+":String.valueOf(count),x+64,y+8,6,ColorUtil.scaleAlpha(s.onPrimary(),a),true);
-        }
-        hitRects.add(new HitRect(x+39,y,34,35,()->{
+        float hot=updateUiHover("rail:fav",Math.abs(mx-x-134)<12 && Math.abs(my-y-66)<12,dt);
+        star(ctx,x+134,y+66-hot,ColorUtil.lerp(muted,accent,fav?1:hot),fav);
+        hitRects.add(new HitRect(x+122,y+54,24,24,()->{
             switchTab(activeTab==NavTab.COSMETICS?lastActiveTab:activeTab);
             favoritesOnly=!fav;
             targetScroll=0;
             scrollAnim.snapTo(0);
         },null));
+
         if(!railReady) { railSlide.snapTo(activeTab.ordinal()); railReady=true; }
         railSlide.setTarget(activeTab.ordinal());
-        float first=x+107, step=48;
-        float pos=first+step*railSlide.update(dt);
+        float pos=y+98+32*railSlide.update(dt);
         if(!fav && searchQuery.isBlank()) {
-            ctx.fillRoundedRect(pos-18,y+3,36,28,8,ColorUtil.scaleAlpha(s.primary(),.12f*a));
-            ctx.fillPill(pos-7,y+33,14,2,accent);
+            ctx.fillRoundedRect(x+9,pos-14,138,28,8,ColorUtil.scaleAlpha(s.primary(),.16f*a));
+            ctx.fillPill(x+9,pos-7,2.4f,14,accent);
         }
         for(var tab:RAIL_TABS) {
-            float cx=first+step*tab.ordinal();
-            boolean over=Math.abs(mx-cx)<step/2 && my>=y && my<y+35;
+            float cy=y+98+32*tab.ordinal();
+            boolean over=mx>=x+9 && mx<x+147 && Math.abs(my-cy)<15;
             float t=updateUiHover(tab.name(),over,dt);
-            int color=tab==activeTab && !fav ? accent:ink;
-            ctx.drawIcon(tab.icon,cx,y+17-2*t,15+t,color);
-            hitRects.add(new HitRect(cx-step/2,y,step,35,()->switchTab(tab),null));
-            if(over) {
-                float tw=ctx.measureText(tab.getTitle(),9)+18;
-                ctx.fillRoundedRect(cx-tw/2,y-26,tw,22,6,ColorUtil.scaleAlpha(s.surfaceContainerHighest(),a));
-                ctx.drawCenteredText(tab.getTitle(),cx,y-15,9,ColorUtil.scaleAlpha(s.onSurface(),a),false);
-            }
+            float active=updateUiActive("rail:"+tab.name(),tab==activeTab && !fav && searchQuery.isBlank(),dt);
+            ctx.fillRoundedRect(x+9,cy-14,138,28,8,ColorUtil.scaleAlpha(s.onSurface(),t*.055f*a));
+            ctx.drawIcon(tab.icon,x+26+t,cy,13+t,ColorUtil.lerp(muted,accent,active));
+            MenuFrame.label(ctx,tab.getTitle(),x+40+t*2,cy,11.7f,ColorUtil.lerp(muted,ink,Math.max(t,active)));
+            hitRects.add(new HitRect(x+9,cy-15,138,30,()->switchTab(tab),null));
         }
-        String label=listTitle();
-        MenuFrame.label(ctx,ctx.truncateText(label,92,9,false),x+384,y+17,9,ink);
-        ctx.drawIcon(PulseIcon.APPEARANCE,x+w-17,y+17,14,ink);
-        hitRects.add(new HitRect(x+w-34,y,34,35,()->minecraft.gui.setScreen(profile(this)),null));
+
+        float profileHover=updateUiHover("rail:profile",mx>=x+9 && mx<x+147 && my>=y+399 && my<y+444,dt);
+        ctx.fillRoundedRect(x+9,y+399,138,45,9,ColorUtil.scaleAlpha(s.onSurface(),(.05f+.06f*profileHover)*a));
+        ThemeEmblemRenderer.drawClientAvatarBadge(ctx,s,x+14,y+410,23,11,a);
+        String user=minecraft.player==null?"WorkutaDLC":minecraft.player.getName().getString();
+        MenuFrame.label(ctx,ctx.truncateText(user,79,10.6f,false),x+44,y+416,10.6f,ink);
+        MenuFrame.label(ctx,PulseLocalization.ui("Интерфейс","Interface"),x+44,y+430,8.4f,muted);
+        ctx.drawIcon(PulseIcon.APPEARANCE,x+133,y+421,12+profileHover,muted);
+        hitRects.add(new HitRect(x+9,y+399,138,45,()->minecraft.gui.setScreen(profile(this)),null));
     }
 
     private static void star(PulseDrawContext ctx,float x,float y,int color,boolean filled) {
@@ -1320,40 +1309,9 @@ public final class PulseClickGuiScreen extends Screen {
         playUiClick();
     }
 
-    private void quickPalette(PulseDrawContext ctx, M3ColorScheme scheme, float x, float y, float w,
-                              float mx, float my, float alpha, float dt) {
-        M3ThemeManager theme = M3ThemeManager.getInstance();
-        int ink = ColorUtil.scaleAlpha(scheme.onSurface(),alpha);
-        int muted = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
-        ctx.fillRoundedRect(x,y,w,82,10,ColorUtil.scaleAlpha(scheme.primary(),.075f*alpha));
-        ctx.strokeRoundedRect(x,y,w,82,10,.65f,ColorUtil.scaleAlpha(scheme.primary(),.21f*alpha));
-        ctx.drawGlassSheen(x,y,w,82,10,.54f*alpha);
-        MenuFrame.label(ctx,PulseLocalization.ui("Тема","Theme"),x+11,y+14,9,muted);
-        float hover = updateUiHover("palette:edit", mx>=x && mx<x+w && my>=y && my<y+43,dt);
-        ctx.drawIcon(PulseIcon.MISC,x+w-15,y+15,11+hover*2,ColorUtil.scaleAlpha(scheme.primary(),alpha));
-        String title = theme.isCustomThemeActive() ? PulseLocalization.ui("Своя палитра","Custom palette") : theme.getActiveThemeDisplayName();
-        ctx.drawBoldText(ctx.truncateText(title,w-20,11,true),x+10,y+25,11,ink);
-        hitRects.add(new HitRect(x,y,w,43,()->minecraft.gui.setScreen(profile(this)),null));
-        float pitch=(w-14)/QUICK_THEMES.length;
-        for (int j=0; j<QUICK_THEMES.length; j++) {
-            var preset=QUICK_THEMES[j];
-            float cx=x+7+(j+.5f)*pitch, cy=y+60;
-            boolean over=Math.abs(cx-mx)<pitch*.5f && Math.abs(my-cy)<13;
-            float t=updateUiHover(preset.name(),over,dt);
-            float selected=updateUiActive(preset.name(),!theme.isCustomThemeActive() && theme.getPreset()==preset,dt);
-            ctx.fillCircle(cx,cy-2*t,5.6f+t,ColorUtil.scaleAlpha(preset.getSeedColor(),alpha));
-            if(selected>.01f) ctx.strokeCircle(cx,cy-2*t,8+t,.9f,ColorUtil.scaleAlpha(ink,selected));
-            hitRects.add(new HitRect(cx-pitch/2,cy-13,pitch,26,()->{
-                theme.setPreset(preset);
-                PulseConfig.getInstance().markDirty();
-                playUiClick();
-            },null));
-        }
-    }
-
     private void rememberCategoryScroll() {
         if (dialog==null && !favoritesOnly && searchQuery.isBlank() && filter==ModuleFilter.ALL)
-            lastScrollByTab.put(activeTab, targetScroll);
+            lastScrollByTab.put(activeTab, singleColumn ? gridScroll : targetScroll);
     }
 
     private void switchTab(NavTab tab) {
@@ -1368,6 +1326,8 @@ public final class PulseClickGuiScreen extends Screen {
         if(tab!=NavTab.COSMETICS) lastActiveTab=tab;
         searchQuery = "";
         searchFocused = configInputFocused = false;
+        expandedModule=null;
+        singleColumn=false;
         targetScroll = lastScrollByTab.getOrDefault(tab, 0f);
         scrollAnim.snapTo(targetScroll);
         tabEnterAnim.snapTo(0);
@@ -1430,7 +1390,8 @@ public final class PulseClickGuiScreen extends Screen {
         float pad = 9.0f;
         float cy = y + 27;
         float right = x + w - 12;
-        float profileW = Math.min(columnsVisible()?144:122, Math.max(32, w - (searchFocused || !searchQuery.isEmpty() ? 205 : 99)));
+        float profileLimit = columnsVisible() ? 144 : frostLayout() ? 148 : 132;
+        float profileW = Math.min(profileLimit, Math.max(32, w - (searchFocused || !searchQuery.isEmpty() ? 205 : 99)));
         float profileX = x + pad;
         ConfigManager cm = ConfigManager.getInstance();
         String name = cm.getActiveConfigName();
@@ -1455,14 +1416,14 @@ public final class PulseClickGuiScreen extends Screen {
         searchFocusAnim.setTarget(searchFocused || !searchQuery.isEmpty() ? 1.0f : 0.0f);
         float sf = Mth.clamp(searchFocusAnim.update(dt), 0.0f, 1.0f);
         float maxSearch = Math.max(27, right - profileX - profileW - 15);
-        float minSearch = Math.min(columnsVisible()?157f:142f,maxSearch);
+        float minSearch = Math.min(157f,maxSearch);
         float searchW = Mth.lerp(Mth.clamp(sf, 0, 1), minSearch, Math.min(180.0f, maxSearch));
         float searchH = 27.0f;
         float searchX = right - 6.0f - searchW;
         float searchY = cy - searchH * 0.5f;
         if (!columnsVisible()) {
             float gap = searchX-profileX-profileW;
-            float fw = Math.min(226,gap-24);
+            float fw = Math.min(240,gap-24);
             renderFilter(ctx,scheme,profileX+profileW+(gap-fw)/2,cy,fw,mx,my,alpha,dt);
         }
         boolean searchHovered = mx >= searchX && mx <= searchX + searchW && my >= searchY && my <= searchY + searchH;
@@ -1718,24 +1679,47 @@ public final class PulseClickGuiScreen extends Screen {
                 });
     }
 
-    record ModuleGrid(int columns, int expanded, float extra) {
+    record ModuleGrid(int columns, int expanded, float extra, float[] offsets, float[] heights) {
+        ModuleGrid(int columns,int expanded,float extra) {
+            this(columns,expanded,extra,null,null);
+        }
+        float drawer(int index) {
+            return heights==null?(index==expanded?extra:0):heights[index];
+        }
         static ModuleGrid fit(float width, int expanded, float extra) {
             return new ModuleGrid(width >= 410 ? 2 : 1, expanded, extra);
         }
 
         float top(int index) {
+            if(offsets!=null) return offsets[index];
             boolean follows = expanded >= 0 && index > expanded && index % columns == expanded % columns;
-            return 6 + index / columns * 35 + (follows ? extra : 0);
+            return 6 + index / columns * (columns==3?43:35) + (follows ? extra : 0);
         }
 
         float height(int count) {
             if (count == 0) return 100;
             float bottom = 0;
             for (int i = Math.max(0, count - columns); i < count; i++) {
-                bottom = Math.max(bottom, top(i) + 35 + (i == expanded ? extra : 0));
+                bottom = Math.max(bottom, top(i) + (columns==3?43:35) + drawer(i));
             }
             return bottom;
         }
+    }
+
+    // Each column may retain its own open cards, even when a neighbour changes height.
+    private final java.util.Set<Module> pinned=new java.util.HashSet<>();
+    private float[] frostOffsets=new float[0], frostHeights=new float[0];
+    private ModuleGrid frostGrid(List<Module> modules,int expanded,float dt) {
+        if(frostOffsets.length<modules.size()) {
+            frostOffsets=new float[modules.size()];
+            frostHeights=new float[modules.size()];
+        }
+        for(int i=0;i<modules.size();i++) {
+            Module m=modules.get(i);
+            frostOffsets[i]=i<3?6:frostOffsets[i-3]+43+frostHeights[i-3];
+            frostHeights[i]=i==expanded?expansionHeight:pinned.contains(m)?40+computeDrawerHeight(m,dt):0;
+        }
+        return new ModuleGrid(3,expanded,expansionHeight,frostOffsets,frostHeights);
     }
 
     private void renderContent(
@@ -1773,8 +1757,33 @@ public final class PulseClickGuiScreen extends Screen {
                 modules = filteredModules;
             }
             visibleModules=modules;
-            var grid = ModuleGrid.fit(w,-1,0);
+            boolean frost=frostLayout() && w>=560;
+            int expanded=frost && expandedModule!=null?modules.indexOf(expandedModule):-1;
+            var grid = frost?frostGrid(modules,expanded,dt):ModuleGrid.fit(w,-1,0);
             float limit = Math.max(0, grid.height(modules.size()) - h);
+            if(singleColumn != (grid.columns()==1)) {
+                singleColumn=grid.columns()==1;
+                if(singleColumn) gridScroll=targetScroll;
+                targetScroll=Math.min(limit,singleColumn?gridScroll*2:gridScroll);
+                scrollAnim.snapTo(targetScroll);
+                scroll=targetScroll;
+                startY=y+cascadeSlide-scroll;
+            }
+            if(focusExpanded && frost && expanded>=0) {
+                float top=grid.top(expanded)-5;
+                targetScroll=Mth.clamp(targetScroll,Math.min(limit,Math.max(0,top+Math.min(h,expansionHeight+44)-h)),Math.min(limit,top));
+                scrollAnim.setTarget(targetScroll);
+                focusExpanded=expansion.getValue()<.94f;
+            }
+            if(focusExpanded && singleColumn) {
+                int index=modules.indexOf(selectedModule);
+                if(index>=0) {
+                    float top=grid.top(index);
+                    targetScroll=Mth.clamp(targetScroll,Math.max(0,top+35-h),Math.min(limit,top-5));
+                    scrollAnim.setTarget(targetScroll);
+                }
+                focusExpanded=false;
+            }
             // A collapsing dropdown can shrink faster than the scroll spring.
             if (scroll > limit) {
                 scrollAnim.snapTo(limit);
@@ -1863,13 +1872,67 @@ public final class PulseClickGuiScreen extends Screen {
             float delay=.30f*Mth.clamp((y+grid.top(index)-viewTop)/(viewBottom-viewTop),0,1);
             float shown=Mth.clamp((entrance-delay)/(1-delay),0,1);
             float top=y+grid.top(index)+(1-shown)*delay*24;
-            if(top>=viewBottom || top+30<=viewTop) continue;
+            boolean inline=columns==3 && grid.drawer(index)>0;
+            if(top>=viewBottom || top+(columns==3?38:30)+(inline?grid.drawer(index):0)<=viewTop) continue;
             float left=x+index%columns*(cardWidth+9);
-            renderModuleCard(ctx,scheme,modules.get(index),left,top,cardWidth,mx,
+            if(columns==3) {
+                if(top+38>viewTop) renderFrostCard(ctx,scheme,modules.get(index),left,top,cardWidth,mx,
+                        my>=viewTop && my<viewBottom?my:-10000,alpha*shown,dt);
+                if(inline) {
+                    ctx.endRowBatch();
+                    boolean live=index==grid.expanded();
+                    renderDrawer(ctx,scheme,left,top+39,cardWidth,viewTop,viewBottom,mx,my,alpha*shown,dt,
+                            modules.get(index),grid.drawer(index),live?expansion.getValue():1,!live || selectedModule!=null);
+                    ctx.beginRowBatch();
+                }
+            } else renderModuleCard(ctx,scheme,modules.get(index),left,top,cardWidth,mx,
                     my>=viewTop && my<viewBottom ? my : -10000,alpha*shown,dt);
         }
         ctx.endRowBatch();
         return y + grid.height(modules.size());
+    }
+
+    private void renderFrostCard(PulseDrawContext ctx,M3ColorScheme s,Module m,float x,float y,
+                                 float w,float mx,float my,float a,float dt) {
+        boolean over=mx>=x && mx<x+w && my>=y && my<y+37;
+        if(over) hoveredModule=m;
+        boolean selected=selectedModule==m || pinned.contains(m);
+        float focus=updateUiHover(m.getId(),over,dt);
+        float on=updateUiActive(m.getId(),selected || m.isEnabled(),dt);
+        float cy=y+11.5f-focus*.6f;
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),.94f*a);
+        int accent=ColorUtil.scaleAlpha(ColorUtil.lerp(s.onSurface(),s.primary(),on),a);
+        ctx.fillRoundedRectGradientV(x,y,w,37,6,ColorUtil.scaleAlpha(s.onSurface(),(.079f+.044f*focus)*a),
+                ColorUtil.scaleAlpha(s.primary(),(.045f+.063f*on)*a));
+        ctx.strokeRoundedRect(x,y,w,37,6,.68f,ColorUtil.scaleAlpha(accent,.14f+.27f*focus+.25f*on));
+        ModuleIcons.draw(ctx,m.getId(),x+11,cy,11+focus,accent);
+        ctx.drawBoldText(ctx.truncateText(m.getName(),w-95,9.5f,true),x+21,cy-6,9.5f,ink);
+        MenuFrame.label(ctx,ctx.truncateText(PulseLocalization.moduleSummary(m),w-14,8.35f,false),x+8,y+27,8.35f,muted);
+        ctx.drawIcon(selected?PulseIcon.CHEVRON_UP:PulseIcon.CHEVRON_DOWN,x+w-69,cy,9,muted);
+        boolean saved=PulseConfig.getInstance().isFavorite(m.getId());
+        star(ctx,x+w-35,cy,saved?accent:muted,saved);
+        if(listeningModule==m || m.getBind().isBound()) {
+            String key=listeningModule==m?"...":m.getBind().getCompactLabel();
+            ctx.drawCenteredText(ctx.truncateText(key,19,7,false),x+w-52,cy,7,accent,true);
+        } else ctx.drawIcon(PulseIcon.KEYBINDS,x+w-52,cy,10,muted);
+        renderM3Switch(ctx,s,x+w-24,cy-5.8f,19,11.6f,Mth.clamp(m.getToggleAnim().getValue(),0,1),mx,my,a);
+        Runnable open=()->{
+            if(selectedModule!=null && selectedModule!=m) pinned.add(selectedModule);
+            pinned.remove(m);
+            if(selected) {
+                expandedModule=m;
+                expansion.snapTo(1);
+                var remaining=new java.util.HashSet<>(pinned);
+                selectModule(null);
+                pinned.addAll(remaining);
+            } else selectModule(m);
+            playUiClick();
+        };
+        hitRects.add(new HitRect(x,y,w,37,m::toggle,open,()->listenForBind(m)));
+        hitRects.add(new HitRect(x+w-77,y,16,22,open,null));
+        hitRects.add(new HitRect(x+w-61,y,18,22,()->listenForBind(m),null));
+        hitRects.add(new HitRect(x+w-43,y,16,22,()->toggleFavorite(m),null));
     }
 
     private void renderModuleCard(PulseDrawContext ctx, M3ColorScheme s, Module module,
@@ -1882,51 +1945,49 @@ public final class PulseClickGuiScreen extends Screen {
         float cy = y + 15;
         float focus = updateUiHover(module.getId(), hover, dt);
         float active = updateUiActive(module.getId(), selected || module.isEnabled(), dt);
-        float reveal = selected ? Mth.clamp(expansion.getValue(),0,1) : 0;
-        int base=ColorUtil.lerp(0xFF1D1D20,0xFFFFFFFF,lightness(s));
-        y-=focus*.85f;
-        cy=y+15;
-        int fill=ColorUtil.lerp(base,s.onSurface(),.036f*active+.04f*focus);
-        ctx.fillRoundedRectGradientV(x,y,w,30,8,ColorUtil.scaleAlpha(ColorUtil.lerp(fill,s.onSurface(),.022f),alpha),
-                ColorUtil.scaleAlpha(fill,alpha));
-        ctx.strokeRoundedRect(x,y,w,30,8,.7f,ColorUtil.scaleAlpha(
-                ColorUtil.lerp(s.onSurface(),s.primary(),reveal),alpha*(.092f+.115f*focus+.35f*reveal)));
         int ink=ColorUtil.scaleAlpha(s.onSurface(),alpha);
-        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),alpha*.92f);
-        ModuleIcons.draw(ctx,module.getId(),x+14,cy,12+focus,ColorUtil.scaleAlpha(
-                ColorUtil.lerp(s.onSurface(),s.primary(),active),alpha));
-        float tw=w-129;
-        ctx.drawBoldText(ctx.truncateText(module.getName(),tw,10.2f,true),x+26,y+2,10.2f,ink);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),alpha*.89f);
+        int accent=ColorUtil.scaleAlpha(s.primary(),alpha);
+        float lift=focus*.8f;
+        cy-=lift;
+        ctx.fillRoundedRect(x,y-lift,w,30,7,ColorUtil.scaleAlpha(
+                ColorUtil.lerp(s.onSurface(),s.primary(),active),alpha*(.075f*active+.06f*focus)));
+        ctx.fillRoundedRect(x+5,cy-10,20,20,6,ColorUtil.scaleAlpha(
+                ColorUtil.lerp(s.onSurface(),s.primary(),active),alpha*(.059f+.11f*active)));
+        ModuleIcons.draw(ctx,module.getId(),x+15,cy,13+focus,ColorUtil.lerp(muted,accent,active));
+        float tw=w-135;
+        ctx.drawBoldText(ctx.truncateText(module.getName(),tw,10.6f,true),x+32,cy-12,10.6f,ink);
         MenuFrame.label(ctx,ctx.truncateText(PulseLocalization.moduleSummary(module),tw,8.2f,false),
-                x+26,y+22,8.2f,muted);
-        var config=PulseConfig.getInstance();
-        boolean saved=config.isFavorite(module.getId());
-        float sx=x+w-94, bx=x+w-81;
+                x+32,cy+7,8.2f,muted);
+        boolean saved=PulseConfig.getInstance().isFavorite(module.getId());
+        float sx=x+w-94, bx=x+w-65;
         float fav=updateUiActive("fav:"+module.getId(),saved,dt);
         float hot=updateUiHover("star:"+module.getId(),Math.abs(mx-sx)<9 && hover,dt);
-        star(ctx,sx,cy-hot,ColorUtil.scaleAlpha(ColorUtil.lerp(s.onSurfaceVariant(),s.primary(),Math.max(hot,fav)),
-                alpha*(.44f+.56f*Math.max(fav,hot))),saved);
+        star(ctx,sx,cy-hot,ColorUtil.scaleAlpha(ColorUtil.lerp(muted,accent,Math.max(hot,fav)),
+                Math.max(fav,focus)),saved);
+        ctx.drawIcon(selected?PulseIcon.CHEVRON_UP:PulseIcon.CHEVRON_DOWN,x+w-76,cy,9+focus,accent);
         boolean listening=listeningModule==module;
-        String key=listening?formatListeningLabel("..."):module.getBind().isBound()?
-                module.getBind().getCompactLabel():PulseLocalization.ui("Нет","None");
-        ctx.fillRoundedRect(bx,y+8,45,14,4,ColorUtil.scaleAlpha(s.shadow(),alpha*(.21f-.16f*lightness(s))));
-        ctx.strokeRoundedRect(bx,y+8,45,14,4,.65f,ColorUtil.scaleAlpha(listening?s.primary():s.onSurface(),alpha*(listening?1:.085f)));
-        ctx.drawIcon(PulseIcon.KEYBINDS,bx+8,cy,8,muted);
-        ctx.drawCenteredText(ctx.truncateText(key,28,7.5f,false),bx+28,cy,7.5f,listening?ink:muted,false);
-        renderM3Switch(ctx,s,x+w-29,y+9,21,12,Mth.clamp(module.getToggleAnim().getValue(),0,1),mx,my,alpha);
-        hitRects.add(new HitRect(x,y,w,30,module::toggle,()->{
+        if(listening || module.getBind().isBound()) {
+            String key=listening?formatListeningLabel("..."):module.getBind().getCompactLabel();
+            ctx.drawCenteredText(ctx.truncateText(key,30,8.3f,false),bx+14,cy,8.3f,listening?accent:muted,false);
+        } else if(focus>.01f) {
+            ctx.drawIcon(PulseIcon.KEYBINDS,bx+14,cy,11,ColorUtil.scaleAlpha(muted,focus));
+        }
+        renderM3Switch(ctx,s,x+w-31,cy-8,24,16,Mth.clamp(module.getToggleAnim().getValue(),0,1),mx,my,alpha);
+        Runnable settings=()->{
             selectModule(selected?null:module);
             playUiClick();
-        },()->listenForBind(module)));
+        };
+        hitRects.add(new HitRect(x,y,w,30,module::toggle,settings,()->listenForBind(module)));
         hitRects.add(new HitRect(sx-9,y,18,30,()->toggleFavorite(module),null));
-        hitRects.add(new HitRect(bx,y+4,45,22,()->listenForBind(module),null));
+        hitRects.add(new HitRect(x+w-85,y,19,30,settings,null));
+        hitRects.add(new HitRect(bx,y+4,30,22,()->listenForBind(module),null));
     }
 
     private void selectModule(Module module) {
+        if(module==null || !frostLayout()) pinned.clear();
         inspectorScroll=inspectorLimit=0;
         inspectorMotion.snapTo(0);
-        lastDetail=null;
-        detailMotion.snapTo(0);
         selectedModule = module;
         if(module!=null) {
             if(expandedModule!=module) expansion.snapTo(0);
@@ -1934,7 +1995,7 @@ public final class PulseClickGuiScreen extends Screen {
         }
         focusExpanded=module!=null;
         expansion.setTarget(module==null?0:1);
-        if (module != null && switch (module.getId()) {
+        if (module != null && !frostLayout() && switch (module.getId()) {
             case "target_esp", "entity_esp", "name_tags", "arrows" -> true;
             default -> false;
         }) {
@@ -1960,21 +2021,29 @@ public final class PulseClickGuiScreen extends Screen {
     private String openMode;
     private Module selectedModule, expandedModule;
     private boolean focusExpanded;
+    private boolean singleColumn;
+    private float gridScroll;
     private final SpringAnimation expansion=new SpringAnimation(0,GLIDE);
     private float expansionHeight;
 
     private void updateExpansion(float dt) {
         float t=Mth.clamp(expansion.update(dt),0,1);
         if(selectedModule==null && t<.002f) expandedModule=null;
-        expansionHeight = expandedModule==null || !columnsVisible() ? 0 : (40+computeDrawerHeight(expandedModule,dt))*t;
+        expansionHeight = expandedModule==null || !(columnsVisible() || frostLayout()) ? 0 : (40+computeDrawerHeight(expandedModule,dt))*t;
     }
 
     private void renderInline(PulseDrawContext ctx,M3ColorScheme s,float x,float y,float w,
                               float viewTop,float viewBottom,float mx,float my,float a,float dt) {
-        float h=expansionHeight-3, top=Math.max(viewTop,y), bottom=Math.min(viewBottom,y+h);
-        if(bottom-top<1 || expandedModule==null) return;
-        Module module=expandedModule;
-        float alpha=a*Mth.clamp(expansion.getValue(),0,1);
+        if(expandedModule!=null) renderDrawer(ctx,s,x,y,w,viewTop,viewBottom,mx,my,a,dt,
+                expandedModule,expansionHeight,expansion.getValue(),selectedModule!=null);
+    }
+
+    private void renderDrawer(PulseDrawContext ctx,M3ColorScheme s,float x,float y,float w,
+                              float viewTop,float viewBottom,float mx,float my,float a,float dt,
+                              Module module,float height,float reveal,boolean interactive) {
+        float h=height-3, top=Math.max(viewTop,y), bottom=Math.min(viewBottom,y+h);
+        if(bottom-top<1) return;
+        float alpha=a*Mth.clamp(reveal,0,1);
         int start=hitRects.size();
         ctx.pushScissor(x,top,w,bottom-top);
         float opacity = M3ThemeManager.getInstance().getEffectiveMenuSurfaceAlpha();
@@ -2006,7 +2075,7 @@ public final class PulseClickGuiScreen extends Screen {
             sy=renderSettingRow(ctx,s,module.getId(),setting,x+8,sy,w-16,mx,my,alpha,dt,top,bottom);
         }
         ctx.popScissor();
-        if(selectedModule==null) hitRects.subList(start,hitRects.size()).clear();
+        if(!interactive) hitRects.subList(start,hitRects.size()).clear();
         else clipHitRects(start,x,top,x+w,bottom);
     }
 
@@ -2076,8 +2145,16 @@ public final class PulseClickGuiScreen extends Screen {
         }
         return switch (setting) {
             case BooleanSetting bs -> {
-                MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.settingLabel(bs.getName()), w - 40, 11.5f, false),
-                        x, y + 18, 11.5f, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
+                String label=PulseLocalization.settingLabel(bs.getName());
+                int ink=ColorUtil.scaleAlpha(scheme.onSurface(),alpha);
+                if ((columnsVisible() || frostLayout()) && ctx.measureText(label,10)>w-35) {
+                    var lines=wrapDescription(label,w-35,line->ctx.measureText(line,9));
+                    if(!lines.isEmpty()) MenuFrame.label(ctx,lines.getFirst(),x,y+12,9,ink);
+                    if(lines.size()>1) MenuFrame.label(ctx,ctx.truncateText(String.join(" ",lines.subList(1,lines.size())),w-35,9,false),x,y+23,9,ink);
+                } else {
+                    float size=columnsVisible() || frostLayout()?10:11.5f;
+                    MenuFrame.label(ctx,ctx.truncateText(label,w-35,size,false),x,y+18,size,ink);
+                }
                 SpringAnimation anim = booleanAnims.computeIfAbsent(moduleId + ":" + bs.getName(),
                         _ -> new SpringAnimation(bs.get() ? 1.0f : 0.0f, SpringAnimation.SPATIAL_FAST));
                 anim.setTarget(bs.get() ? 1.0f : 0.0f);
@@ -2860,9 +2937,9 @@ public final class PulseClickGuiScreen extends Screen {
 
         ctx.drawBoldText(PulseLocalization.ui("Вид меню","Menu layout"),x,curY,11,ColorUtil.scaleAlpha(scheme.onSurface(),alpha));
         curY+=17;
-        float layoutWidth=(w-6)/2;
+        float layoutWidth=(w-12)/3;
         for(var opt:M3ThemeManager.ClickLayout.values()) {
-            String title=opt==M3ThemeManager.ClickLayout.CLASSIC ? PulseLocalization.ui("Классика","Classic")
+            String title=opt==M3ThemeManager.ClickLayout.FROST?"Frost":opt==M3ThemeManager.ClickLayout.CLASSIC ? PulseLocalization.ui("Классика","Classic")
                     : PulseLocalization.ui("Панели","Panels");
             wardrobeButton(ctx,scheme,title,theme.clickLayout()==opt,x+opt.ordinal()*(layoutWidth+6),curY,
                     layoutWidth,26,mx,my,alpha,()->{
@@ -2878,6 +2955,36 @@ public final class PulseClickGuiScreen extends Screen {
                 value->theme.setClickGuiScale(50+Math.round(value*100)),
                 ()->draggingSliderKey=SCALE_SLIDER,false);
         curY+=44;
+        for(int i=0;i<4;i++) {
+            int index=i;
+            String id="winter:"+index;
+            String label=switch(i) {
+                case 0->PulseLocalization.ui("Темп анимаций","Animation speed");
+                case 1->PulseLocalization.ui("Размытие фона","Background blur");
+                case 2->PulseLocalization.ui("Сглаживание краёв","Edge softness");
+                default->PulseLocalization.ui("Снег на интерфейсе","Interface snow");
+            };
+            int current=switch(i) {
+                case 0->theme.motion();
+                case 1->theme.isBlurEnabled()?theme.getBlurStrength():0;
+                case 2->theme.edgeSoftness();
+                default->theme.snow();
+            };
+            int min=i==0?50:0, max=switch(i){case 0->175;case 1->6;case 2->7;default->100;};
+            renderExpressiveSlider(ctx,scheme,id,label,current+((i==0 || i==3)?"%":""),
+                    (current-min)/(float)(max-min),x+5,curY,w-10,mx,my,alpha,dt,viewTop,viewBottom,
+                    id.equals(draggingSliderKey),v->{
+                        int value=min+Math.round(v*(max-min));
+                        switch(index) {
+                            case 0->theme.setMotion(value);
+                            case 1->{theme.setBlurEnabled(value>0);if(value>0)theme.setBlurStrength(value);}
+                            case 2->theme.setEdgeSoftness(value);
+                            default->theme.setSnow(value);
+                        }
+                        PulseConfig.getInstance().markDirty();
+                    },()->draggingSliderKey=id,false);
+            curY+=42;
+        }
         // 1. Brightness Mode
         ctx.drawBoldText(PulseLocalization.ui("Тема и стиль", "Theme & Appearance"), x, curY, 11.0f, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
         curY += 18.0f;
@@ -3229,34 +3336,6 @@ public final class PulseClickGuiScreen extends Screen {
         return y + cardH;
     }
 
-    private void renderClickGuiSeasonalDecor(PulseDrawContext ctx, SeasonalTheme.Season season, float alpha) {
-        float lw = ctx.getLogicalWidth();
-        float lh = ctx.getLogicalHeight();
-        double t = (System.currentTimeMillis() % 120_000L) * 0.001;
-        int col1 = season == SeasonalTheme.Season.WINTER ? 0xFFE0F2FE : season.getParticlePrimaryArgb();
-        int col2 = season == SeasonalTheme.Season.WINTER ? 0xFFBAE6FD : season.getParticleSecondaryArgb();
-
-        ctx.beginSdfBatch();
-        for (int i = 0; i < 22; i++) {
-            float seed = i * 0.6180339f;
-            float baseX = ((seed * 1.73f) % 1.0f);
-            float speed = 0.022f + (i % 5) * 0.006f;
-            float y = (float) ((seed + (season == SeasonalTheme.Season.SUMMER ? -t : t) * speed) % 1.0);
-            if (y < 0.0f) y += 1.0f;
-            float sway = (float) Math.sin(t * 1.4 + i * 1.7) * 0.015f;
-            float sx = (baseX + sway) * lw;
-            float sy = y * lh;
-            float r = 1.6f + (i % 3) * 0.9f;
-            int col = ColorUtil.scaleAlpha((i % 2 == 0) ? col1 : col2, (0.28f + (i % 3) * 0.12f) * alpha);
-            if (season == SeasonalTheme.Season.SPRING || season == SeasonalTheme.Season.AUTUMN) {
-                ctx.fillRoundedRect(sx - r * 1.1f, sy - r * 0.6f, r * 2.2f, r * 1.2f, r * 0.5f, col);
-            } else {
-                ctx.fillCircle(sx, sy, r, col);
-            }
-        }
-        ctx.endSdfBatch();
-    }
-
     private float renderConfigManager(
             PulseDrawContext ctx, M3ColorScheme scheme,
             float x, float y, float w, float mx, float my, float alpha, float dt,
@@ -3523,7 +3602,7 @@ public final class PulseClickGuiScreen extends Screen {
             float mx, float my, float alpha
     ) {
         int trackBg = ColorUtil.lerp(ColorUtil.lerp(scheme.surfaceContainerHigh(),scheme.onSurface(),.065f),
-                ColorUtil.lerp(scheme.surfaceContainerHigh(),scheme.primary(),.36f),t);
+                scheme.primary(),t);
         ctx.fillPill(x, y, w, h, ColorUtil.scaleAlpha(trackBg, alpha));
         boolean hovered = mx >= x && mx <= x + w && my >= y && my <= y + h;
         float thumbSize = h * (.70f + .055f*t);
@@ -3534,10 +3613,9 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.fillCircle(thumbCx, thumbCy, h * 0.60f,
                     ColorUtil.scaleAlpha(t > 0.5f ? scheme.primary() : scheme.onSurface(), 0.12f * alpha));
         }
-        int thumbCol = ColorUtil.lerp(scheme.outline(), ColorUtil.lerp(scheme.primary(),0xFFFFFFFF,.14f), t);
+        int thumbCol = ColorUtil.lerp(scheme.outline(), 0xFFFFFFFF, t);
         if(t>.02f) ctx.fillCircle(thumbCx,thumbCy,h*.49f,ColorUtil.scaleAlpha(scheme.primary(),.15f*t*alpha));
         ctx.fillCircle(thumbCx, thumbCy, thumbSize * 0.5f, ColorUtil.scaleAlpha(thumbCol, alpha));
-        if(t<.99f) ctx.fillCircle(thumbCx+h*.21f,thumbCy-h*.05f,h*.34f,ColorUtil.scaleAlpha(trackBg,(1-t)*alpha));
     }
 
     private void renderExpressiveSlider(
@@ -3746,10 +3824,11 @@ public final class PulseClickGuiScreen extends Screen {
         if (popup) { hitRects.clear(); return true; }
         searchFocused = false;
         configInputFocused = false;
-        // Start dragging the ClickGUI window from its top header bar (54px)
+        // The narrow handle and any unused header space can move the window.
+        boolean grip = my>=lastWinY && my<=lastWinY+50;
         if (dialog == null && !columnsVisible() && button == InputConstants.MOUSE_BUTTON_LEFT
                 && mx >= lastWinX && mx <= lastWinX + lastWinW
-                && my >= lastWinY && my <= lastWinY + 54) {
+                && grip) {
             if (doubled) {
                 menuOffsetX = 0.0f;
                 menuOffsetY = 0.0f;
@@ -3782,8 +3861,12 @@ public final class PulseClickGuiScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (draggingWindow && !columnsVisible()) {
-            menuOffsetX = dragStartOffsetX + (float) (event.x() - dragStartMouseX);
-            menuOffsetY = dragStartOffsetY + (float) (event.y() - dragStartMouseY);
+            float boundX=Math.max(0,transform.cx()-lastWinW*transform.scale()/2);
+            float boundY=Math.max(0,transform.cy()-lastWinH*transform.scale()/2);
+            menuOffsetX=Mth.clamp(dragStartOffsetX+(float)(event.x()-dragStartMouseX),-boundX,boundX);
+            menuOffsetY=Mth.clamp(dragStartOffsetY+(float)(event.y()-dragStartMouseY),-boundY,boundY);
+            dragStartMouseX=event.x(); dragStartMouseY=event.y();
+            dragStartOffsetX=menuOffsetX; dragStartOffsetY=menuOffsetY;
             return true;
         }
         float mx = transform.localX(event.x());
@@ -3804,7 +3887,7 @@ public final class PulseClickGuiScreen extends Screen {
         float mx = transform.localX(mouseX);
         float my = transform.localY(mouseY);
         if (mx >= lastWinX && mx <= lastWinX + lastWinW && my >= lastWinY && my <= lastWinY + lastWinH) {
-            if(dialog==null && !columnsVisible() && mx>=lastWinX+536) {
+            if(dialog==null && !columnsVisible() && !frostLayout() && expandedModule!=null && mx>=lastWinX+inspectorDivider(lastWinW)) {
                 inspectorScroll=Mth.clamp(inspectorScroll-(float)verticalAmount*32,0,inspectorLimit);
                 inspectorMotion.setTarget(inspectorScroll);
                 return true;
@@ -3954,7 +4037,7 @@ public final class PulseClickGuiScreen extends Screen {
         }
 
         if (keyCode == InputConstants.KEY_ESCAPE) {
-            if (selectedModule != null) selectModule(null);
+            if (selectedModule != null || !pinned.isEmpty()) selectModule(null);
             else if (dialog == null && activeTab == NavTab.COSMETICS) switchTab(lastActiveTab);
             else requestClose();
             return true;

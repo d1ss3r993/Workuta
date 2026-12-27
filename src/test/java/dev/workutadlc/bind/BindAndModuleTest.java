@@ -77,8 +77,8 @@ class BindAndModuleTest {
             assertFalse(list.isEmpty(), "Expected at least 1 module in category " + category);
         }
         ModuleManager mm = ModuleManager.getInstance();
-        assertEquals(105, mm.getModules().size());
-        assertEquals(33, mm.getModules(Category.RENDER).size());
+        assertEquals(106, mm.getModules().size());
+        assertEquals(34, mm.getModules(Category.RENDER).size());
         assertNotNull(mm.getScaffold());
         assertNotNull(mm.getAimAssist());
         assertNotNull(mm.getTriggerBot());
@@ -148,7 +148,6 @@ class BindAndModuleTest {
         assertNull(mm.getById("skeleton_esp"));
         assertNotNull(mm.getAspectRatio());
         assertNotNull(mm.getEmotes());
-        assertNotNull(mm.getSoundEsp());
         assertNotNull(mm.getTntTimer());
         assertNotNull(mm.getZoom());
         assertNotNull(mm.getFuntimeHelper());
@@ -628,7 +627,7 @@ class BindAndModuleTest {
 
         // TargetESP presets in UI order
         ModuleManager mm = ModuleManager.getInstance();
-        assertEquals(List.of("Argent", "Birds", "Scan", "Cards", "Glass Trails", "Dust", "Souls", "Crystals"), mm.getTargetEsp().getStyleSetting().getModes());
+        assertEquals(List.of("Argent", "Birds", "Scan", "Cards", "Glass Trails", "Dust", "Souls", "Crystals", "Halo"), mm.getTargetEsp().getStyleSetting().getModes());
         dev.workutadlc.gui.PulseLocalization.Language prevLocLang = dev.workutadlc.gui.PulseLocalization.getLanguage();
         try {
             dev.workutadlc.gui.PulseLocalization.setLanguageQuiet(dev.workutadlc.gui.PulseLocalization.Language.RU);
@@ -734,7 +733,7 @@ class BindAndModuleTest {
         is.setEnabledQuiet(false);
 
         KillEffectModule ke = mm.getKillEffect();
-        assertEquals(15, ke.getEffectSetting().getModes().size());
+        assertEquals(23, ke.getEffectSetting().getModes().size());
 
         assertEquals("450485984333660181", DiscordRpcModule.DEFAULT_CLIENT_ID);
         var rpcLogo = new DiscordRpcModule();
@@ -1824,7 +1823,8 @@ class BindAndModuleTest {
         List<String> expectedModes = List.of(
                 "Shahed", "TCC Bus", "Prison Realm", "Singularity", "Lightning", "Shockwave",
                 "Spirit", "Burn", "Freeze", "Kneel", "Knockout", "Throw", "Telekinesis",
-                "Sky Lightning", "Soul Ascent"
+                "Sky Lightning", "Soul Ascent", "Cosmic Singularity", "Divine Wrath",
+                "Blood Nova", "Disintegration", "Feather Burst", "Ice Statue", "Ascension", "Infernal Seal"
         );
         assertEquals(expectedModes, ke.getEffectSetting().getModes());
         assertEquals("Shahed", ke.getEffectSetting().get());
@@ -1906,15 +1906,9 @@ class BindAndModuleTest {
     void auditVisualEnhancementsAndBugfixesHold() {
         ModuleManager mm = ModuleManager.getInstance();
 
-        // New visual modules: SoundESP & TNTTimer
-        dev.workutadlc.module.impl.SoundEspModule soundEsp = mm.getSoundEsp();
         dev.workutadlc.module.impl.TntTimerModule tntTimer = mm.getTntTimer();
-        assertNotNull(soundEsp);
         assertNotNull(tntTimer);
-        assertEquals(Category.RENDER, soundEsp.getCategory());
         assertEquals(Category.RENDER, tntTimer.getCategory());
-        assertTrue(soundEsp.getSettings().stream().anyMatch(s -> s.getName().equals("Max Distance")));
-        assertTrue(soundEsp.getSettings().stream().anyMatch(s -> s.getName().equals("3D Rings")));
         assertTrue(tntTimer.getSettings().stream().anyMatch(s -> s.getName().equals("Blast Ring")));
         assertTrue(tntTimer.getSettings().stream().anyMatch(s -> s.getName().equals("Creepers")));
 
@@ -2778,7 +2772,7 @@ class BindAndModuleTest {
         assertFalse(dev.workutadlc.util.SilentRotationManager.isVisualActive());
 
         // 12. Legit / Rage separation, Work In GUI, Recast keep-alive, Mace altitude, standalone AutoMace, MoveFix & Localization
-        assertEquals(72, mm.getModules(dev.workutadlc.module.ModuleTier.LEGIT).size());
+        assertEquals(73, mm.getModules(dev.workutadlc.module.ModuleTier.LEGIT).size());
         assertEquals(33, mm.getModules(dev.workutadlc.module.ModuleTier.RAGE).size());
         assertEquals(6, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.LEGIT).size());
         assertEquals(11, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.RAGE).size());
@@ -2852,7 +2846,7 @@ class BindAndModuleTest {
         assertTrue(Float.isFinite(autoMaceGlide[0]) && autoMaceGlide[1] > 30.0f);
 
         // AutoMace SpearMace mode & dash / auto-wind helpers
-        assertEquals(List.of("Auto", "SpearMace", "Elytra"), am.getModeSetting().getModes());
+        assertEquals(List.of("Auto", "SpearMace", "Elytra", "Mace Spam"), am.getModeSetting().getModes());
         assertEquals("Auto", am.getModeSetting().get());
         assertNotNull(am.getSettings().stream().filter(s -> s.getName().equals("Auto Wind")).findFirst().orElse(null));
         assertNotNull(am.getSettings().stream().filter(s -> s.getName().equals("Spear Dash")).findFirst().orElse(null));

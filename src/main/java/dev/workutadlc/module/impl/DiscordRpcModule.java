@@ -140,7 +140,7 @@ public final class DiscordRpcModule extends Module {
 
     private final ModeSetting statusMode = addSetting(new ModeSetting(
             "Status", "Presence status layout",
-            List.of("Server First", "Player First", "Minimal"), "Server First"
+            List.of("Server First", "Player First", "Minimal", "Private"), "Server First"
     ));
     private final BooleanSetting showServer = addSetting(new BooleanSetting(
             "Show Server", "Display current server IP or Singleplayer", true
@@ -351,12 +351,14 @@ public final class DiscordRpcModule extends Module {
 
     private void ipcLoop() {
         try {
+            long retryMs=2500L;
             while (running && isEnabled()) {
                 forceReconnect = false;
                 try (IpcTransport connected = openDiscordTransport()) {
                     if (connected == null) {
                         connectionStatus = "Discord не найден";
-                        sleepChecked(5000L);
+                        sleepChecked(retryMs);
+                        retryMs=Math.min(30000L,retryMs*2);
                         continue;
                     }
                     this.transport = connected;
@@ -378,6 +380,7 @@ public final class DiscordRpcModule extends Module {
                     WorkutaDLCClient.LOGGER.info("Discord RPC connected (client_id={})", clientId);
 
                     String rejectedImage = null;
+                    retryMs=2500L;
                     String lastFingerprint = null;
                     long lastPushMs = 0L;
 
@@ -388,7 +391,7 @@ public final class DiscordRpcModule extends Module {
                                 : DEFAULT_CLIENT_ID.equals(clientId) ? "grass" : null;
                         String fp = snap.fingerprint() + "|" + image;
                         long now = System.currentTimeMillis();
-                        if (!fp.equals(lastFingerprint) || now - lastPushMs >= 15_000L) {
+                        if (lastFingerprint==null || (!fp.equals(lastFingerprint) && now-lastPushMs>=2_000L) || now-lastPushMs>=60_000L) {
                             String nonce = UUID.randomUUID().toString();
                             JsonObject activity = buildActivityPayload(
                                     ProcessHandle.current().pid(),
@@ -444,7 +447,8 @@ public final class DiscordRpcModule extends Module {
                         WorkutaDLCClient.LOGGER.warn("Discord RPC loop error: {}", e.getMessage());
                         connectionStatus = "Ошибка подключения";
                         try {
-                            sleepChecked(5000L);
+                            sleepChecked(retryMs);
+                        retryMs=Math.min(30000L,retryMs*2);
                         } catch (InterruptedException ie) {
                             if (!running || !isEnabled()) {
                                 break;
@@ -484,6 +488,10 @@ public final class DiscordRpcModule extends Module {
     }
 
     private PresenceSnapshot capturePresenceSnapshotOnClientThread(Minecraft mc) {
+        if(statusMode.is("Private")) {
+            return new PresenceSnapshot("WorkutaDLC",mc!=null && mc.level!=null ? "В игре" : "Главное меню",
+                    clientLogo.get()?effectiveLogo():null, "WorkutaDLC • Fabric 26.3", null,null,showTimer.get());
+        }
         String nick = "";
         boolean inWorld = false;
         boolean singleplayer = false;

@@ -29,7 +29,7 @@ import java.util.List;
 public final class WingsModule extends Module {
     private final ModeSetting style = addSetting(new ModeSetting(
             "Style", "Wing silhouette style",
-            List.of("Angel", "Demon", "Butterfly", "Cyber"), "Angel"
+            List.of("Angel", "Demon", "Butterfly", "Cyber", "Frost", "Sakura"), "Angel"
     ));
     private final NumberSetting scale = addSetting(new NumberSetting(
             "Scale", "Overall wing span multiplier", 0.6, 1.8, 0.05, 1.15, "x"
@@ -122,6 +122,12 @@ public final class WingsModule extends Module {
                 colMid = scheme.primary();
                 colTip = ColorUtil.lerp(scheme.tertiary(), 0xFFFFFFFF, 0.30f);
             }
+            case "Frost" -> {
+                colRoot=0xff4b6bd3; colMid=0xff82ddff; colTip=0xfff6ffff;
+            }
+            case "Sakura" -> {
+                colRoot=0xff7c4184; colMid=0xffff9ac2; colTip=0xffffeedc;
+            }
             default -> {
                 colRoot = ColorUtil.lerp(0xFFF8FAFC, scheme.primary(), 0.20f);
                 colMid = ColorUtil.lerp(scheme.primary(), 0xFFFFFFFF, 0.25f);
@@ -159,6 +165,16 @@ public final class WingsModule extends Module {
                     double blade = u < 0.75 ? u * 0.52 : (1.0 - u) * 0.75 + 0.20;
                     topH = (0.08 + blade + fold * 0.15) * scale;
                     botH = (-0.18 - u * 0.14 + (i % 2 == 0 ? 0.05 : -0.05)) * scale;
+                }
+                case "Frost" -> {
+                    span+=u*u*.18*scale;
+                    topH=(.09+.78*u+.21*fold)*scale;
+                    botH=topH-(.17+.54*Math.sin(u*Math.PI)+.32*(i%3==0?1:0))*scale;
+                }
+                case "Sakura" -> {
+                    double petal=Math.pow(Math.abs(Math.sin(u*Math.PI*3)),.46);
+                    topH=(.08+.25*u+.36*petal+.19*fold)*scale;
+                    botH=(-.06-.24*petal-.22*Math.sin(Math.PI*u)+.1*fold)*scale;
                 }
                 default -> { // Angel
                     double arch = Math.sin(u * Math.PI * 0.86) * 0.52 - u * u * 0.18;

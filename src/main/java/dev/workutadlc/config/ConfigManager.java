@@ -356,6 +356,10 @@ public final class ConfigManager {
         M3ThemeManager themeMgr = M3ThemeManager.getInstance();
         themeMgr.setBlurEnabled(true);
         themeMgr.setBlurStrength(2);
+        themeMgr.setSnow(80);
+        themeMgr.setMotion(100);
+        themeMgr.setEdgeSoftness(3);
+        themeMgr.setClickLayout(M3ThemeManager.ClickLayout.FROST);
         themeMgr.setGlassStyle(true);
         themeMgr.setSurfaceAlpha(0.88f);
         themeMgr.applyFullImmediate(

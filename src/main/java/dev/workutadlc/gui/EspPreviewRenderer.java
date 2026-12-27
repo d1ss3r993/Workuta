@@ -65,6 +65,16 @@ final class EspPreviewRenderer {
         float hp=player==null?20:player.getHealth();
         float hpPct=player==null?1:Mth.clamp(hp/Math.max(1,player.getMaxHealth()),0,1);
         ctx.pushScissor(vx,vy,vw,vh);
+        float floor=boxY+boxH;
+        ctx.fillRoundedRectGradientV(vx,vy,vw,vh,9,ColorUtil.scaleAlpha(s.surface(),.15f*alpha),
+                ColorUtil.scaleAlpha(primary,.12f*alpha));
+        int grid=ColorUtil.scaleAlpha(primary,.16f*alpha);
+        for(int i=-5;i<=5;i++)
+            ctx.drawLine(cx+i*vw*.055f,floor-12,cx+i*vw*.22f,vy+vh,.65f,grid);
+        for(int i=0;i<6;i++) {
+            float gy=floor-12+i*i*2.7f;
+            ctx.drawLine(vx,gy,vx+vw,gy,.65f,grid);
+        }
         ctx.fillPill(cx-boxW*.56f,boxY+boxH+1,boxW*1.12f,4,ColorUtil.scaleAlpha(s.shadow(),alpha*.32f));
         if(espOn && esp.previewStyle().equals("Glow")) {
             ctx.drawShadow(boxX,boxY,boxW,boxH,14,16,0,ColorUtil.scaleAlpha(esp.previewColor(s),alpha*.32f));
@@ -139,7 +149,12 @@ final class EspPreviewRenderer {
             float left=cx-tw/2;
             ctx.fillRoundedRect(left,ty,tw,15,4,ColorUtil.scaleAlpha(0xff0c0e12,.91f*alpha));
             MenuFrame.label(ctx,name,left+6,ty+7.5f,9,ColorUtil.scaleAlpha(friend?0xff8bf6c4:0xffffffff,alpha));
-            MenuFrame.label(ctx,health,left+6+ctx.measureText(name,9),ty+7.5f,9,ColorUtil.scaleAlpha(0xffff777c,alpha));
+            if(!health.isEmpty()) {
+                int hpInk=ColorUtil.scaleAlpha(hpPct<.35f?s.error():s.primary(),alpha);
+                MenuFrame.label(ctx,health,left+6+ctx.measureText(name,9),ty+7.5f,9,hpInk);
+                ctx.fillPill(left+5,ty+13,tw-10,1,ColorUtil.scaleAlpha(s.onSurface(),alpha*.16f));
+                if(hpPct>0) ctx.fillPill(left+5,ty+13,(tw-10)*hpPct,1,hpInk);
+            }
             if(!star.isEmpty()) MenuFrame.label(ctx,star,left+6+ctx.measureText(name+health,9),ty+7.5f,9,ColorUtil.scaleAlpha(0xffffd66d,alpha));
             if(nameTags.previewElement("Show Armor")) {
                 int count=0;

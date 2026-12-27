@@ -13,6 +13,7 @@ layout(location = 1) in vec2 localPos;
 layout(location = 2) in vec2 halfSize;
 layout(location = 3) in vec4 cornerRadii;
 layout(location = 4) in float sdfMode;
+layout(location = 5) flat in float edgeScale;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -31,7 +32,7 @@ float sdRoundedBox(vec2 p, vec2 b, vec4 r) {
 void main() {
     vec2 b = max(halfSize, vec2(0.001));
     float d = sdRoundedBox(localPos, b, cornerRadii);
-    float aa = max(fwidth(d), 0.25);
+    float aa = max(fwidth(d), 0.25) * edgeScale;
     float halfAa = aa * 0.5;
 
     // Branchless evaluation across fill, stroke, and shadow to eliminate SIMD wave divergence on AMD/Intel

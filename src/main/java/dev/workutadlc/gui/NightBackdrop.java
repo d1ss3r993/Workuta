@@ -1,0 +1,96 @@
+package dev.workutadlc.gui;
+
+import dev.workutadlc.render.ColorUtil;
+import dev.workutadlc.render.PulseDrawContext;
+
+import java.util.Random;
+
+/** Shared night sky. Positions stay normalized through resize and GUI scale changes. */
+final class NightBackdrop {
+    private record Point(float u, float v, float depth, float phase) {}
+    private static final Point[] FIELD = new Point[320];
+    static {
+        Random random = new Random(728513);
+        for (int i=0; i<FIELD.length; i++) {
+            FIELD[i] = new Point(random.nextFloat(), random.nextFloat(), random.nextFloat(),
+                    random.nextFloat()*6.283185f);
+        }
+    }
+
+    private double time;
+    private float driftX, driftY;
+
+    void draw(PulseDrawContext ctx, float mx, float my, float dt, float alpha, boolean overlay) {
+        float w=ctx.getLogicalWidth(), h=ctx.getLogicalHeight();
+        if (w<=0 || h<=0) return;
+        time += Math.clamp(dt, 0f, .08f);
+        float follow = 1 - (float)Math.exp(-3.6 * dt);
+        if (mx>=0 && my>=0 && mx<=w && my<=h) {
+            driftX += ((.5f-mx/w)*22-driftX)*follow;
+            driftY += ((.5f-my/h)*16-driftY)*follow;
+        }
+        ctx.fillRoundedRectGradientV(0,0,w,h,0,
+                ColorUtil.scaleAlpha(0xff0d0e11,alpha*(overlay?.69f:1)),
+                ColorUtil.scaleAlpha(0xff020203,alpha*(overlay?.84f:1)));
+
+        ctx.beginMeshBatch();
+        ribbon(ctx,w,h,0,alpha);
+        ribbon(ctx,w,h,1,alpha);
+        // A short streak with a transparent tail, once per cycle.
+        float t=(float)(time%9)-3;
+        if(t>=0 && t<1) {
+            float x=w*(.87f-.28f*t), y=h*(.04f+.28f*t);
+            int c=ColorUtil.scaleAlpha(0xbbeef6ff,alpha*(float)Math.sin(t*Math.PI));
+            ctx.fillQuad(x,y,c,x+.6f,y+.9f,c,x+w*.09f,y-h*.09f+1,0x00ffffff,x+w*.09f,y-h*.09f,0x00ffffff);
+        }
+        ctx.endMeshBatch();
+
+        int count=Math.clamp((int)(w*h/2700),96,FIELD.length);
+        ctx.beginGlowBatch();
+        ctx.drawGlowOrb(w*.52f+driftX,h*.31f+driftY,w*.55f,ColorUtil.scaleAlpha(0x18c8d3e2,alpha),2.7f);
+        for(int i=0;i<count;i++) {
+            Point p=FIELD[i];
+            float x=p.u*w+driftX*p.depth, y=p.v*h+driftY*p.depth;
+            float blink=.6f+.4f*(float)Math.sin(time*(.8+p.depth)+p.phase);
+            int color=ColorUtil.scaleAlpha(0xfff1f6ff,alpha*blink*(.4f+.55f*p.depth));
+            if(i%9==0) {
+                ctx.drawGlowStar(x,y,3+5*blink,color,1.3f);
+                ctx.drawGlowOrb(x,y,13,ColorUtil.scaleAlpha(color,.18f),2);
+            } else ctx.drawGlowOrb(x,y,.9f+1.35f*p.depth,color,1.4f);
+        }
+        ctx.endGlowBatch();
+
+        ctx.beginSdfBatch();
+        int flakes=count*dev.workutadlc.theme.M3ThemeManager.getInstance().snow()/180;
+        for(int i=0;i<flakes;i++) {
+            Point p=FIELD[FIELD.length-1-i];
+            float d=p.depth*p.depth;
+            float x=p.u*(w+40)-20+driftX*d+(float)Math.sin(time*(.32+d*.31)+p.phase)*(7+d*14);
+            float y=(float)((p.v*(h+12)+time*(7+24*d))%(h+12))-6+driftY*d;
+            ctx.fillCircle(x,y,.48f+d*1.52f,ColorUtil.scaleAlpha(0xfff6f9ff,alpha*(.23f+.46f*d)));
+        }
+        ctx.endSdfBatch();
+    }
+
+    private void ribbon(PulseDrawContext ctx,float w,float h,int layer,float alpha) {
+        float prevX=0, prevY=0;
+        int previous=0;
+        float spread=h*(layer==0?.24f:.17f);
+        for(int i=0;i<=64;i++) {
+            float u=i/64f, x=u*w;
+            float y=h*((layer==0?.26f:.73f)+.14f*(float)Math.cos(u*4.4+time*.12+layer*2.5)
+                    +.04f*(float)Math.sin(u*6-time*.24))+driftY;
+            float shimmer=.58f+.4f*(float)Math.cos(u*7-time*.25+layer);
+            int c=ColorUtil.scaleAlpha(0x29ced6df,shimmer*alpha);
+            int clear=0x00ced6df;
+            if(i>0) {
+                ctx.fillQuad(prevX,prevY-spread,clear,x,y-spread,clear,x,y,c,prevX,prevY,previous);
+                ctx.fillQuad(prevX,prevY,previous,x,y,c,x,y+spread*.12f,clear,prevX,prevY+spread*.12f,clear);
+            }
+            prevX=x;
+            prevY=y;
+            previous=c;
+        }
+    }
+}
+

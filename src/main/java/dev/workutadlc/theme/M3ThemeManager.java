@@ -73,14 +73,25 @@ public final class M3ThemeManager {
 
     // Dynamic Seasonal Themes & Custom Main Menu GUI
     private SeasonalTheme.SeasonalMode seasonalMode = SeasonalTheme.SeasonalMode.AUTO;
-    public enum ClickLayout { CLASSIC, PANELS }
+    public enum ClickLayout { CLASSIC, PANELS, FROST }
+    private int snow=80;
+    private int motion=100;
+    private volatile int edgeSoftness=3;
+    public int snow(){return snow;}
+    public void setSnow(int value){snow=Math.clamp(value,0,100);}
+    public int motion(){return motion;}
+    public void setMotion(int value){motion=Math.clamp(value,50,175);}
+    public float animationDelta(float dt){return Math.min(.075f,dt*motion*.01f);}
+    public int edgeSoftness(){return edgeSoftness;}
+    public void setEdgeSoftness(int value){edgeSoftness=Math.clamp(value,0,7);}
+
     private int clickGuiScale = 100;
     public int getClickGuiScale() { return clickGuiScale; }
     public void setClickGuiScale(int percent) {
         clickGuiScale = Math.round(Math.clamp(percent, 50, 150) / 5f) * 5;
     }
 
-    private ClickLayout clickLayout = ClickLayout.CLASSIC;
+    private ClickLayout clickLayout = ClickLayout.FROST;
     public ClickLayout clickLayout() { return clickLayout; }
     public void setClickLayout(ClickLayout layout) { clickLayout = layout; }
 

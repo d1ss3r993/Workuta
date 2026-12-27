@@ -45,7 +45,6 @@ public final class HudDragManager {
 
     private void resetAll(boolean markDirty) {
         anchors.clear();
-        anchors.put("dynamic_island",new Anchor(.5f,.018f));
         anchors.put("coordinates",new Anchor(.015f,.075f));
         anchors.put("watermark", new Anchor(0.015f, 0.020f));
         anchors.put("arraylist", new Anchor(0.985f, 0.020f));
@@ -54,7 +53,6 @@ public final class HudDragManager {
         anchors.put("keybinds_hud", new Anchor(0.015f, 0.360f));
         anchors.put("armor_hud", new Anchor(0.500f, 0.885f));
         anchors.put("keystrokes", new Anchor(0.015f, 0.580f));
-        anchors.put("notifications", new Anchor(0.500f, 0.565f));
         anchors.put("funtime_hud", new Anchor(0.500f, 0.765f));
         anchors.put("media_hud", new Anchor(0.015f, 0.780f));
         if (markDirty) {
@@ -258,6 +256,7 @@ public final class HudDragManager {
                     float rawY = pos.get("y").getAsFloat();
                     float nx = Float.isFinite(rawX) ? clamp(rawX, 0.0f, 1.0f) : 0.5f;
                     float ny = Float.isFinite(rawY) ? clamp(rawY, 0.0f, 1.0f) : 0.5f;
+                    if ("notifications".equals(entry.getKey()) || "dynamic_island".equals(entry.getKey())) continue;
                     anchors.put(entry.getKey(), new Anchor(nx, ny));
                 } catch (Exception ignored) {
                 }

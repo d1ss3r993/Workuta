@@ -37,6 +37,8 @@ svg=['<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="512" fill="no
 modules=[]
 ui=[]
 for index,(key,name) in enumerate(entries):
+    if key == '-':  # Keep unused atlas slots so later indices stay stable.
+        continue
     if name.startswith('@'):
         body=f'<path d="{custom[name[1:]]}"/>'
     else:

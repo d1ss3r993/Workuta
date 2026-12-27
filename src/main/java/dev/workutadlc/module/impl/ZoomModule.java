@@ -11,6 +11,8 @@ import dev.workutadlc.module.setting.NumberSetting;
 import dev.workutadlc.render.VisualStealth;
 import dev.workutadlc.render.anim.SpringAnimation;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.DeltaTracker;
+import dev.workutadlc.render.PulseDrawContext;
 
 /**
  * Player module: smooth spring-animated optical camera zoom (default HOLD on C).
@@ -24,6 +26,10 @@ public final class ZoomModule extends Module {
     ));
     private final BooleanSetting smoothCamera = addSetting(new BooleanSetting(
             "Smooth Camera", "Enable cinematic camera damping while zoomed", true
+    ));
+
+    private final BooleanSetting cinema = addSetting(new BooleanSetting(
+            "Cinema Frame", "Frame zoom shots at 2.39:1 with smooth lens movement", false
     ));
 
     private final SpringAnimation factorAnim = new SpringAnimation(1.0f, SpringAnimation.SPATIAL_DEFAULT);
@@ -59,6 +65,17 @@ public final class ZoomModule extends Module {
         }
     }
 
+    @Override
+    public void onHudRender(PulseDrawContext ctx, DeltaTracker deltaTracker, float dt) {
+        if (!cinema.get() || VisualStealth.isWorldVisualSuppressed() || Minecraft.getInstance().gui.screen()!=null) return;
+        float w=ctx.getLogicalWidth(), h=ctx.getLogicalHeight();
+        float t=Math.clamp(getToggleAnim().getValue(),0f,1f);
+        float band=Math.max(0,(h-w/2.39f)/2)*t*t*(3-2*t);
+        if (band<.5f) return;
+        ctx.fillRect(0,0,w,band,0xff000000);
+        ctx.fillRect(0,h-band,w,band,0xff000000);
+    }
+
     public float applyZoomToFov(float baseFov) {
         if (VisualStealth.isWorldVisualSuppressed()) {
             return baseFov;
@@ -79,7 +96,7 @@ public final class ZoomModule extends Module {
         float dt = lastFrameNanos == 0L ? 0.016f : Math.min(0.05f, (now - lastFrameNanos) / 1_000_000_000.0f);
         lastFrameNanos = now;
 
-        float curSmooth = smoothness.getFloat();
+        float curSmooth = cinema.get() ? 1.0f : smoothness.getFloat();
         if (Float.compare(curSmooth, lastSmoothness) != 0) {
             lastSmoothness = curSmooth;
             float stiffness = 1200.0f - curSmooth * 820.0f;
@@ -91,6 +108,7 @@ public final class ZoomModule extends Module {
         if (current <= 1.005f) {
             return baseFov;
         }
-        return baseFov / current;
+        return cinema.get() ? (float)Math.toDegrees(2*Math.atan(Math.tan(Math.toRadians(baseFov)*.5)/current))
+                : baseFov/current;
     }
 }

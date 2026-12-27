@@ -47,7 +47,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Render module: 15 cinematic 3D death effects (all 13 bundled engine/TCC Bus effects
+ * Render module: 23 cinematic 3D death effects (all 13 bundled engine/TCC Bus effects
  * plus native RenderPearl Sky Lightning & Soul Ascent 3D effects) with multiplayer
  * server teleport, vanish, spectator-swap, and RU/EN kill-feed string detection.
  */
@@ -74,6 +74,7 @@ public final class KillEffectModule extends Module {
         }
         modes.add(MODE_SKY_LIGHTNING);
         modes.add(MODE_SOUL_ASCENT);
+        modes.addAll(FinishMeshes.MODES);
         return List.copyOf(modes);
     }
 
@@ -81,7 +82,7 @@ public final class KillEffectModule extends Module {
     }
 
     private record NativeKillEffect(
-            double x, double y, double z, boolean skyLightning, long startMs, List<BoltSegment> bolt
+            double x, double y, double z, boolean skyLightning, long startMs, List<BoltSegment> bolt, String model
     ) {
     }
 
@@ -182,7 +183,7 @@ public final class KillEffectModule extends Module {
 
     public KillEffectModule() {
         super("kill_effect", "KillEffect",
-                "15 3D kill effects (Shahed, TCC Bus, Sky Lightning, Soul Ascent) with server vanish/teleport & chat kill detection",
+                "23 3D kill effects (Shahed, TCC Bus, Sky Lightning, Soul Ascent) with server vanish/teleport & chat kill detection",
                 Category.RENDER, Bind.NONE, false);
     }
 
@@ -198,7 +199,7 @@ public final class KillEffectModule extends Module {
     }
 
     private boolean isNativeMode() {
-        return effect.is(MODE_SKY_LIGHTNING) || effect.is(MODE_SOUL_ASCENT);
+        return effect.is(MODE_SKY_LIGHTNING) || effect.is(MODE_SOUL_ASCENT) || FinishMeshes.MODES.contains(effect.get());
     }
 
     private boolean isEligibleTarget(LivingEntity living, Entity self) {
@@ -712,6 +713,11 @@ public final class KillEffectModule extends Module {
             spawnSkyLightning(mc, spawnPos.x, spawnPos.y, spawnPos.z);
         } else if (effect.is(MODE_SOUL_ASCENT)) {
             spawnSoulAscent(mc, spawnPos.x, spawnPos.y, spawnPos.z);
+        } else if (FinishMeshes.MODES.contains(effect.get())) {
+            NATIVE_EFFECTS.add(new NativeKillEffect(spawnPos.x,spawnPos.y,spawnPos.z,false,
+                    System.currentTimeMillis(),List.of(),effect.get()));
+            if (sound.get() && mc.level != null) mc.level.playLocalSound(spawnPos.x,spawnPos.y,spawnPos.z,
+                    SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.PLAYERS,volume.getFloat(),.85f,false);
         } else {
             WorkutaDLCKillEffectBridge.triggerManualDeathAt(mc, target.entity, spawnPos, onGround, hideVanillaEntity);
         }
@@ -759,7 +765,7 @@ public final class KillEffectModule extends Module {
             }
             px = nx; py = ny; pz = nz;
         }
-        NATIVE_EFFECTS.add(new NativeKillEffect(x, y, z, true, System.currentTimeMillis(), segs));
+        NATIVE_EFFECTS.add(new NativeKillEffect(x, y, z, true, System.currentTimeMillis(), segs, null));
         if (sound.get() && mc.level != null) {
             mc.level.playLocalSound(x, y, z,
                     SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.PLAYERS, volume.getFloat(), 1.0f, false);
@@ -769,7 +775,7 @@ public final class KillEffectModule extends Module {
     }
 
     private void spawnSoulAscent(Minecraft mc, double x, double y, double z) {
-        NATIVE_EFFECTS.add(new NativeKillEffect(x, y + 0.3, z, false, System.currentTimeMillis(), List.of()));
+        NATIVE_EFFECTS.add(new NativeKillEffect(x, y + 0.3, z, false, System.currentTimeMillis(), List.of(), null));
         if (sound.get() && mc.level != null) {
             mc.level.playLocalSound(x, y, z,
                     SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, volume.getFloat() * 1.1f, 1.25f, false);
@@ -793,6 +799,7 @@ public final class KillEffectModule extends Module {
 
         ctx.collector().submitCustomGeometry(ctx.poseStack(), Draw3D.worldAdditive(), (pose, vc) -> {
             for (NativeKillEffect ef : NATIVE_EFFECTS) {
+                if (ef.model()!=null) continue;
                 float ox = (float) (ef.x() - cx);
                 float oy = (float) (ef.y() - cy);
                 float oz = (float) (ef.z() - cz);
@@ -844,6 +851,11 @@ public final class KillEffectModule extends Module {
         ctx.collector().submitCustomGeometry(ctx.poseStack(), RenderTypes.debugQuads(), (pose, vc) -> {
             for (NativeKillEffect ef : NATIVE_EFFECTS) {
                 if (ef.skyLightning()) continue;
+                if (ef.model()!=null) {
+                    FinishMeshes.draw(pose,vc,(float)(ef.x()-cx),(float)(ef.y()-cy),(float)(ef.z()-cz),
+                            (now-ef.startMs())/2600f,ef.model(),themeColor.get()?scheme.primary():0);
+                    continue;
+                }
                 float t = (now - ef.startMs()) / 2600.0f;
                 float fade = (1.0f - t * t);
                 int c = themeColor.get() ? scheme.primary() : scheme.tertiary();
@@ -860,7 +872,7 @@ public final class KillEffectModule extends Module {
                     float life = ef.skyLightning() ? 1600.0f : 2600.0f;
                     float t = (now - ef.startMs()) / life;
                     float flash = (1.0f - t);
-                    float yOff = ef.skyLightning() ? 0.45f : (t * 5.2f);
+                    float yOff = ef.model()!=null ? .8f : ef.skyLightning() ? 0.45f : (t * 5.2f);
                     int col = themeColor.get() ? scheme.primary() : (ef.skyLightning() ? 0xFFE0F2FE : scheme.tertiary());
                     Draw3D.emitBillboard(pose, vc,
                             (float) (ef.x() - cx), (float) (ef.y() + yOff - cy), (float) (ef.z() - cz),

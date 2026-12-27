@@ -37,7 +37,29 @@ public final class TargetMesh {
             case "Argent" -> argent();
             case "Souls" -> souls();
             case "Crystals" -> crystals();
+            case "Halo" -> halo();
             default -> throw new IllegalArgumentException(mode);
+        }
+    }
+
+    private void halo() {
+        int n=Math.max(32,steps);
+        for(int orbit=-1;orbit<=1;orbit+=2) {
+            float phase=t*orbit, r=radius*(1+.05f*sin(t*2+orbit));
+            for(int i=0;i<n;i++) {
+                float a=TAU*i/n, b=TAU*(i+1)/n;
+                float y=.52f+orbit*.23f*sin(a+phase), v=.52f+orbit*.23f*sin(b+phase);
+                float x=r*cos(a),z=r*sin(a),u=r*cos(b),w=r*sin(b);
+                float f=.57f+.38f*cos(a-phase*2);
+                int c=color(orbit>0?primary:secondary,f);
+                float h=.006f+f*.009f;
+                quad(x,y-h,z,c,u,v-h,w,c,u,v+h,w,c,x,y+h,z,c);
+                if(glow) {
+                    int edge=color(primary,0), inner=color(primary,f*.35f);
+                    for(int sign=-1;sign<=1;sign+=2)
+                        quad(x,y,z,inner,u,v,w,inner,u,v+sign*h*4,w,edge,x,y+sign*h*4,z,edge);
+                }
+            }
         }
     }
 

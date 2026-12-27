@@ -2,7 +2,6 @@ package dev.workutadlc.gui;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.workutadlc.render.ThemeEmblemRenderer;
-import dev.workutadlc.theme.MenuBackdrop;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.SimpleTexture;
@@ -19,7 +18,6 @@ public final class MenuLoading {
 
     public static void register(TextureManager textures) {
         register(textures, ThemeEmblemRenderer.CLIENT_AVATAR_TEXTURE);
-        for (MenuBackdrop scene : MenuBackdrop.values()) register(textures, scene.texture);
     }
 
     private static void register(TextureManager textures, Identifier id) {
@@ -47,15 +45,18 @@ public final class MenuLoading {
         if (a > 0) g.blit(RenderPipelines.GUI_TEXTURED, id, x,y,0f,0f,w,h,w,h,tint(0xffffff,a));
     }
 
-    public static void draw(GuiGraphicsExtractor g, MenuBackdrop scene, float seconds,
+    public static void draw(GuiGraphicsExtractor g, float seconds,
                             float progress, float opacity, float exit, boolean toMenu) {
         int w=g.guiWidth(), h=g.guiHeight(), cx=w/2, cy=h/2;
         float fade=opacity*(1-ease(exit));
-        float scale=MenuBackdrop.coverScale(w,h)*(1+.045f*(1-ease(seconds/2.4f))*(1-ease(exit)));
-        int bw=Math.round(MenuBackdrop.WIDTH*scale), bh=Math.round(MenuBackdrop.HEIGHT*scale);
         if (fade>0) {
-            image(g,scene.texture,(w-bw)/2,(h-bh)/2,bw,bh,fade);
-            g.fillGradient(0,0,w,h,tint(0x040b15,.24f*fade),tint(0x040b15,.72f*fade));
+            g.fillGradient(0,0,w,h,tint(0x0d0e10,fade),tint(0x010102,fade));
+            // No custom shaders or font atlases are available on the first resource load.
+            for (int i=1;i<=86;i++) {
+                int x=(int)(w*((i*.618034)%1)), y=(int)(h*((i*i*.33117+seconds*.009)%1));
+                float glow=.26f+.18f*(float)Math.sin(i+seconds*1.7);
+                g.fill(x,y,x+1,y+1,tint(0xffffff,glow*fade));
+            }
         }
         float intro=ease(seconds/.35f);
         float ui=opacity*intro*(1-ease(exit*2.4f));
@@ -72,7 +73,7 @@ public final class MenuLoading {
         int left=cx-half, end=left+Math.round(2*half*progress);
         g.fill(left,y,cx+half,y+thickness,tint(0xffffff,.22f*ui));
         if (end>left) {
-            g.fill(left,y,end,y+thickness,tint(scene.accent,ui));
+            g.fill(left,y,end,y+thickness,tint(0xdadade,ui));
             int spark=left+(int)((end-left)*((seconds*.7f)%1));
             g.fill(spark,y,Math.min(end,spark+thickness*2),y+thickness,tint(0xffffff,.85f*ui));
             g.fill(end-1,y-1,end+1,y+thickness+1,tint(0xffffff,ui));

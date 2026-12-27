@@ -51,4 +51,27 @@ class ModuleCardTest {
             config.deserialize(original,false);
         }
     }
+
+    @Test void frostMasonryKeepsSettingsInTheirOwnColumn() {
+        var grid=new PulseClickGuiScreen.ModuleGrid(3,1,160);
+        assertEquals(grid.top(0)+43,grid.top(3));
+        assertEquals(grid.top(1)+203,grid.top(4));
+        assertEquals(grid.top(4)+43,grid.height(6));
+        assertEquals(grid.top(1)+203,grid.height(3));
+    }
+
+    @Test void frostSettingsRoundTrip() {
+        var cfg=PulseConfig.getInstance();
+        var original=cfg.serialize(false);
+        var theme=dev.workutadlc.theme.M3ThemeManager.getInstance();
+        try {
+            theme.setSnow(0);theme.setEdgeSoftness(6);theme.setMotion(75);
+            theme.setClickLayout(dev.workutadlc.theme.M3ThemeManager.ClickLayout.FROST);
+            var custom=cfg.serialize(false);
+            theme.setSnow(92);theme.setEdgeSoftness(1);theme.setMotion(150);
+            cfg.deserialize(custom,false);
+            assertEquals(0,theme.snow());assertEquals(6,theme.edgeSoftness());
+            assertEquals(75,theme.motion());assertEquals("FROST",theme.clickLayout().name());
+        } finally {cfg.deserialize(original,false);}
+    }
 }

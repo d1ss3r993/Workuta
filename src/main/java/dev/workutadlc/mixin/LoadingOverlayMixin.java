@@ -56,7 +56,7 @@ public abstract class LoadingOverlayMixin {
             } else minecraft.gui.hud.extractDeferredSubtitles();
             g.nextStratum();
         }
-        MenuLoading.draw(g,theme.getMenuBackdrop(),seconds,currentProgress,opacity,exit,toMenu);
+        MenuLoading.draw(g,seconds,currentProgress,opacity,exit,toMenu);
         if (toMenu) ((WorkutaDLCMainMenuScreen)screen).drawLoadingEmblem(g,exit);
         if (exit>=1 && minecraft.gui.overlay()==(Object)this) minecraft.gui.setOverlay(null);
         ci.cancel();

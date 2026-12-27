@@ -207,38 +207,22 @@ public final class Draw3D {
         tmp.set(0.0f, -halfHeight, 0.0f).rotate(quat).add(cx, cy, cz);
         float bx = tmp.x, by = tmp.y, bz = tmp.z;
 
-        float[][] mid = new float[4][3];
-        float[] mx = {halfWidth, 0.0f, -halfWidth, 0.0f};
-        float[] mz = {0.0f, halfWidth, 0.0f, -halfWidth};
-        for (int i = 0; i < 4; i++) {
-            tmp.set(mx[i], 0.0f, mz[i]).rotate(quat).add(cx, cy, cz);
-            mid[i][0] = tmp.x;
-            mid[i][1] = tmp.y;
-            mid[i][2] = tmp.z;
-        }
-
-        int brightTop = shadeColor(baseColor, 1.18f);
-        int midCol = baseColor;
-        int darkBot = shadeColor(baseColor, 0.62f);
-
-        for (int i = 0; i < 4; i++) {
-            int next = (i + 1) & 3;
-            int upperShade = (i % 2 == 0) ? brightTop : shadeColor(baseColor, 0.96f);
-            int lowerShade = (i % 2 == 0) ? shadeColor(baseColor, 0.80f) : darkBot;
-            emitQuad(
-                    pose, vc,
-                    tx, ty, tz, upperShade,
-                    mid[i][0], mid[i][1], mid[i][2], midCol,
-                    mid[next][0], mid[next][1], mid[next][2], midCol,
-                    tx, ty, tz, upperShade
-            );
-            emitQuad(
-                    pose, vc,
-                    bx, by, bz, darkBot,
-                    mid[next][0], mid[next][1], mid[next][2], lowerShade,
-                    mid[i][0], mid[i][1], mid[i][2], lowerShade,
-                    bx, by, bz, darkBot
-            );
+        // Opposite equator vertices are reflections. Avoid allocating seven arrays per shard.
+        tmp.set(halfWidth,0,0).rotate(quat);
+        float ax=tmp.x, ay=tmp.y, az=tmp.z;
+        tmp.set(0,0,halfWidth).rotate(quat);
+        float dx=tmp.x, dy=tmp.y, dz=tmp.z;
+        int brightTop=shadeColor(baseColor,1.18f), darkBot=shadeColor(baseColor,.62f);
+        int upper=shadeColor(baseColor,.96f),lower=shadeColor(baseColor,.80f);
+        for(int i=0;i<4;i++) {
+            float x=cx+ax,y=cy+ay,z=cz+az;
+            float u=cx+dx,v=cy+dy,w=cz+dz;
+            int up=(i&1)==0 ? brightTop:upper;
+            int down=(i&1)==0 ? lower:darkBot;
+            emitQuad(pose,vc,tx,ty,tz,up,x,y,z,baseColor,u,v,w,baseColor,tx,ty,tz,up);
+            emitQuad(pose,vc,bx,by,bz,darkBot,u,v,w,down,x,y,z,down,bx,by,bz,darkBot);
+            dx=-ax; dy=-ay; dz=-az;
+            ax=u-cx; ay=v-cy; az=w-cz;
         }
     }
 
