@@ -557,6 +557,14 @@ public final class PulseConfig {
                     JsonObject sObj = mObj.getAsJsonObject("settings");
                     for (Setting<?> s : module.getSettings()) {
                         JsonElement val = sObj.get(s.getName());
+                        if ("kill_aura".equals(module.getId()) && "Sprint Reset".equals(s.getName())) {
+                            if (val == null && sObj.has("Options") && sObj.get("Options").isJsonArray()) {
+                                boolean reset = sObj.getAsJsonArray("Options").contains(new com.google.gson.JsonPrimitive("Sprint Reset"));
+                                val = new com.google.gson.JsonPrimitive(reset ? "Rage" : "No Reset");
+                            } else if (val != null && val.isJsonPrimitive() && val.getAsJsonPrimitive().isBoolean()) {
+                                val = new com.google.gson.JsonPrimitive(val.getAsBoolean() ? "Rage" : "No Reset");
+                            }
+                        }
                         if ((val == null || val.isJsonNull()) && s instanceof MultiSelectSetting mss) {
                             boolean anyLegacy = false;
                             List<String> migrated = new ArrayList<>();

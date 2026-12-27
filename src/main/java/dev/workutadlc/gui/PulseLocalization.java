@@ -1002,6 +1002,7 @@ public final class PulseLocalization {
             Map.entry("Smart", "Умные"),
             Map.entry("Free", "Свободная"),
             Map.entry("Target", "Таргет"),
+            Map.entry("No Reset", "Не сбрасывать"),
             Map.entry("Focused", "Сфокусированная"),
             Map.entry("Intercept", "Перехват"),
             Map.entry("Overfly", "Пролёт сверху"),

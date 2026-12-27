@@ -66,6 +66,10 @@ public final class KillAuraModule extends Module {
             "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 3, "%"
     ), () -> "Neuro".equals(rotation.get()));
     private boolean missedLastSwing;
+    private final ModeSetting sprintReset = addSetting(new ModeSetting(
+            "Sprint Reset", "Rage resets immediately on attack. Legit waits for a normal sprint update.",
+            List.of("No Reset", "Rage", "Legit"), "Rage"
+    ));
     private int sprintResetTick = Integer.MIN_VALUE;
 
     public boolean isResettingSprint(LocalPlayer player) {
@@ -76,17 +80,20 @@ public final class KillAuraModule extends Module {
         return !grounded && (fall > 0 || verticalSpeed < -.008) && predictedStrength > .92f;
     }
 
-    private void prepareSprintReset(LocalPlayer player) {
-        if (!options.isSelected("Sprint Reset") || player.isUnderWater() || player.isInWater()
+    private boolean prepareSprintReset(LocalPlayer player, String phase) {
+        if (!phase.equals(sprintReset.get()) || player.isUnderWater() || player.isInWater()
                 || player.isInLava() || player.isPassenger() || player.isFallFlying()
                 || player.getAbilities().flying || player.onClimbable()
                 || player.hasEffect(MobEffects.SLOW_FALLING) || player.hasEffect(MobEffects.BLINDNESS)
                 || !resetWindow(player.onGround(), player.fallDistance, player.getDeltaMovement().y,
-                        player.getAttackStrengthScale(1.5f))) return;
+                        player.getAttackStrengthScale(1.5f))) return false;
         sprintResetTick = player.tickCount;
-        if (player.isSprinting()) player.setSprinting(false);
+        boolean running = player.isSprinting();
+        if (running) player.setSprinting(false);
+        if ("Legit".equals(phase)) return running;
         // Flush the vanilla sprint transition before the attack, including a pending stop.
         ((dev.workutadlc.mixin.LocalPlayerSprintInvoker) player).workuta$syncSprint();
+        return false;
     }
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
@@ -121,8 +128,8 @@ public final class KillAuraModule extends Module {
     ));
     private final MultiSelectSetting options = addSetting(new MultiSelectSetting(
             "Options", "Configure combat & attack checks",
-            List.of("Sprint Reset", "Shield Break", "Raytrace Check", "Through Walls", "Pause On Eat"),
-            Set.of("Sprint Reset", "Shield Break", "Raytrace Check", "Pause On Eat")
+            List.of("Shield Break", "Raytrace Check", "Through Walls", "Pause On Eat"),
+            Set.of("Shield Break", "Raytrace Check", "Pause On Eat")
     ));
     private final BooleanSetting workInGui = addSetting(new BooleanSetting(
             "Work In GUI", "Keep KillAura active while non-text GUI/inventory screens are open", true
@@ -598,7 +605,7 @@ public final class KillAuraModule extends Module {
         }
         if (!options.isSelected("Through Walls") && eye.distanceTo(hitPoint) > effectiveAttackRange + .05) return;
 
-        prepareSprintReset(player);
+        if (prepareSprintReset(player, "Legit")) return;
         float requiredStrength = resolveRequiredAttackStrength(rotMode);
         if (elytraControlling && player.isFallFlying()) {
             requiredStrength = Math.min(requiredStrength, 0.85f);
@@ -651,6 +658,7 @@ public final class KillAuraModule extends Module {
         }
         lastAttackTick = tickCounter;
         lastAttackMs = System.currentTimeMillis();
+        prepareSprintReset(player, "Rage");
         executeAttack(mc, player, target, held, maceHelper, hitPoint);
         if ("Neuro".equals(rotMode)) rotationEngine.onSwing();
     }
