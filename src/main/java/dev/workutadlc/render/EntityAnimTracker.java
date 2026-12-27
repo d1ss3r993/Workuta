@@ -8,7 +8,7 @@ import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Per-entity animation state tracker (inspired by Rockstar's EspAnimationState) providing
+ * Per-entity animation state tracker providing
  * smooth pop-in/fade-out spring scaling, wrap-safe angular interpolation, and health bar smoothing
  * with automatic eviction on world/dimension switches.
  */

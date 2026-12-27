@@ -188,7 +188,7 @@ public final class Draw3D {
 
     /**
      * Emits a faceted 8-face dual-pyramid octahedron crystal oriented by {@code quat}
-     * (Rockstar CrystalRenderer style), compatible with {@code RenderTypes.debugQuads()}.
+     * compatible with {@code RenderTypes.debugQuads()}.
      */
     public static void emitOctahedronCrystal(
             PoseStack.Pose pose, VertexConsumer vc,
@@ -314,7 +314,7 @@ public final class Draw3D {
     }
 
     /**
-     * Emits a 3D rotating cube with optional Rockstar internal diagonals on {@code LINES}.
+     * Emits a 3D rotating cube with optional internal diagonals on {@code LINES}.
      */
     public static void emitRotatedWireCube(
             PoseStack.Pose pose, VertexConsumer vc,

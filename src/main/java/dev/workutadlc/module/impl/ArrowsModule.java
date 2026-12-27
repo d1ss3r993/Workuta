@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Render module (Rockstar Arrows inspired + Material You):
+ * Render module:
  * smooth angularly interpolated directional chevrons orbiting the crosshair with additive glow halos,
  * Off-Screen Only & Hide Naked filters, pop-in/fade-out spring animations, and distance pills.
  */

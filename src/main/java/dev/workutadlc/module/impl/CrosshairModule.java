@@ -20,7 +20,7 @@ import net.minecraft.world.entity.player.Player;
 import java.util.List;
 
 /**
- * Render module (Expensive / Rockstar / Nursultan style): dynamic Material You SDF crosshair with cooldown arc & hitmarker.
+ * Render module (Expensive / Nursultan style): dynamic Material You SDF crosshair with cooldown arc & hitmarker.
  */
 public final class CrosshairModule extends Module {
     private final ModeSetting style = addSetting(new ModeSetting(

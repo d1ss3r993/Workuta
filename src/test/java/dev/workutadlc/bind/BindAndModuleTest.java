@@ -2459,7 +2459,7 @@ class BindAndModuleTest {
         int upcomingFront = AmbienceModule.computeWordExtrusionColor(0xFFEC4899, 0xFF8B5CF6, 0, 5, -1.0f, 1.0f);
         assertTrue((activeFront >>> 24) > (upcomingFront >>> 24));
 
-        // 9. Rockstar random 3D world lyric spawn
+        // 9. Random 3D world lyric spawn
         var randSpawn = AmbienceModule.computeRandomLyricSpawn(
                 new net.minecraft.world.phys.Vec3(0.0, 65.0, 0.0),
                 new org.joml.Quaternionf(),

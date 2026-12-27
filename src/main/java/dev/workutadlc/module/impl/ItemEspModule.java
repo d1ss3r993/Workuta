@@ -33,7 +33,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Render module (Rockstar ObjectInfo inspired + Material You):
+ * Render module:
  * floating tags over dropped ground items with smart stack clustering,
  * Shulker Box 9-column mini container preview, and rare/enchanted additive glow.
  */

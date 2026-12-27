@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Render module (Rockstar TNTTimer inspired + upgraded):
+ * Render module:
  * displays precise detonation countdown pills & 3D blast-radius warning rings
  * for primed TNT and igniting Creepers, shifting smoothly Emerald -> Amber -> Crimson.
  */

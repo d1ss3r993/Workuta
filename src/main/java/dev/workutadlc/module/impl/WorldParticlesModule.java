@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Render module (Rockstar World particles + Fireflies unified):
+ * Render module:
  * depth-tested 3D Cubes, Crystals, Stars, Sakura, Snowflakes, Orbs, Embers, Hearts & Fireflies
  * drifting in true 3D world space with bloom halos, velocity-based trails & smooth fade lifecycle.
  */
@@ -76,7 +76,7 @@ public final class WorldParticlesModule extends Module {
 
     public WorldParticlesModule() {
         super("world_particles", "WorldParticles",
-                "3D Rockstar-style Cubes, Crystals, Stars, Sakura, Snow, Orbs & Fireflies in world space",
+                "3D Cubes, Crystals, Stars, Sakura, Snow, Orbs & Fireflies in world space",
                 Category.RENDER, Bind.NONE, false);
     }
 

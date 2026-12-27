@@ -43,7 +43,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Render module (Rockstar ESP inspired + improved): native shader Glow outline,
+ * Render module: native shader Glow outline,
  * 2D Box, Corner Box, depth-tested 3D Box, 3D Flame tongues aura, Friend Sims crystal plumbob,
  * smooth animated Health & Absorption bars, and soft additive Glow Aura.
  */

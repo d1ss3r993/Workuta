@@ -44,7 +44,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Render module (Rockstar StorageESP inspired + improved):
+ * Render module:
  * highlights chests, trapped chests, ender chests, shulkers, barrels, furnaces, hoppers, dispensers & minecarts
  * with accurate VoxelShape 3D gradient Fill + Outline + Internal Diagonals + optional X-Ray & Tracers.
  */

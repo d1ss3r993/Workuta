@@ -6,7 +6,7 @@ import dev.workutadlc.module.Module;
 import dev.workutadlc.module.setting.NumberSetting;
 
 /**
- * Render module (RockstarClient style): custom screen aspect ratio for stretched PvP view.
+ * Render module: custom screen aspect ratio for stretched PvP view.
  */
 public final class AspectRatioModule extends Module {
     private final NumberSetting ratio = addSetting(new NumberSetting(
@@ -15,7 +15,7 @@ public final class AspectRatioModule extends Module {
 
     public AspectRatioModule() {
         super("aspect_ratio", "AspectRatio",
-                "RockstarClient custom screen aspect ratio / stretched PvP view",
+                "Adjust the screen aspect ratio for a stretched PvP view.",
                 Category.RENDER, Bind.NONE, false);
     }
 

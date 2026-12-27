@@ -37,7 +37,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Render module (Rockstar Nametags inspired + Material You):
+ * Render module:
  * smooth pop-in/fade-out spring animations, HP & gold absorption badge, ping, distance,
  * armor/held items with compact Enchantment badges, and Item Use Progress bar.
  */
