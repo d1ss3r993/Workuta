@@ -59,8 +59,8 @@ import java.util.Set;
 public final class KillAuraModule extends Module {
     private final ModeSetting rotation = addSetting(new ModeSetting(
             "Rotation",
-            "FunTime (smooth aim), SpookyTime (tracking sampler), Shard (shield-aware), Matrix (direct aim), Snap (adaptive), SpaceTime (interpolated), Custom (editable curves + multi-points)",
-            List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom"), "FunTime"
+            "FunTime (smooth aim), SpookyTime (tracking sampler), Shard (shield-aware), Matrix (direct aim), Snap (adaptive), SpaceTime (interpolated), Custom (editable curves + multi-points), Neuro (variable speed and settling)",
+            List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom", "Neuro"), "FunTime"
     ));
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
@@ -168,6 +168,7 @@ public final class KillAuraModule extends Module {
             case "Matrix" -> new float[]{135.0f, 0.12f};
             case "Snap" -> new float[]{170.0f, 0.06f};
             case "SpaceTime", "Spacetime" -> new float[]{110.0f, 0.16f};
+            case "Neuro" -> new float[]{65.0f, 0.30f};
             case "Custom" -> {
                 float speedCurve = CustomRotationProfile.get().evaluate(CustomRotationProfile.SPEED_CURVE, 0.5f);
                 yield new float[]{Math.clamp(120.0f * speedCurve + 30.0f, 45.0f, 170.0f), 0.18f};
@@ -524,6 +525,8 @@ public final class KillAuraModule extends Module {
                 && maceHelper.isReadyForKillAuraSmash(player, target);
         boolean maceSmash = holdingMace || maceHelperReady;
 
+        // The camera can move freely between acquisitions. Keep an ongoing return continuous.
+        if (!silentActive) AimRotation.resetForPlayer(player);
         Rotation next = rotationEngine.update(rotMode, mc, player, target);
         if (next == null) {
             relaxSilentRotation(player, mc);

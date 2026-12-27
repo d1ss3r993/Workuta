@@ -19,6 +19,7 @@ public final class KillAuraRotationEngine {
     private final TrackingAim trackingAim;
     private final InterpolatedAim interpolatedAim;
     private final CustomAim customAim;
+    private final NeuroAim neuroAim;
     private AuraAimStrategy active;
     private String lastMode = "";
     private LocalPlayer trackedPlayer;
@@ -32,13 +33,15 @@ public final class KillAuraRotationEngine {
         this.trackingAim = new TrackingAim(env);
         this.interpolatedAim = new InterpolatedAim(env);
         this.customAim = new CustomAim(env);
+        this.neuroAim = new NeuroAim(env);
     }
 
     public static String resolveModeKey(String mode) {
         if (mode == null) {
             return "funtime";
         }
-        String normalized = mode.toLowerCase(Locale.ROOT);
+        String normalized = mode.strip().toLowerCase(Locale.ROOT);
+        if (normalized.equals("нейро")) return "neuro";
         if (normalized.equals("плавная")) {
             return "matrix";
         }
@@ -62,6 +65,7 @@ public final class KillAuraRotationEngine {
             case "spookytime" -> this.trackingAim;
             case "spacetime" -> this.interpolatedAim;
             case "custom" -> this.customAim;
+            case "neuro" -> this.neuroAim;
             default -> this.smoothAim;
         };
     }
@@ -112,6 +116,7 @@ public final class KillAuraRotationEngine {
         if (this.active != null) {
             this.active.tickAim(player);
             this.active.rotationController().clearRotation(player);
+            this.active = null;
         }
     }
 

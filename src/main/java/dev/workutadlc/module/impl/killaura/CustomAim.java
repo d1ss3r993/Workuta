@@ -20,6 +20,9 @@ public final class CustomAim extends AuraAimStrategy {
     }
 
     @Override
+    boolean shouldTrack() { return false; }
+
+    @Override
     public float yawSpeed() {
         return -1.0f;
     }

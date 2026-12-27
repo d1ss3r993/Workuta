@@ -2583,7 +2583,7 @@ class BindAndModuleTest {
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom"), ka.getRotationSetting().getModes());
+        assertEquals(List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom", "Neuro"), ka.getRotationSetting().getModes());
         assertEquals(List.of("Instant", "Camera", "Smooth"), ka.getReturnModeSetting().getModes());
         assertEquals("Smooth", ka.getReturnModeSetting().get());
         assertTrue(dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Snap")[0]

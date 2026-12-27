@@ -989,6 +989,7 @@ public final class PulseLocalization {
             Map.entry("Holyworld", "Holyworld"),
             Map.entry("Reallyworld", "Reallyworld"),
             Map.entry("SpaceTime", "SpaceTime"),
+            Map.entry("Neuro", "Нейро"),
             Map.entry("Distance", "Дистанция"),
             Map.entry("Health", "Здоровье"),
             Map.entry("FOV", "Угол (FOV)"),
