@@ -59,6 +59,36 @@ final class NeuroAim extends AuraAimStrategy {
         private float flick;
         private int shakeTicks, restTicks;
         private float shake;
+        private float overshoot, peakSpeed, correctionGain;
+        private int settling;
+
+        private float turn(float dx, float baseline) {
+            float distance = Math.abs(dx);
+            if (distance >= 14 && (overshoot == 0 || overshoot*dx < 0)) {
+                settling = 0;
+                peakSpeed = rng.nextFloat(28,32);
+                correctionGain = rng.nextFloat(.29f,.42f);
+                overshoot = Math.copySign(Math.min(4.5f,distance*rng.nextFloat(.044f,.105f)),dx);
+                return Math.copySign(Math.min(rng.nextFloat(20,25),distance*rng.nextFloat(.36f,.61f)),dx);
+            }
+            if (overshoot != 0) {
+                // Commit only while the target remains ahead of this stroke.
+                if (dx*overshoot >= 0) {
+                    float remaining = dx + overshoot;
+                    if (Math.abs(remaining) > peakSpeed) return Math.copySign(peakSpeed,dx);
+                    overshoot = 0;
+                    settling = 6;
+                    return remaining;
+                }
+                overshoot = 0;
+                settling = 6;
+            }
+            if (settling > 0) {
+                settling--;
+                return dx*correctionGain;
+            }
+            return baseline;
+        }
         private double lastY;
         private float verticalActivity;
 
@@ -86,7 +116,7 @@ final class NeuroAim extends AuraAimStrategy {
             float yaw = shake * rng.nextFloat(.58f, 1f);
             float pitch = rng.nextFloat(-.18f, .18f);
             if (--shakeTicks == 0) restTicks = rng.nextInt(1, 5);
-            return new Rotation(desired.yaw()+yaw, desired.pitch()+pitch).clamped();
+            return new Rotation(desired.yaw()+yaw*(settling > 0 ? .12f : 1f), desired.pitch()+pitch).clamped();
         }
 
         boolean inCombo() { return combo > 0; }
@@ -134,6 +164,8 @@ final class NeuroAim extends AuraAimStrategy {
             vx = vy = nx = ny = 0;
             ticks = pointTick = duration = 0;
             farDelay = combo = comboTime = shakeTicks = restTicks = 0;
+            settling = 0;
+            overshoot = 0;
             lastY = Double.NaN;
             verticalActivity = 0;
             flick = 0;
@@ -154,7 +186,8 @@ final class NeuroAim extends AuraAimStrategy {
             float dy = to.clamped().pitch()-from.pitch();
             float error = (float)Math.hypot(dx,dy);
             float unit = Float.isFinite(grid) && grid > 0 ? grid : .001f;
-            if (flick == 0 && error <= Math.max(.035f,unit*.72f) && Math.hypot(vx,vy)<.45) {
+            if (overshoot == 0 && flick == 0 && error <= Math.max(.035f,unit*.72f) && Math.hypot(vx,vy)<.45) {
+                settling = 0;
                 vx = vy = nx = ny = 0;
                 return from;
             }
@@ -165,7 +198,7 @@ final class NeuroAim extends AuraAimStrategy {
             float stroke = Math.clamp((Math.abs(dx)-1f)/12f,0f,1f);
             float inertia = vx*dx < 0 ? .12f : .24f + (carry-.24f)*stroke;
             float limit = Math.min(speed, 1.8f + Math.abs(dx) * speed / 43f);
-            vx = Mth.clamp(vx*inertia + dx*(.49f+(gain-.49f)*stroke) + nx,-limit,limit);
+            vx = turn(dx, Mth.clamp(vx*inertia + dx*(.49f+(gain-.49f)*stroke) + nx,-limit,limit));
             float momentum = Math.abs(dy) < 1 ? .28f : .45f;
             if (flick != 0) {
                 vx = Mth.clamp(vx + flick,-speed,speed);

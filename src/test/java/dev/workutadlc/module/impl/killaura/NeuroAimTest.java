@@ -132,6 +132,26 @@ class NeuroAimTest {
         assertEquals("neuro",KillAuraRotationEngine.resolveModeKey(" Нейро "));
     }
 
+    @Test void longTurnsAccelerateThenCorrectWithDecreasingSteps() {
+        for (int sign : new int[]{-1,1}) {
+            var motion = new NeuroAim.Motion(new Random(65));
+            var target = new Rotation(sign*95,0);
+            var first = motion.step(new Rotation(0,0),target,.05f);
+            var pos = motion.step(first,target,.05f);
+            assertTrue(Math.abs(pos.yaw()-first.yaw()) > Math.abs(first.yaw()));
+            for (int i=0;i<6 && sign*pos.yaw()<=95;i++) pos=motion.step(pos,target,.05f);
+            assertTrue(sign*pos.yaw()>95 && sign*pos.yaw()<100);
+            float last = 5;
+            for (int i=0;i<4;i++) {
+                var next = motion.step(pos,target,.05f);
+                float step = sign*(pos.yaw()-next.yaw());
+                assertTrue(step>0 && step<=last);
+                last = step;
+                pos = next;
+            }
+        }
+    }
+
     @Test void variableOvershootSettlesWithoutDrift() {
         int crossed = 0;
         for (int seed=0;seed<100;seed++) {
