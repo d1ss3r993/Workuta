@@ -120,6 +120,64 @@ class CosmeticCatalogTest {
         } finally { apply(who, old); }
     }
 
+    @Test void masksHaveTheirOwnSlotInPreviewsPresetsAndSavedOutfits() {
+        var before = save();
+        try {
+            var five = java.util.List.of(83, 102, 42, 27, 200);
+            for (var who : Audience.values()) {
+                apply(who, five);
+                assertEquals(five, selection(who, null));
+                assertFalse(canEquip(who, get(69)), "Only the mask slot is free");
+                for (int id : new int[]{63, 66, 65, 64}) {
+                    var mask = get(id);
+                    assertEquals("mask", mask.type);
+                    var preview = selection(who, mask);
+                    assertEquals(LIMIT, preview.size());
+                    assertTrue(preview.containsAll(five));
+                    assertTrue(preview.contains(id));
+                    assertFalse(equipped(who, mask));
+                    assertTrue(toggle(who, mask));
+                    assertEquals(preview, selection(who, null));
+                    assertFalse(toggle(who, get(69)));
+                }
+                savePreset(who, 0);
+                var stored = save();
+                clear(who);
+                load(stored);
+                assertEquals(preset(who, 0), selection(who, null));
+                assertTrue(equipped(who, get(64)));
+                assertTrue(toggle(who, get(64)));
+                assertEquals(five, selection(who, null));
+                apply(who, java.util.List.of(63, 83, 102, 42, 27, 200));
+                assertEquals(LIMIT, selection(who, null).size());
+            }
+        } finally { load(before); }
+    }
+
+    @Test void bowlerBrimCoversTheTopOfTheMask() {
+        var hat = get(102);
+        var mask = get(66);
+        for (boolean helmet : new boolean[]{true, false}) {
+            float maskTop = mask.mountedY(helmet) + 10f/16 * mask.modelScale(helmet);
+            float brim = hat.mountedY(helmet) + hat.bowlerLift(helmet) + 5f/16;
+            assertTrue(brim < maskTop && maskTop < brim + 1f/16);
+        }
+        assertTrue(previewBounds(java.util.List.of(102,66)).height() >
+                previewBounds(java.util.List.of(102)).height());
+    }
+
+    @Test void faceMasksClearTheOuterHeadLayerAndHelmet() {
+        for (int id = 63; id <= 66; id++) {
+            var mask = get(id);
+            assertEquals(AttachPos.HEAD, mask.pos);
+            for (boolean helmet : new boolean[]{true, false}) {
+                float extent = 5 * mask.modelScale(helmet) / 16f;
+                assertTrue(extent > (helmet ? 5f : 4.5f) / 16);
+                assertEquals(.25f, mask.mountedY(helmet) + extent, .0001f);
+            }
+        }
+    }
+
     @Test void everyWearableHasGeometryTextureAndIcon() {
         assertTrue(entries().size() >= 145, "original Warecode cosmetics must stay in catalog");
         assertEquals(entries().size(), entries().stream().map(e -> e.index).distinct().count());

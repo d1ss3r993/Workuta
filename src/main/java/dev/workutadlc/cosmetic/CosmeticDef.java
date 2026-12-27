@@ -49,6 +49,13 @@ public final class CosmeticDef {
         this.animationJson = animationJson;
     }
 
+    static final String MASK = "mask";
+
+    float modelScale(boolean helmet) {
+        // A mask spans ten model pixels. It needs to clear the ten-pixel helmet on all four sides.
+        return helmet && MASK.equals(type) ? 1.04f : modelScale();
+    }
+
     // Some models were authored with a mirrored basis. Their origin and scale are a pair.
     float modelScale() {
         return Math.abs(scale) < .01f ? 1f : scale;
@@ -67,6 +74,7 @@ public final class CosmeticDef {
 
     // Extra clearance for wearables with a deep brim, face accessories and extended gliders.
     float mountedY(boolean helmet) {
+        if (MASK.equals(type)) return (4f - 5f * modelScale(helmet)) / 16f;
         float offset = anchorY();
         if (index == 163 || index == 164) return offset - .19f; // Carrot nose
         if (index == 87) return offset - .19f; // Amethyst Glider
@@ -75,6 +83,11 @@ public final class CosmeticDef {
         if (helmet && pos == AttachPos.HEAD && "hat".equals(type)
                 && index != 94 && index != 95) offset += 1f / 16;
         return offset;
+    }
+
+    // Seat the bowler brim on the mask so the face plate cannot protrude through the ribbon.
+    float bowlerLift(boolean helmet) {
+        return index == 102 ? (helmet ? .08f : .16f) : 0f;
     }
 
     float mountedZ(boolean chestplate) {
@@ -138,6 +151,7 @@ public final class CosmeticDef {
         if (index <= 62) {
             return "hat";
         }
+        if (index >= 63 && index <= 66) return MASK;
         return "misc";
     }
 

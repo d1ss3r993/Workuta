@@ -36,6 +36,7 @@ public final class CosmeticRenderer {
         if (selected == null || selected.isEmpty()) {
             return;
         }
+        boolean masked = CosmeticCatalog.hasMask(selected);
         for (int idx : selected) {
             CosmeticDef def = CosmeticCatalog.get(idx);
             if (def == null) continue;
@@ -51,7 +52,8 @@ public final class CosmeticRenderer {
             try {
                 transformToPosition(def, playerModel, poseStack);
                 poseStack.rotate((Quaternionfc)Axis.ZP.rotationDegrees(180.0f));
-                poseStack.translate(def.x, def.mountedY(helmet), def.mountedZ(chestplate));
+                float lift = masked ? def.bowlerLift(helmet) : 0;
+                poseStack.translate(def.x, def.mountedY(helmet) + lift, def.mountedZ(chestplate));
                 if (def.yaw != 0.0f) {
                     poseStack.rotate((Quaternionfc)Axis.YP.rotationDegrees(def.yaw));
                 }
@@ -61,7 +63,7 @@ public final class CosmeticRenderer {
                 if (def.roll != 0.0f) {
                     poseStack.rotate((Quaternionfc)Axis.ZP.rotationDegrees(def.roll));
                 }
-                float scale = def.modelScale();
+                float scale = def.modelScale(helmet);
                 if (scale != 1f) poseStack.scale(scale, scale, scale);
                 collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(def.texture, false), (pose, vc) -> {
                     Matrix4f mat = new Matrix4f((Matrix4fc)pose.pose());

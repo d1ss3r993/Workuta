@@ -1459,13 +1459,6 @@ public final class InterfaceModule extends Module {
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, cardW, cardH, 6, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
         hudSurface(ctx, scheme, x, y, cardW, cardH, 6, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
-        if(M3ThemeManager.getInstance().snow()>0) {
-            float mid=x+cardW*.5f;
-            ctx.fillRoundedRect(mid-25,y-8,50,11,4,ColorUtil.scaleAlpha(scheme.surfaceContainerLowest(),.96f*alpha));
-            ctx.strokeRoundedRect(mid-25,y-8,50,11,4,.65f,ColorUtil.scaleAlpha(0xffdfecff,.8f*alpha));
-            Frost.edge(ctx,mid-25,y-8,50,4,alpha);
-            ctx.drawCenteredText("Target HUD",mid,y-2.5f,6.6f,ColorUtil.scaleAlpha(scheme.onSurface(),alpha),true);
-        }
         ctx.fillRoundedRect(boxX, boxY, boxSize, boxSize, 4,
                 ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.surfaceContainerHigh(), scheme.error(), hurt * .5f), alpha));
         ctx.fillPill(barX, barY, barW, barH, ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(), alpha));

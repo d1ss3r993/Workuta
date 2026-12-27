@@ -8,7 +8,9 @@ import java.util.*;
 
 public final class CosmeticCatalog {
     public enum Audience { SELF, FRIENDS, OTHERS }
-    public static final int LIMIT = 5;
+    // A face mask has its own slot alongside the five existing wearables.
+    private static final int STANDARD_SLOTS = 5;
+    public static final int LIMIT = STANDARD_SLOTS + 1;
     private static final Map<Integer, CosmeticDef> items = new LinkedHashMap<>();
     private static final Map<Integer, CosmeticRenderer.PreviewBounds> bounds = new HashMap<>();
     private static final Map<Integer, GeoModel> models = new HashMap<>();
@@ -60,10 +62,23 @@ public final class CosmeticCatalog {
         });
     }
 
+    static boolean hasMask(List<Integer> selection) {
+        for (int id : selection) {
+            var item = get(id);
+            if (item != null && CosmeticDef.MASK.equals(item.type)) return true;
+        }
+        return false;
+    }
+
     public static synchronized CosmeticRenderer.PreviewBounds previewBounds(List<Integer> selection) {
         var result = CosmeticRenderer.PreviewBounds.EMPTY;
+        boolean masked = hasMask(selection);
         for (int id : selection) {
-            if (model(id) != null) result = result.union(bounds.get(id));
+            if (model(id) == null) continue;
+            var item = bounds.get(id);
+            float lift = masked ? get(id).bowlerLift(false) : 0;
+            if (lift > 0) item = new CosmeticRenderer.PreviewBounds(item.radius(), item.height() + lift);
+            result = result.union(item);
         }
         return result;
     }
@@ -76,7 +91,7 @@ public final class CosmeticCatalog {
         var set = outfits.get(who);
         if (equipped(who, def)) set.remove(def.type);
         else {
-            if (set.size() >= LIMIT && !set.containsKey(def.type)) return false;
+            if (!fits(set, def)) return false;
             set.put(def.type, def.index);
         }
         changed(who);
@@ -102,8 +117,13 @@ public final class CosmeticCatalog {
     }
 
     public static synchronized boolean canEquip(Audience who, CosmeticDef item) {
-        var set = outfits.get(who);
-        return set.size() < LIMIT || set.containsKey(item.type);
+        return fits(outfits.get(who), item);
+    }
+
+    private static boolean fits(Map<String, Integer> outfit, CosmeticDef item) {
+        if (CosmeticDef.MASK.equals(item.type) || outfit.containsKey(item.type)) return true;
+        int standard = outfit.size() - (outfit.containsKey(CosmeticDef.MASK) ? 1 : 0);
+        return standard < STANDARD_SLOTS;
     }
 
     public static synchronized List<Integer> selection(Audience who, CosmeticDef preview) {
@@ -126,7 +146,7 @@ public final class CosmeticCatalog {
         set.clear();
         for (int id : ids) {
             CosmeticDef def = get(id);
-            if (def != null && canEquip(who, def)) set.put(def.type, def.index);
+            if (def != null && fits(set, def)) set.put(def.type, def.index);
         }
         changed(who);
     }
@@ -148,7 +168,7 @@ public final class CosmeticCatalog {
             var item = get((int)id);
             if (item == null) continue;
             String key = outfit ? item.type : Integer.toString(item.index);
-            if (!outfit || ids.size() < LIMIT || ids.containsKey(key)) ids.put(key, item.index);
+            if (!outfit || fits(ids, item)) ids.put(key, item.index);
         }
         return List.copyOf(ids.values());
     }

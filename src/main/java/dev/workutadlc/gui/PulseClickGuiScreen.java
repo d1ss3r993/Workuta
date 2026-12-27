@@ -1599,7 +1599,8 @@ public final class PulseClickGuiScreen extends Screen {
                 case "bodywear", "cape" -> BODY;
                 case "pet" -> PETS;
                 case "watch" -> WATCHES;
-                default -> FACE;
+                case "mask" -> FACE;
+                default -> ALL;
             };
         }
     }
@@ -1640,7 +1641,8 @@ public final class PulseClickGuiScreen extends Screen {
                 case EQUIPPED -> CosmeticCatalog.equipped(audience, item);
                 default -> collection.matches(item.type);
             };
-            if (included && (words.matches(item.displayName + ("watch".equals(item.type) ? " часы watch" : "") + (item.index == 168 ? " Кагуне" : ""))
+            if (included && (words.matches(item.displayName + ("watch".equals(item.type) ? " часы watch" : "")
+                    + ("mask".equals(item.type) ? " маска маски mask" : "") + (item.index == 168 ? " Кагуне" : ""))
                     || query.equals("#" + item.index) || query.equals(Integer.toString(item.index))))
                 wardrobeItems.add(item);
         }
@@ -1837,7 +1839,7 @@ public final class PulseClickGuiScreen extends Screen {
                     PulseConfig.getInstance().markDirty();
                     wardrobeMessage("");
                     playUiClick();
-                } else wardrobeMessage(PulseLocalization.ui("Лимит предметов", "Item limit reached"));
+                } else wardrobeMessage(PulseLocalization.ui("Сними другой предмет", "Remove another item"));
             },favorite));
             hitRects.add(new HitRect(tx,ty,19,19,favorite,favorite));
         }
@@ -1866,7 +1868,9 @@ public final class PulseClickGuiScreen extends Screen {
         var outfit = CosmeticCatalog.selection(audience,null);
         boolean blocked = hovered != null && !CosmeticCatalog.canEquip(audience,hovered);
         boolean feedback = !wardrobeMessage.isEmpty() && System.currentTimeMillis() < messageUntil;
-        String caption = feedback ? wardrobeMessage : blocked ? PulseLocalization.ui("Лимит 5", "Limit 5")
+        String caption = feedback ? wardrobeMessage : blocked ? (outfit.size() < CosmeticCatalog.LIMIT
+                ? PulseLocalization.ui("Свободно для маски", "Mask slot only")
+                : PulseLocalization.ui("Все слоты заняты", "All slots full"))
                 : hovered == null ? PulseLocalization.ui("Примерка", "Preview") : hovered.displayName;
         MenuFrame.label(ctx,ctx.truncateText(caption, previewW-37,9,false),x+7,top+11,9,
                 blocked ? ColorUtil.scaleAlpha(s.error(),alpha) : feedback ? accent : ink);
