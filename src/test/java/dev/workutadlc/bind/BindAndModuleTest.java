@@ -2802,8 +2802,8 @@ class BindAndModuleTest {
 
         // KillAura MoveFix 3-mode + automatic Reallyworld Free + MaceHelper integration (no inline Auto Mace in KillAura)
         assertNull(ka.getSettings().stream().filter(s -> s.getName().equals("Auto Mace")).findFirst().orElse(null));
-        assertEquals(List.of("Free", "Target", "Focused", "Off"), ka.getMoveFixSetting().getModes());
-        assertEquals("Off", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("FunTime", "Off"));
+        assertEquals(List.of("Free", "Target", "Focused", "Smart"), ka.getMoveFixSetting().getModes());
+        assertEquals("Smart", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Neuro", "Off"));
         assertEquals("Target", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Snap", "Target"));
         assertEquals("Focused", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Shard", "Focused"));
         assertEquals("Free", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Matrix", null));

@@ -1192,6 +1192,9 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private static String optionLabel(Setting<?> setting, String option) {
+        if (setting instanceof ModeSetting && "Move Fix".equals(setting.getName()) && "Smart".equals(option)) {
+            return PulseLocalization.ui("Умная", "Smart");
+        }
         if (setting instanceof ModeSetting mode && "Rotation".equals(mode.getName()) && "Custom".equals(option)) {
             return PulseLocalization.ui("Кастомная", "Custom");
         }

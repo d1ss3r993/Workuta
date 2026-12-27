@@ -84,8 +84,8 @@ public final class KillAuraModule extends Module {
             List.of("Off", "Smart", "Only Crits"), "Smart"
     ));
     private final ModeSetting moveFix = addSetting(new ModeSetting(
-            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Off",
-            List.of("Free", "Target", "Focused", "Off"), "Free"
+            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Smart (target-relative with automatic braking at one block)",
+            List.of("Free", "Target", "Focused", "Smart"), "Smart"
     ));
     private final ModeSetting returnMode = addSetting(new ModeSetting(
             "Return",
@@ -216,7 +216,7 @@ public final class KillAuraModule extends Module {
     }
 
     public static String resolveEffectiveMoveFixMode(String rotationMode, String configuredMoveFix) {
-        return configuredMoveFix == null ? "Free" : configuredMoveFix;
+        return "Off".equalsIgnoreCase(configuredMoveFix) ? "Smart" : configuredMoveFix == null ? "Free" : configuredMoveFix;
     }
 
     public String getEffectiveMoveFixMode() {
@@ -224,7 +224,7 @@ public final class KillAuraModule extends Module {
     }
 
     public boolean isMoveFixActive() {
-        return isEnabled() && isSilentRotationActive() && !"Off".equals(getEffectiveMoveFixMode());
+        return isEnabled() && isSilentRotationActive();
     }
 
     public boolean isMoveFixFree() {
@@ -235,9 +235,9 @@ public final class KillAuraModule extends Module {
         return isEnabled() && isSilentRotationActive() && "Target".equals(getEffectiveMoveFixMode());
     }
 
-    public Vec2 brakeNeuroApproach(LocalPlayer player, Vec2 input) {
+    public Vec2 brakeSmartApproach(LocalPlayer player, Vec2 input) {
         if (player == null || !(activeTarget instanceof Player target) || !target.isAlive()
-                || !isMoveFixActive() || !"Neuro".equals(rotation.get())
+                || !isMoveFixActive() || !"Smart".equals(getEffectiveMoveFixMode())
                 || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
                 || player.isInWater() || player.isInLava()) return input;
         return limitApproach(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),

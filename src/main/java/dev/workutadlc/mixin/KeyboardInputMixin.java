@@ -190,11 +190,12 @@ public abstract class KeyboardInputMixin extends ClientInput {
                 }
             }
         }
-        if ("Free".equals(mfMode) || "Target".equals(mfMode)) {
+        boolean targetRelative = "Target".equals(mfMode) || "Smart".equals(mfMode);
+        if ("Free".equals(mfMode) || targetRelative) {
             Minecraft mc = Minecraft.getInstance();
             LocalPlayer lp = mc != null ? mc.player : null;
             if (lp != null && !lp.isFallFlying() && this.moveVector.lengthSquared() > 1e-4f) {
-                float refYaw = "Target".equals(mfMode) ? killAura.getTargetYaw(lp) : lp.getYRot();
+                float refYaw = targetRelative ? killAura.getTargetYaw(lp) : lp.getYRot();
                 float[] fixed = KillAuraModule.computeFreeMoveFix(
                         this.moveVector.x, this.moveVector.y, refYaw, killAura.getSilentYaw()
                 );
@@ -290,8 +291,8 @@ public abstract class KeyboardInputMixin extends ClientInput {
             );
             this.moveVector = new Vec2(mi.getLeftImpulse(), mi.getForwardImpulse()).normalized();
             // Keep the reduced magnitude after the final input normalization.
-            if (killAura != null && this.moveVector.lengthSquared() > 0) {
-                Vec2 limited = killAura.brakeNeuroApproach(lp, this.moveVector);
+            if ("Smart".equals(mfMode) && this.moveVector.lengthSquared() > 0) {
+                Vec2 limited = killAura.brakeSmartApproach(lp, this.moveVector);
                 if (limited != this.moveVector) {
                     this.moveVector = limited;
                     Input keys = this.keyPresses;
