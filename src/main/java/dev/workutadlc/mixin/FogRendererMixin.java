@@ -41,6 +41,15 @@ public final class FogRendererMixin {
         AmbienceModule ambience = ModuleManager.getInstance().getAmbience();
         if (ambience != null && ambience.isEnabled() && ambience.isFogEnabled()) {
             ambience.applyFog(data, camera);
+            return;
+        }
+        var optimization = ModuleManager.getInstance().getOptimization();
+        if (optimization != null && optimization.isEnabled() && optimization.distantChunks() > 0
+                && camera.getFluidInCamera() == net.minecraft.world.level.material.FogType.NONE) {
+            // Leave environmental fog (weather and status effects) intact.
+            float boundary = renderDistanceChunks * 16f;
+            data.renderDistanceStart = Math.min(data.renderDistanceStart, boundary * 0.75f);
+            data.renderDistanceEnd = Math.max(data.renderDistanceEnd, boundary + 44f);
         }
     }
 }

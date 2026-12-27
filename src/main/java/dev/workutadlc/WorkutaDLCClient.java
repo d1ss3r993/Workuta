@@ -142,7 +142,12 @@ public final class WorkutaDLCClient implements ClientModInitializer {
                 LOGGER.warn("Cannot load WorkutaDLC window icon",e);
             }
         });
-        ClientLifecycleEvents.CLIENT_STOPPING.register(_ -> {
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            var performance = ModuleManager.getInstance().getOptimization();
+            if (performance != null && performance.isRawEnabled()) {
+                performance.releaseGraphics();
+                client.options.save();
+            }
             try {
                 PulseConfig.getInstance().save();
             } catch (Throwable t) {

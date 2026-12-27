@@ -111,6 +111,28 @@ public final class UiCheck implements FabricClientGameTest {
         try (var world = ctx.worldBuilder().create()) {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen() == null, 600);
             ctx.waitTicks(40);
+            int oldDistance = ctx.computeOnClient(mc -> mc.options.renderDistance().get());
+            boolean oldBob = ctx.computeOnClient(mc -> mc.options.bobView().get());
+            ctx.runOnClient(mc -> {
+                mc.options.bobView().set(true);
+                mc.options.renderDistance().set(8);
+                ModuleManager.getInstance().getOptimization().setEnabledQuiet(true);
+            });
+            ctx.waitTicks(60);
+            ctx.runOnClient(mc -> {
+                if (mc.options.bobView().get() || mc.options.damageTiltStrength().get()!=0.0)
+                    throw new AssertionError("Camera preset not applied");
+                mc.options.renderDistance().set(3);
+            });
+            ctx.waitTicks(25);
+            ctx.waitFor(mc -> ModuleManager.getInstance().getOptimization().distantChunks() > 0, 120);
+            shot(ctx,"terrain-lod");
+            ctx.runOnClient(mc -> {
+                ModuleManager.getInstance().getOptimization().setEnabledQuiet(false);
+                if (!mc.options.bobView().get()) throw new AssertionError("Camera preset not restored");
+                mc.options.bobView().set(oldBob);
+                mc.options.renderDistance().set(oldDistance);
+            });
             for (var layout : M3ThemeManager.ClickLayout.values()) {
                 ctx.runOnClient(mc -> M3ThemeManager.getInstance().setClickLayout(layout));
                 ctx.setScreen(PulseClickGuiScreen::new);

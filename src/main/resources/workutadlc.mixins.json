@@ -42,6 +42,8 @@
     "ScreenshotMixin",
     "PlayerModelMixin",
     "LivingEntityRendererAccessor",
+    "HumanoidArmorLayerMixin",
+    "CapeLayerMixin",
     "AvatarRendererMixin",
     "EntityRenderDispatcherMixin",
     "MobEffectFogEnvironmentMixin",

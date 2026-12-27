@@ -108,6 +108,7 @@ import dev.workutadlc.module.impl.WebTrapModule;
 import dev.workutadlc.module.impl.WingsModule;
 import dev.workutadlc.module.impl.WorldParticlesModule;
 import dev.workutadlc.module.impl.ZoomModule;
+import dev.workutadlc.module.impl.OptimizationModule;
 import dev.workutadlc.render.EntityCache;
 import dev.workutadlc.render.PulseDrawContext;
 import dev.workutadlc.render.WorldRender3D;
@@ -215,6 +216,7 @@ public final class ModuleManager {
     private TracersModule tracers;
 
     private ZoomModule zoom;
+    private OptimizationModule optimization;
     private FuntimeHelperModule funtimeHelper;
     private AutoSwapModule autoSwap;
     private ChestStealerModule chestStealer;
@@ -344,6 +346,7 @@ public final class ModuleManager {
 
         // Player (14)
         zoom = register(new ZoomModule());
+        optimization = register(new OptimizationModule());
         funtimeHelper = register(new FuntimeHelperModule());
         autoSwap = register(new AutoSwapModule());
         chestStealer = register(new ChestStealerModule());
@@ -558,6 +561,7 @@ public final class ModuleManager {
     public TracersModule getTracers() { return tracers; }
 
     public ZoomModule getZoom() { return zoom; }
+    public OptimizationModule getOptimization() { return optimization; }
     public FuntimeHelperModule getFuntimeHelper() { return funtimeHelper; }
     public AutoSwapModule getAutoSwap() { return autoSwap; }
     public ChestStealerModule getChestStealer() { return chestStealer; }

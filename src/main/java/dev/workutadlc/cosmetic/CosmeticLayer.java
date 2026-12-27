@@ -34,6 +34,8 @@ public final class CosmeticLayer extends RenderLayer<AvatarRenderState, PlayerMo
             var mc = Minecraft.getInstance();
             if (mc.player == null || mc.level == null || state.isInvisible || state.isSpectator
                     || VisualStealth.isWorldVisualSuppressed()) return;
+            if (dev.workutadlc.module.impl.OptimizationModule.skip(state,
+                    dev.workutadlc.module.impl.OptimizationModule.Layer.COSMETIC)) return;
             var player = mc.level.getEntity(state.id);
             if (player == null) return;
             Audience who = state.id == mc.player.getId() ? Audience.SELF

@@ -81,6 +81,7 @@ public final class ModuleIcons {
             Map.entry("tnt_timer", 63),
             Map.entry("block_esp", 64),
             Map.entry("tracers", 65),
+            Map.entry("optimization", 30),
             Map.entry("zoom", 66),
             Map.entry("funtime_helper", 67),
             Map.entry("auto_swap", 68),
