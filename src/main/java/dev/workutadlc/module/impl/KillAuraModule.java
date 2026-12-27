@@ -47,20 +47,16 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
- * Combat module: KillAura with Celestial-ported aim rotations (FunTime smooth aim, SpookyTime
- * tracking sampler, Shard shield-aware oscillation, Matrix direct aim, Snap adaptive aim and
- * SpaceTime interpolated aim), MoveFix, sprint reset, smart/only crits, shield break,
- * MaceHelper smash integration & ElytraPvP sync.
+ * KillAura with Matrix, Neuro and editable Custom rotations.
  */
 public final class KillAuraModule extends Module {
     private final ModeSetting rotation = addSetting(new ModeSetting(
             "Rotation",
-            "FunTime (smooth aim), SpookyTime (tracking sampler), Shard (shield-aware), Matrix (direct aim), Snap (adaptive), SpaceTime (interpolated), Custom (editable curves + multi-points), Neuro (variable speed and settling)",
-            List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom", "Neuro"), "FunTime"
+            "Matrix (direct), Neuro (adaptive tracking), Custom (editable curves and points)",
+            List.of("Matrix", "Neuro", "Custom"), "Neuro"
     ));
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
@@ -116,7 +112,7 @@ public final class KillAuraModule extends Module {
 
     public KillAuraModule() {
         super("kill_aura", "KillAura",
-                "Silent combat aura with ported FunTime, SpookyTime, Shard, Matrix, Snap & SpaceTime rotations",
+                "Combat aura with Matrix, Neuro and Custom rotations",
                 Category.COMBAT, Bind.NONE, false, ModuleTier.RAGE);
     }
 
@@ -160,14 +156,9 @@ public final class KillAuraModule extends Module {
      * Smooth return speed/smoothness per selected KillAura rotation.
      */
     public static float[] resolveReturnSmoothParams(String rotMode) {
-        String mode = rotMode == null ? "" : rotMode;
+        String mode = KillAuraRotationEngine.savedMode(rotMode);
         return switch (mode) {
-            case "FunTime", "Funtime" -> new float[]{86.0f, 0.24f};
-            case "SpookyTime", "Spookytime" -> new float[]{72.0f, 0.28f};
-            case "Shard" -> new float[]{96.0f, 0.20f};
             case "Matrix" -> new float[]{135.0f, 0.12f};
-            case "Snap" -> new float[]{170.0f, 0.06f};
-            case "SpaceTime", "Spacetime" -> new float[]{110.0f, 0.16f};
             case "Neuro" -> new float[]{65.0f, 0.30f};
             case "Custom" -> {
                 float speedCurve = CustomRotationProfile.get().evaluate(CustomRotationProfile.SPEED_CURVE, 0.5f);
@@ -589,11 +580,6 @@ public final class KillAuraModule extends Module {
 
     private float resolveRequiredAttackStrength(String rotMode) {
         return switch (rotMode) {
-            case "FunTime", "Funtime" -> 0.88f + 0.05f * (float) hash01(tickCounter * 97L + 3L);
-            case "Shard" -> 0.91f + 0.05f * (float) Math.abs(Math.sin(tickCounter * 1.73));
-            case "SpaceTime", "Spacetime" -> 0.92f;
-            case "SpookyTime", "Spookytime" -> 0.93f;
-            case "Snap" -> 0.93f;
             case "Matrix" -> 0.90f;
             case "Custom" -> 0.93f;
             default -> 0.93f;
@@ -743,17 +729,6 @@ public final class KillAuraModule extends Module {
         @Override
         public CustomRotationProfile customProfile() {
             return CustomRotationProfile.get();
-        }
-
-        @Override
-        public boolean isFuntimeServer() {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc == null || mc.hasSingleplayerServer()) {
-                return false;
-            }
-            var server = mc.getCurrentServer();
-            return server != null && server.ip != null
-                    && server.ip.toLowerCase(Locale.ROOT).contains("funtime");
         }
 
         @Override

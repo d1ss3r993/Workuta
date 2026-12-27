@@ -6,18 +6,8 @@ import net.minecraft.world.entity.LivingEntity;
 
 import java.util.Locale;
 
-/**
- * Runs the Celestial AttackAura rotation strategies (FunTime, SpookyTime, Shard,
- * Matrix, Snap, SpaceTime) for WorkutaDLC's KillAura.
- */
 public final class KillAuraRotationEngine {
-    private final AimEnvironment env;
     private final DirectAim directAim;
-    private final AdaptiveAim adaptiveAim;
-    private final ShieldAwareAim shieldAwareAim;
-    private final SmoothAim smoothAim;
-    private final TrackingAim trackingAim;
-    private final InterpolatedAim interpolatedAim;
     private final CustomAim customAim;
     private final NeuroAim neuroAim;
     private AuraAimStrategy active;
@@ -25,48 +15,31 @@ public final class KillAuraRotationEngine {
     private LocalPlayer trackedPlayer;
 
     public KillAuraRotationEngine(AimEnvironment env) {
-        this.env = env;
         this.directAim = new DirectAim(env);
-        this.adaptiveAim = new AdaptiveAim(env);
-        this.shieldAwareAim = new ShieldAwareAim(env);
-        this.smoothAim = new SmoothAim(env);
-        this.trackingAim = new TrackingAim(env);
-        this.interpolatedAim = new InterpolatedAim(env);
         this.customAim = new CustomAim(env);
         this.neuroAim = new NeuroAim(env);
     }
 
+    /** Normalize saved names before ModeSetting validates its options. */
+    public static String savedMode(String mode) {
+        String key = mode == null ? "" : mode.strip().toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "matrix", "плавная", "shard", "snap" -> "Matrix";
+            case "custom", "кастомная" -> "Custom";
+            // Includes the old FunTime default and the two tracking variants.
+            default -> "Neuro";
+        };
+    }
+
     public static String resolveModeKey(String mode) {
-        if (mode == null) {
-            return "funtime";
-        }
-        String normalized = mode.strip().toLowerCase(Locale.ROOT);
-        if (normalized.equals("нейро")) return "neuro";
-        if (normalized.equals("плавная")) {
-            return "matrix";
-        }
-        if (normalized.equals("funtime") || normalized.equals("fun_time")) {
-            return "funtime";
-        }
-        if (normalized.equals("spookytime") || normalized.equals("spooky_time")) {
-            return "spookytime";
-        }
-        if (normalized.equals("spacetime") || normalized.equals("space_time")) {
-            return "spacetime";
-        }
-        return normalized;
+        return savedMode(mode).toLowerCase(Locale.ROOT);
     }
 
     private AuraAimStrategy select(String modeKey) {
         return switch (modeKey) {
-            case "matrix" -> this.directAim;
-            case "snap" -> this.adaptiveAim;
-            case "shard" -> this.shieldAwareAim;
-            case "spookytime" -> this.trackingAim;
-            case "spacetime" -> this.interpolatedAim;
-            case "custom" -> this.customAim;
-            case "neuro" -> this.neuroAim;
-            default -> this.smoothAim;
+            case "matrix" -> directAim;
+            case "custom" -> customAim;
+            default -> neuroAim;
         };
     }
 

@@ -5,6 +5,42 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NeuroAimTest {
+    @Test void samplesStayInsideMovingAndSmallBoxes() {
+        var motion = new NeuroAim.Motion(new Random(124));
+        for (double size : new double[]{.04, .6, 1.8}) {
+            motion.reset();
+            for (int i=0;i<60;i++) {
+                var box = new net.minecraft.world.phys.AABB(i,0,0,i+.6,size,.6);
+                assertTrue(box.contains(motion.samplePoint(box)));
+            }
+        }
+    }
+
+    @Test void visitsAllOctantsAndExtremesWithoutJumping() {
+        var motion = new NeuroAim.Motion(new Random(301));
+        var box = new net.minecraft.world.phys.AABB(0,0,0,1,1,1);
+        var prev = motion.samplePoint(box);
+        int octants = 0, edges = 0;
+        for (int i=0;i<2400;i++) {
+            var v = motion.samplePoint(box);
+            octants |= 1 << ((v.x>.5?1:0) | (v.y>.5?2:0) | (v.z>.5?4:0));
+            edges |= (v.x<.1?1:0) | (v.x>.9?2:0) | (v.y<.1?4:0) | (v.y>.9?8:0)
+                    | (v.z<.1?16:0) | (v.z>.9?32:0);
+            assertTrue(Math.abs(v.y-prev.y)<.30);
+            prev = v;
+        }
+        assertEquals(255,octants);
+        assertEquals(63,edges);
+    }
+
+    @Test void pitchIsSlowerThanYawForEqualAngles() {
+        for (int i=0;i<100;i++) {
+            var motion = new NeuroAim.Motion(new Random(i));
+            var pos = motion.step(new Rotation(0,0),new Rotation(80,80),.15f);
+            assertTrue(pos.pitch()>0 && pos.pitch()<pos.yaw()*.6);
+        }
+    }
+
     @Test void takesShortestPathAndClearsPreviousMomentum() {
         var motion = new NeuroAim.Motion(new Random(5));
         motion.step(new Rotation(0,0), new Rotation(-150,0),.1f);
@@ -25,6 +61,7 @@ class NeuroAimTest {
                 var next = motion.step(pos,target,.15f);
                 assertTrue(Math.abs(next.yaw()-pos.yaw())<32.1);
                 assertTrue(Math.abs(next.pitch())<=90);
+                assertTrue(Math.abs(next.pitch()-pos.pitch())<11.61f);
                 passed |= next.yaw()>120.2;
                 pos = next;
             }

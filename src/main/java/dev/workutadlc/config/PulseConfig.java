@@ -588,6 +588,9 @@ public final class PulseConfig {
                                 case NumberSetting ns -> ns.setValueQuiet(val.getAsDouble());
                                 case ModeSetting ms -> {
                                     String rawMode = val.getAsString();
+                                    if ("kill_aura".equals(module.getId()) && "Rotation".equals(s.getName())) {
+                                        rawMode = dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.savedMode(rawMode);
+                                    }
                                     if ("ambience".equals(module.getId()) && "Режим".equals(s.getName())) {
                                         if ("Chroma".equalsIgnoreCase(rawMode)) {
                                             rawMode = "Theme";

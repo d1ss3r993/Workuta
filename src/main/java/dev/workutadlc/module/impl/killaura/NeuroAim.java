@@ -4,6 +4,8 @@ import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.LivingEntity;
 
 /** Procedural, tick-based motion. A fresh speed profile is sampled for each turn. */
@@ -35,7 +37,7 @@ final class NeuroAim extends AuraAimStrategy {
             tracked = target;
         }
         var box = target.getBoundingBox();
-        var center = box.getCenter().add(0, box.getYsize() * .16, 0);
+        var center = motion.samplePoint(box);
         Rotation current = AimRotation.resolvedRotation(player);
         Rotation desired = Rotation.between(player.getEyePosition(), center);
         Rotation next = motion.step(current, desired, controller.smoother().sensitivityStep());
@@ -47,12 +49,29 @@ final class NeuroAim extends AuraAimStrategy {
     static final class Motion {
         private final Random rng;
         private float vx, vy, speed, gain, nx, ny;
-        private int ticks;
-        Motion(Random rng) { this.rng = rng; }
+        private int ticks, pointTick, duration;
+        private Vec3 start, end;
+
+        // Sample in box-local coordinates so moving or crouching never leaves the point behind.
+        Vec3 samplePoint(AABB box) {
+            if (pointTick >= duration) {
+                start = end;
+                end = new Vec3(rng.nextDouble(.02,.98), rng.nextDouble(.02,.98), rng.nextDouble(.02,.98));
+                pointTick = 0;
+                duration = rng.nextInt(5,11);
+            }
+            double t = ++pointTick / (double)duration;
+            Vec3 point = start.lerp(end,t*t*(3-2*t));
+            return new Vec3(box.minX + point.x*box.getXsize(),
+                    box.minY + point.y*box.getYsize(),box.minZ + point.z*box.getZsize());
+        }
+
+        Motion(Random rng) { this.rng = rng; reset(); }
 
         void reset() {
             vx = vy = nx = ny = 0;
-            ticks = 0;
+            ticks = pointTick = duration = 0;
+            end = new Vec3(.5,.64,.5);
         }
 
         Rotation step(Rotation from, Rotation to, float grid) {
@@ -67,7 +86,7 @@ final class NeuroAim extends AuraAimStrategy {
             float error = (float)Math.hypot(dx,dy);
             float unit = Float.isFinite(grid) && grid > 0 ? grid : .001f;
             if (error <= Math.max(.035f,unit*.72f) && Math.hypot(vx,vy)<.45) {
-                reset();
+                vx = vy = nx = ny = 0;
                 return from;
             }
             // Correlated, low-amplitude movement fades as the turn settles.
@@ -75,8 +94,11 @@ final class NeuroAim extends AuraAimStrategy {
             nx = nx*.62f + rng.nextFloat(-.18f,.18f)*noise;
             ny = ny*.62f + rng.nextFloat(-.11f,.11f)*noise;
             float momentum = error < 1 ? .28f : .45f;
-            vx = Mth.clamp(vx*momentum + dx*gain + nx,-speed,speed);
-            vy = Mth.clamp(vy*momentum + dy*gain*.85f + ny,-speed*.65f,speed*.65f);
+            // Scale the turn limit by remaining yaw, retaining room for a small correction.
+            float limit = Math.min(speed, 1.6f + Math.abs(dx) * speed / 82f);
+            vx = Mth.clamp(vx*momentum + dx*gain + nx,-limit,limit);
+            float pitchLimit = speed*.36f;
+            vy = Mth.clamp(vy*momentum + dy*gain*.48f + ny*.65f,-pitchLimit,pitchLimit);
             float yaw = quantize(vx,dx,unit);
             float pitch = quantize(vy,dy,unit);
             return new Rotation(from.yaw()+yaw,from.pitch()+pitch).clamped();

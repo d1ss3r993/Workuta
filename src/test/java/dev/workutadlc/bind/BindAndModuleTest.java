@@ -2583,22 +2583,22 @@ class BindAndModuleTest {
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("FunTime", "SpookyTime", "Shard", "Matrix", "Snap", "SpaceTime", "Custom", "Neuro"), ka.getRotationSetting().getModes());
+        assertEquals(List.of("Matrix", "Neuro", "Custom"), ka.getRotationSetting().getModes());
         assertEquals(List.of("Instant", "Camera", "Smooth"), ka.getReturnModeSetting().getModes());
         assertEquals("Smooth", ka.getReturnModeSetting().get());
-        assertTrue(dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Snap")[0]
-                > dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("SpookyTime")[0]);
+        assertTrue(dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Matrix")[0]
+                > dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Neuro")[0]);
         assertTrue(dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Custom")[0] > 0.0f);
         ka.getRotationSetting().setValue("Custom");
         assertTrue(dev.workutadlc.module.impl.killaura.CustomRotationProfile.get().isAimZoneSelected("Head"));
         assertFalse(ka.getSettings().stream().anyMatch(st -> "Custom Points".equals(st.getName()) || "Point Hold".equals(st.getName())));
-        ka.getRotationSetting().setValue("FunTime");
+        ka.getRotationSetting().setValue("Neuro");
         // Rotation engine accepts legacy aliases for the ported Celestial strategies
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Matrix"));
-        assertEquals("funtime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
-        assertEquals("spookytime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
-        assertEquals("spacetime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpaceTime"));
-        assertEquals("snap", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Snap"));
+        assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
+        assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
+        assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpaceTime"));
+        assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Snap"));
 
         // Free MoveFix preserves world movement direction under 90° yaw offset and picks optimal 8-way octant
         float[] moveFix = dev.workutadlc.module.impl.KillAuraModule.computeFreeMoveFix(0.0f, 1.0f, 90.0f, 0.0f);

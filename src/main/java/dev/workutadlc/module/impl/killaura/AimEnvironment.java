@@ -48,7 +48,6 @@ public interface AimEnvironment {
 
     CustomRotationProfile customProfile();
 
-    boolean isFuntimeServer();
 
     boolean canStartAttack(Minecraft client, LocalPlayer player, LivingEntity target);
 
