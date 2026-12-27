@@ -47,7 +47,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.AABB;
 
 import java.util.List;
@@ -63,7 +62,7 @@ public final class KillAuraModule extends Module {
             List.of("Matrix", "Neuro", "Custom"), "Neuro"
     ));
     private final NumberSetting missChance = addSetting(new NumberSetting(
-            "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 6, "%"
+            "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 3, "%"
     ), () -> "Neuro".equals(rotation.get()));
     private boolean missedLastSwing;
     private final NumberSetting range = addSetting(new NumberSetting(
@@ -84,8 +83,8 @@ public final class KillAuraModule extends Module {
             List.of("Off", "Smart", "Only Crits"), "Smart"
     ));
     private final ModeSetting moveFix = addSetting(new ModeSetting(
-            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Smart (Focused movement with automatic braking at one block)",
-            List.of("Free", "Target", "Focused", "Smart"), "Smart"
+            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Off",
+            List.of("Free", "Target", "Focused", "Off"), "Focused"
     ));
     private final ModeSetting returnMode = addSetting(new ModeSetting(
             "Return",
@@ -194,7 +193,7 @@ public final class KillAuraModule extends Module {
         if (player == null || !player.isUsingItem()) return false;
         ItemUseAnimation animation = player.getUseItem().getUseAnimation();
         return pausesForFood(rotation.get(), animation)
-                || (("Smart".equals(moveFix.get()) || options.isSelected("Pause On Eat"))
+                || (options.isSelected("Pause On Eat")
                     && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK));
     }
 
@@ -219,7 +218,7 @@ public final class KillAuraModule extends Module {
     }
 
     public static String resolveEffectiveMoveFixMode(String rotationMode, String configuredMoveFix) {
-        return "Off".equalsIgnoreCase(configuredMoveFix) ? "Smart" : configuredMoveFix == null ? "Free" : configuredMoveFix;
+        return "Smart".equalsIgnoreCase(configuredMoveFix) ? "Focused" : configuredMoveFix == null ? "Free" : configuredMoveFix;
     }
 
     public String getEffectiveMoveFixMode() {
@@ -227,7 +226,7 @@ public final class KillAuraModule extends Module {
     }
 
     public boolean isMoveFixActive() {
-        return isEnabled() && isSilentRotationActive();
+        return isEnabled() && isSilentRotationActive() && !"Off".equals(getEffectiveMoveFixMode());
     }
 
     public boolean isMoveFixFree() {
@@ -236,63 +235,6 @@ public final class KillAuraModule extends Module {
 
     public boolean isMoveFixTarget() {
         return isEnabled() && isSilentRotationActive() && "Target".equals(getEffectiveMoveFixMode());
-    }
-
-    public record SmartMove(Vec2 vector, boolean stopped) {
-        private static final SmartMove STOP = new SmartMove(Vec2.ZERO, true);
-    }
-
-    public SmartMove brakeSmartApproach(LocalPlayer player, Vec2 input) {
-        if (player == null || !(activeTarget instanceof Player target) || !target.isAlive()
-                || !isMoveFixActive() || !"Smart".equals(getEffectiveMoveFixMode())
-                || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
-                || player.isInWater() || player.isInLava()) return new SmartMove(input, false);
-        return smartMove(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),
-                player.getDeltaMovement(), player.onGround());
-    }
-
-    static SmartMove smartMove(Vec2 input, float yaw, AABB body, AABB target, Vec3 velocity, boolean grounded) {
-        // Small tolerance catches the last fraction of a block left by drag.
-        if (body.maxY > target.minY && body.minY < target.maxY) {
-            double dx = Math.max(0, Math.max(target.minX-body.maxX, body.minX-target.maxX));
-            double dz = Math.max(0, Math.max(target.minZ-body.maxZ, body.minZ-target.maxZ));
-            if (dx*dx + dz*dz <= 1.01*1.01) return SmartMove.STOP;
-        }
-        return new SmartMove(limitApproach(input,yaw,body,target,velocity,grounded), false);
-    }
-
-    static Vec2 limitApproach(Vec2 input, float yaw, AABB body, AABB target, Vec3 velocity, boolean grounded) {
-        if (body.maxY <= target.minY || body.minY >= target.maxY) return input;
-        // Closest horizontal faces give the actual clearance, including diagonal approaches.
-        double x = Math.max(0, target.minX-body.maxX) - Math.max(0, body.minX-target.maxX);
-        double z = Math.max(0, target.minZ-body.maxZ) - Math.max(0, body.minZ-target.maxZ);
-        double gap = Math.hypot(x,z);
-        if (gap < 1e-5) {
-            x = target.getCenter().x - body.getCenter().x;
-            z = target.getCenter().z - body.getCenter().z;
-        }
-        double length = Math.hypot(x,z);
-        if (length < 1e-5) return input;
-        x /= length;
-        z /= length;
-        double angle = Math.toRadians(yaw);
-        double left = x*Math.cos(angle) + z*Math.sin(angle);
-        double forward = z*Math.cos(angle) - x*Math.sin(angle);
-        double inward = input.x*left + input.y*forward;
-        if (inward < 1e-5) return input;
-
-        // Ground drag leaves roughly 2.2 ticks of travel. Allow more coasting in the air.
-        double closing = Math.max(0, velocity.x*x + velocity.z*z);
-        double coast = Math.min(1.35, closing*(grounded ? 2.2 : 4.5));
-        double allowed = Math.clamp((gap-1.0-coast)/0.38,0.0,1.0);
-        if (inward <= allowed) return input;
-        // A straight W press must not turn into a strafe when aim wanders off centre.
-        if (Math.abs(input.x) < .001f && input.y > 0 && forward > .5) {
-            return allowed < .01 ? Vec2.ZERO : new Vec2(0, (float)(allowed/forward));
-        }
-        double cut = inward-allowed;
-        Vec2 adjusted = new Vec2((float)(input.x-left*cut), (float)(input.y-forward*cut));
-        return adjusted.lengthSquared() < 0.0001f ? Vec2.ZERO : adjusted;
     }
 
     public float getTargetYaw(LocalPlayer player) {
@@ -659,7 +601,7 @@ public final class KillAuraModule extends Module {
         }
         // Roll once per eligible swing, after reach, cooldown and visibility checks.
         if ("Neuro".equals(rotMode) && !maceSmash && !elytraControlling
-                && missSwing(missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
+                && !rotationEngine.inCombo() && missSwing(missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
             missedLastSwing = true;
             lastAttackTick = tickCounter;
             lastAttackMs = System.currentTimeMillis();
@@ -674,6 +616,7 @@ public final class KillAuraModule extends Module {
         lastAttackTick = tickCounter;
         lastAttackMs = System.currentTimeMillis();
         executeAttack(mc, player, target, held, maceHelper);
+        if ("Neuro".equals(rotMode)) rotationEngine.onSwing();
     }
 
     private float resolveRequiredAttackStrength(String rotMode) {

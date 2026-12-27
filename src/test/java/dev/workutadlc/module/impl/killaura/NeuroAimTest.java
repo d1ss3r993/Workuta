@@ -5,6 +5,32 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NeuroAimTest {
+    @Test void torsoIsPreferredButNotExclusive() {
+        var motion = new NeuroAim.Motion(new Random(318));
+        var box = new net.minecraft.world.phys.AABB(0,0,0,1,1,1);
+        int torso = 0;
+        for (int i=0;i<5000;i++) {
+            double y = motion.samplePoint(box).y;
+            if (y >= .42 && y <= .78) torso++;
+        }
+        assertTrue(torso > 3000 && torso < 4800);
+    }
+
+    @Test void flicksAndCombosDoNotLeakAcrossTargets() {
+        var motion = new NeuroAim.Motion(new Random(42));
+        var origin = new Rotation(0,0);
+        motion.trackDistance(true);
+        assertTrue(Math.abs(motion.step(origin,origin,.1f).yaw()) >= 1.9f);
+        for (int i=0;i<100 && !motion.inCombo();i++) motion.onSwing();
+        assertTrue(motion.inCombo());
+        assertTrue(Math.abs(motion.step(origin,origin,.1f).yaw()) > .5f);
+        for (int i=0;i<24;i++) motion.trackDistance(false);
+        assertFalse(motion.inCombo());
+        motion.onSwing();
+        motion.reset();
+        assertEquals(origin,motion.step(origin,origin,.1f));
+    }
+
     @Test void samplesStayInsideMovingAndSmallBoxes() {
         var motion = new NeuroAim.Motion(new Random(124));
         for (double size : new double[]{.04, .6, 1.8}) {
@@ -54,7 +80,7 @@ class NeuroAimTest {
         for (int i=0;i<100;i++) {
             var motion = new NeuroAim.Motion(new Random(i));
             var pos = motion.step(new Rotation(0,0),new Rotation(80,80),.15f);
-            assertTrue(pos.pitch()>0 && pos.pitch()<pos.yaw()*.6);
+            assertTrue(pos.pitch()>0 && pos.pitch()<pos.yaw()*.35);
         }
     }
 

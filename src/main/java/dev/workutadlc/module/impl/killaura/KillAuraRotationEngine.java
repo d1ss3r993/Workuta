@@ -85,6 +85,14 @@ public final class KillAuraRotationEngine {
         return null;
     }
 
+    public boolean inCombo() {
+        return active == neuroAim && neuroAim.motion.inCombo();
+    }
+
+    public void onSwing() {
+        if (active == neuroAim) neuroAim.motion.onSwing();
+    }
+
     public void clearTarget(LocalPlayer player) {
         if (this.active != null) {
             this.active.tickAim(player);

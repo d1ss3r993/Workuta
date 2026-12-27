@@ -589,8 +589,8 @@ public final class PulseConfig {
                                 case ModeSetting ms -> {
                                     String rawMode = val.getAsString();
                                     if ("kill_aura".equals(module.getId()) && "Move Fix".equals(s.getName())
-                                            && "Off".equalsIgnoreCase(rawMode)) {
-                                        rawMode = "Smart";
+                                            && "Smart".equalsIgnoreCase(rawMode)) {
+                                        rawMode = "Focused";
                                     }
                                     if ("kill_aura".equals(module.getId()) && "Rotation".equals(s.getName())) {
                                         rawMode = dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.savedMode(rawMode);

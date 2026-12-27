@@ -10,7 +10,7 @@ import net.minecraft.world.entity.LivingEntity;
 
 /** Procedural, tick-based motion. A fresh speed profile is sampled for each turn. */
 final class NeuroAim extends AuraAimStrategy {
-    private final Motion motion = new Motion(new Random());
+    final Motion motion = new Motion(new Random());
     private LivingEntity tracked;
 
     NeuroAim(AimEnvironment env) {
@@ -40,6 +40,7 @@ final class NeuroAim extends AuraAimStrategy {
         var center = motion.samplePoint(box);
         Rotation current = AimRotation.resolvedRotation(player);
         Rotation desired = Rotation.between(player.getEyePosition(), center);
+        motion.trackDistance(box.distanceToSqr(player.getEyePosition()) > env.attackRange()*env.attackRange());
         Rotation next = motion.step(current, desired, controller.smoother().sensitivityStep());
         boolean ready = env.canStartAttack(client, player, target);
         controller.updateTarget(target, current, next, ready ? RotationPriority.FORCE : RotationPriority.DEFAULT);
@@ -51,12 +52,39 @@ final class NeuroAim extends AuraAimStrategy {
         private float vx, vy, speed, gain, carry, nx, ny;
         private int ticks, pointTick, duration;
         private Vec3 start, end;
+        private int farDelay, combo, comboTime;
+        private float flick;
+
+        boolean inCombo() { return combo > 0; }
+
+        void onSwing() {
+            if (inCombo()) combo--;
+            else if (rng.nextFloat() < .24f) combo = rng.nextInt(1,3);
+            comboTime = 24;
+            flick = rng.nextFloat(1.2f,3.8f) * (rng.nextBoolean() ? 1 : -1);
+            if (inCombo()) {
+                flick *= .55f;
+                pointTick = duration;
+            }
+        }
+
+        void trackDistance(boolean far) {
+            if (comboTime > 0 && --comboTime == 0) combo = 0;
+            if (farDelay > 0) farDelay--;
+            if (far && farDelay == 0) {
+                flick = rng.nextFloat(2,5) * (rng.nextBoolean() ? 1 : -1);
+                farDelay = rng.nextInt(9,21);
+            }
+        }
 
         // Sample in box-local coordinates so moving or crouching never leaves the point behind.
         Vec3 samplePoint(AABB box) {
             if (pointTick >= duration) {
                 start = end;
-                end = new Vec3(rng.nextDouble(.02,.98), rng.nextDouble(.02,.98), rng.nextDouble(.02,.98));
+                boolean torso = inCombo() || rng.nextFloat() < .58f;
+                end = new Vec3(rng.nextDouble(.02,.98),
+                        torso ? rng.nextDouble(.42,.78) : rng.nextDouble(.02,.98),
+                        rng.nextDouble(.02,.98));
                 pointTick = 0;
                 duration = rng.nextBoolean() ? rng.nextInt(5,7) : rng.nextInt(7,13);
             }
@@ -71,6 +99,8 @@ final class NeuroAim extends AuraAimStrategy {
         void reset() {
             vx = vy = nx = ny = 0;
             ticks = pointTick = duration = 0;
+            farDelay = combo = comboTime = 0;
+            flick = 0;
             end = new Vec3(.5,.64,.5);
         }
 
@@ -88,7 +118,7 @@ final class NeuroAim extends AuraAimStrategy {
             float dy = to.clamped().pitch()-from.pitch();
             float error = (float)Math.hypot(dx,dy);
             float unit = Float.isFinite(grid) && grid > 0 ? grid : .001f;
-            if (error <= Math.max(.035f,unit*.72f) && Math.hypot(vx,vy)<.45) {
+            if (flick == 0 && error <= Math.max(.035f,unit*.72f) && Math.hypot(vx,vy)<.45) {
                 vx = vy = nx = ny = 0;
                 return from;
             }
@@ -101,8 +131,12 @@ final class NeuroAim extends AuraAimStrategy {
             float limit = Math.min(speed, 1.5f + Math.abs(dx) * speed / 58f);
             vx = Mth.clamp(vx*inertia + dx*(.32f+(gain-.32f)*stroke) + nx,-limit,limit);
             float momentum = Math.abs(dy) < 1 ? .28f : .45f;
-            float pitchLimit = speed*.36f;
-            vy = Mth.clamp(vy*momentum + dy*(.10f+gain*.10f) + ny*.65f,-pitchLimit,pitchLimit);
+            if (flick != 0) {
+                vx = Mth.clamp(vx + flick,-speed,speed);
+                flick = 0;
+            }
+            float pitchLimit = speed*.28f;
+            vy = Mth.clamp(vy*momentum + dy*(.085f+gain*.075f) + ny*.65f,-pitchLimit,pitchLimit);
             float yaw = quantize(vx,dx,unit);
             float pitch = quantize(vy,dy,unit);
             return new Rotation(from.yaw()+yaw,from.pitch()+pitch).clamped();
