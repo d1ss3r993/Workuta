@@ -47,6 +47,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 
 import java.util.List;
@@ -65,6 +66,28 @@ public final class KillAuraModule extends Module {
             "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 3, "%"
     ), () -> "Neuro".equals(rotation.get()));
     private boolean missedLastSwing;
+    private int sprintResetTick = Integer.MIN_VALUE;
+
+    public boolean isResettingSprint(LocalPlayer player) {
+        return isEnabled() && player == lastPlayer && player.tickCount == sprintResetTick;
+    }
+
+    static boolean resetWindow(boolean grounded, double fall, double verticalSpeed, float predictedStrength) {
+        return !grounded && (fall > 0 || verticalSpeed < -.008) && predictedStrength > .92f;
+    }
+
+    private void prepareSprintReset(LocalPlayer player) {
+        if (!options.isSelected("Sprint Reset") || player.isUnderWater() || player.isInWater()
+                || player.isInLava() || player.isPassenger() || player.isFallFlying()
+                || player.getAbilities().flying || player.onClimbable()
+                || player.hasEffect(MobEffects.SLOW_FALLING) || player.hasEffect(MobEffects.BLINDNESS)
+                || !resetWindow(player.onGround(), player.fallDistance, player.getDeltaMovement().y,
+                        player.getAttackStrengthScale(1.5f))) return;
+        sprintResetTick = player.tickCount;
+        if (player.isSprinting()) player.setSprinting(false);
+        // Flush the vanilla sprint transition before the attack, including a pending stop.
+        ((dev.workutadlc.mixin.LocalPlayerSprintInvoker) player).workuta$syncSprint();
+    }
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
     ));
@@ -280,6 +303,7 @@ public final class KillAuraModule extends Module {
         returnPending = false;
         activeTarget = null;
         missedLastSwing = false;
+        sprintResetTick = Integer.MIN_VALUE;
         tickCounter = 0L;
         lastAttackTick = -1000L;
         rotationEngine.reset();
@@ -550,6 +574,19 @@ public final class KillAuraModule extends Module {
             relaxSilentRotation(player, mc);
             return;
         }
+        Vec3 hitPoint = reachBox.getCenter();
+        if (!options.isSelected("Through Walls")) {
+            Vec3 end = eye.add(Vec3.directionFromRotation(next.pitch(),next.yaw()).scale(boxDist+3));
+            Vec3 aimed = reachBox.clip(eye,end).orElse(hitPoint);
+            if (!openRay(player,eye,aimed)) {
+                hitPoint = exposedPoint(player,target);
+                if (hitPoint == null) return;
+                next = Rotation.between(eye,hitPoint).clamped();
+                AimRotation.recordApplied(player,next.yaw(),next.pitch());
+            } else {
+                hitPoint = aimed;
+            }
+        }
         silentActive = true;
         silentYaw = next.yaw();
         silentPitch = next.pitch();
@@ -559,10 +596,9 @@ public final class KillAuraModule extends Module {
         if (boxDist > effectiveAttackRange + 0.05) {
             return;
         }
-        if (!options.isSelected("Through Walls") && !player.hasLineOfSight(target)) {
-            return;
-        }
+        if (!options.isSelected("Through Walls") && eye.distanceTo(hitPoint) > effectiveAttackRange + .05) return;
 
+        prepareSprintReset(player);
         float requiredStrength = resolveRequiredAttackStrength(rotMode);
         if (elytraControlling && player.isFallFlying()) {
             requiredStrength = Math.min(requiredStrength, 0.85f);
@@ -615,7 +651,7 @@ public final class KillAuraModule extends Module {
         }
         lastAttackTick = tickCounter;
         lastAttackMs = System.currentTimeMillis();
-        executeAttack(mc, player, target, held, maceHelper);
+        executeAttack(mc, player, target, held, maceHelper, hitPoint);
         if ("Neuro".equals(rotMode)) rotationEngine.onSwing();
     }
 
@@ -646,7 +682,7 @@ public final class KillAuraModule extends Module {
         if (dist > effectiveRange + 0.05) {
             return false;
         }
-        if (!options.isSelected("Through Walls") && !player.hasLineOfSight(target)) {
+        if (!options.isSelected("Through Walls") && exposedPoint(player,target) == null) {
             return false;
         }
         float strength = player.getAttackStrengthScale(0.5f);
@@ -818,7 +854,7 @@ public final class KillAuraModule extends Module {
     }
 
     private void executeAttack(
-            Minecraft mc, LocalPlayer player, LivingEntity target, ItemStack held, MaceHelperModule maceHelper
+            Minecraft mc, LocalPlayer player, LivingEntity target, ItemStack held, MaceHelperModule maceHelper, Vec3 hitPoint
     ) {
         ElytraArmorUtil.AxeSwapState axeSwap = null;
         if (options.isSelected("Shield Break") && ElytraArmorUtil.isBlockingWithShield(target)) {
@@ -832,7 +868,7 @@ public final class KillAuraModule extends Module {
             withSilentPacketRotation(player, () -> {
                 HitResult savedHitResult = mc.hitResult;
                 try {
-                    mc.hitResult = new EntityHitResult(target, target.getBoundingBox().getCenter());
+                    mc.hitResult = new EntityHitResult(target, hitPoint);
                     ((MinecraftAttackInvoker) (Object) mc).workutadlc$invokeStartAttack();
                 } finally {
                     mc.hitResult = savedHitResult;
@@ -843,6 +879,34 @@ public final class KillAuraModule extends Module {
                 ElytraArmorUtil.restoreAfterAxeSwap(mc, player, axeSwap);
             }
         }
+    }
+
+    private static boolean openRay(LocalPlayer player, Vec3 eye, Vec3 point) {
+        return player.level().clip(new ClipContext(eye, point, ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
+    }
+
+    private static Vec3 exposedPoint(LocalPlayer player, LivingEntity target) {
+        Vec3 eye = player.getEyePosition();
+        return exposedPoint(eye, target.getBoundingBox(), point -> openRay(player,eye,point));
+    }
+
+    // Test the near face of the hitbox, so cover behind the target cannot block a hit.
+    private static final double[] HEIGHTS = {.55,.25,.08,.85,.4,.7,.96,.16};
+    static Vec3 exposedPoint(Vec3 eye, AABB box, java.util.function.Predicate<Vec3> visible) {
+        if (box.contains(eye)) return eye;
+        Vec3 center = box.getCenter();
+        boolean alongZ = Math.abs(eye.z-center.z) >= Math.abs(eye.x-center.x);
+        for (int side=0;side<3;side++) {
+            double lateral = side==0 ? 0 : side==1 ? -.43 : .43;
+            for (double h : HEIGHTS) {
+                Vec3 end = new Vec3(center.x + (alongZ ? lateral*box.getXsize() : 0),
+                        box.minY+h*box.getYsize(),center.z + (alongZ ? 0 : lateral*box.getZsize()));
+                Vec3 hit = box.clip(eye,end).orElse(end);
+                if (visible.test(hit)) return hit;
+            }
+        }
+        return null;
     }
 
     private LivingEntity findBestTarget(LocalPlayer self, ClientLevel level, double maxRange) {
@@ -871,7 +935,7 @@ public final class KillAuraModule extends Module {
             if (halfFov < 179.9 && angDist > halfFov) {
                 continue;
             }
-            if (!allowWalls && !self.hasLineOfSight(living)) {
+            if (!allowWalls && exposedPoint(self,living) == null) {
                 continue;
             }
 
@@ -893,7 +957,7 @@ public final class KillAuraModule extends Module {
         if (!isEntityBasicEligible(self, living)) {
             return false;
         }
-        return allowWalls || self.hasLineOfSight(living);
+        return allowWalls || exposedPoint(self,living) != null;
     }
 
     private boolean isEntityBasicEligible(LocalPlayer self, LivingEntity living) {

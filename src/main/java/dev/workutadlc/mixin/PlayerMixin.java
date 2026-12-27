@@ -1,5 +1,6 @@
 package dev.workutadlc.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.impl.DragonFlyModule;
 import dev.workutadlc.module.impl.NoPushModule;
@@ -18,6 +19,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(Player.class)
 public final class PlayerMixin {
+    @WrapWithCondition(method = "causeExtraKnockback", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/player/Player;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V"))
+    private boolean workuta$applyHitSlowdown(Player player, Vec3 movement) {
+        return !workuta$keepSprint(player);
+    }
+
+    @WrapWithCondition(method = "causeExtraKnockback", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/player/Player;setSprinting(Z)V"))
+    private boolean workuta$applySprintChange(Player player, boolean sprint) {
+        return sprint || !workuta$keepSprint(player);
+    }
+
+    private static boolean workuta$keepSprint(Player player) {
+        if (!(player instanceof LocalPlayer local) || local != Minecraft.getInstance().player) return false;
+        var auto = ModuleManager.getInstance().getAutoSprint();
+        return auto != null && auto.keepSprintOnHit(local);
+    }
+
+
     @Inject(
             method = "travel",
             at = @At(

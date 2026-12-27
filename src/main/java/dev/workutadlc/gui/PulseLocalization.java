@@ -482,6 +482,7 @@ public final class PulseLocalization {
             Map.entry("Item Distance", "Дальность предметов"),
             Map.entry("Item Progress", "Прочность и КД"),
             Map.entry("Joint Dots", "Точки суставов"),
+            Map.entry("Keep Sprint", "Сохранять спринт"),
             Map.entry("Keep In Air", "В воздухе"),
             Map.entry("Kill Flash", "Вспышка убийства"),
             Map.entry("Line Width", "Толщина линий"),
