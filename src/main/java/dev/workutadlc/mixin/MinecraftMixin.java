@@ -19,6 +19,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Minecraft.class)
 public final class MinecraftMixin {
+    @Inject(method = "getGameProfile", at = @At("RETURN"), cancellable = true)
+    private void workuta$profileName(CallbackInfoReturnable<com.mojang.authlib.GameProfile> result) {
+        String alias = dev.workutadlc.gui.SessionNickname.alias(((Minecraft)(Object)this).getUser());
+        var profile = result.getReturnValue();
+        if (alias != null && profile != null && !alias.equals(profile.name()))
+            result.setReturnValue(new com.mojang.authlib.GameProfile(profile.id(), alias, profile.properties()));
+    }
+
     @Shadow
     private int rightClickDelay;
     @Inject(method = "shouldEntityAppearGlowing", at = @At("HEAD"), cancellable = true)

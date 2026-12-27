@@ -19,7 +19,7 @@ import dev.workutadlc.theme.SeasonalTheme;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
-import net.minecraft.client.gui.screens.options.AccessibilityOptionsScreen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.gui.screens.options.LanguageSelectScreen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
@@ -114,6 +114,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     @Override
     public void removed() {
+        if (nicknameOpen) closeNick();
         MenuMusicPlayer.getInstance().stop();
         // A child screen can retain and reuse this title screen instance.
         ripples.clear();
@@ -178,8 +179,9 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float heroW = RAIL;
 
         transform = new MenuFrame.Transform(lw/2, lh/2, fit * (.96f + .04f * Math.min(open, 1)), (1-open)*10);
-        float mx = transform.localX(mouseX);
-        float my = transform.localY(mouseY);
+        float pointerX = transform.localX(mouseX), pointerY = transform.localY(mouseY);
+        float mx = nicknameOpen ? -10000 : pointerX;
+        float my = nicknameOpen ? -10000 : pointerY;
         transform.push(ctx);
 
         boolean en = PulseLocalization.isEnglish();
@@ -243,6 +245,12 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.drawIcon(PulseIcon.PLAYER,rx+rw-nameW-14,cy+37,13,muted);
         MenuFrame.label(ctx,ctx.truncateText(profile,115,10,false),rx+rw-nameW,cy+37,10.0f,muted);
 
+        if (!GameProxy.input().isEmpty()) {
+            float left = rx+rw-nameW-87;
+            ctx.fillRoundedRect(left,cy+27,55,20,7,0xff203b38);
+            ctx.drawCenteredText("SOCKS5",left+27.5f,cy+37,8.5f,0xff8fe7ce,true);
+        }
+
         float heroBtnY = cy + 66;
         float heroBtnH = 136;
         float gap = 10;
@@ -295,12 +303,21 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                         this.minecraft.gui.setScreen(new LanguageSelectScreen(this, this.minecraft.options, this.minecraft.getLanguageManager()));
                     }
                 });
-        renderMenuButton(ctx, scheme, "btn:access",
-                en ? "Accessibility" : "Спец. возможности",
-                PulseIcon.ACCESSIBILITY, rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 0, mx, my, alpha*lower, dt, () -> {
+        renderMenuButton(ctx, scheme, "btn:alts",
+                "Alt Manager",
+                PulseIcon.PLAYER, rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 0, mx, my, alpha*lower, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
-                        this.minecraft.gui.setScreen(new AccessibilityOptionsScreen(this, this.minecraft.options));
+                        nick = minecraft.getUser().getName();
+                        proxyText = GameProxy.input();
+                        proxyFocus = false;
+                        proxyError = false;
+                        selectedNick = true;
+                        nicknameOpen = true;
+                        nicknameEnter.snapTo(0);
+                        nicknameEnter.setTarget(1);
+                        minecraft.onTextInputFocusChange(this,true);
+                        hitRects.clear();
                     }
                 });
         renderMenuButton(ctx, scheme, "btn:quit",
@@ -322,6 +339,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 r.render(ctx);
             }
         }
+        if (nicknameOpen) renderNickname(ctx,lw/2,lh/2,pointerX,pointerY,dt,en);
         ctx.popTransform();
 
     }
@@ -500,11 +518,148 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 }
             }
         }
-        return super.mouseClicked(event, doubled);
+        return nicknameOpen || super.mouseClicked(event, doubled);
+    }
+
+    private final SpringAnimation nicknameEnter = new SpringAnimation(0,SpringAnimation.EFFECTS_DEFAULT);
+    private String nick = "", proxyText = "";
+    private boolean nicknameOpen, selectedNick, proxyFocus, proxyError;
+    private java.util.concurrent.CompletableFuture<GameProxy> resolving;
+
+    private void closeNick() {
+        nicknameOpen = false;
+        resolving = null;
+        proxyText = "";
+        hitRects.clear();
+        minecraft.onTextInputFocusChange(this,false);
+    }
+
+    private void submitNick() {
+        if (resolving != null || !SessionNickname.valid(nick) || minecraft.level != null) return;
+        String raw = proxyText;
+        if (raw.equals(GameProxy.input()) || raw.isBlank()) {
+            if (raw.isBlank()) GameProxy.apply(null);
+            SessionNickname.apply(minecraft.getUser(),nick);
+            closeNick();
+            return;
+        }
+        proxyError = false;
+        resolving = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return GameProxy.parse(raw); }
+            catch (Exception invalid) { throw new java.util.concurrent.CompletionException(invalid); }
+        }).orTimeout(6,java.util.concurrent.TimeUnit.SECONDS);
+        var request = resolving;
+        request.whenComplete((proxy,error) -> minecraft.execute(() -> {
+            if (request != resolving || !nicknameOpen) return;
+            resolving = null;
+            if (error != null) {
+                proxyError = proxyFocus = selectedNick = true;
+                return;
+            }
+            GameProxy.apply(proxy);
+            SessionNickname.apply(minecraft.getUser(),nick);
+            closeNick();
+        }));
+    }
+
+    private void appendNick(String value) {
+        if (value.isEmpty() || resolving != null) return;
+        String next = (selectedNick ? "" : proxyFocus ? proxyText : nick)+value;
+        if (proxyFocus) {
+            if (next.length()>768 || !next.matches("[ -~]+")) return;
+            proxyText = next;
+            proxyError = false;
+        } else {
+            if (!next.matches("[A-Za-z0-9_]{1,16}")) return;
+            nick = next;
+        }
+        selectedNick = false;
+    }
+
+    @Override public boolean charTyped(CharacterEvent e) {
+        if (!nicknameOpen) return super.charTyped(e);
+        appendNick(e.codepointAsString());
+        return true;
+    }
+
+    private void altButton(PulseDrawContext c, String label, float x, float y, float w,
+                           float mx, float my, float dt, boolean primary, Runnable action) {
+        float focus = updateHover("alt:"+label,mx>=x && mx<x+w && my>=y && my<y+28,dt);
+        c.fillRoundedRect(x,y-focus,w,28,8,primary ? 0xfff0f3ff : ColorUtil.lerp(0xff292d36,0xff404753,focus));
+        c.drawCenteredText(label,x+w/2,y+14-focus,10,primary ? 0xff11131a : 0xfff4f6ff,true);
+        hitRects.add(new HitRect(x,y,w,28,()->{ if (resolving==null) {playUiClick(); action.run();} }));
+    }
+
+    private void altField(PulseDrawContext c, float x, float y, float w, boolean proxy) {
+        boolean focus = proxyFocus == proxy;
+        String value = proxy ? GameProxy.masked(proxyText) : nick;
+        boolean empty = value.isEmpty();
+        if (empty) value = proxy ? "host:port  /  host:port:user:password" : "3–16  ·  A–Z  a–z  0–9  _";
+        c.fillRoundedRect(x,y,w,28,8,0xff101218);
+        c.strokeRoundedRect(x,y,w,28,8,1,focus ? 0xffa5c5fc : 0xff343844);
+        if (value.length() > 64) value = value.substring(value.length()-64);
+        while (value.length()>1 && c.measureText(value,10)>w-24) value=value.substring(1);
+        float len = empty ? 0 : c.measureText(value,10);
+        if (focus && selectedNick && len>0) c.fillRoundedRect(x+8,y+6,len+4,16,3,0xff354b69);
+        MenuFrame.label(c,value,x+10,y+14,10,empty?0xff81889b:0xfff4f6ff);
+        if (focus && (!selectedNick || empty) && System.currentTimeMillis()%1000<530)
+            c.fillRect(x+11+len,y+7,1,14,0xffe6edff);
+        hitRects.add(new HitRect(x,y,w,28,()->{proxyFocus=proxy; selectedNick=true;}));
+    }
+
+    private void renderNickname(PulseDrawContext c,float cx,float cy,float mx,float my,float dt,boolean en) {
+        hitRects.clear();
+        float t = nicknameEnter.update(dt);
+        float x = cx-184, y = cy-125+10*(1-t);
+        c.fillRoundedRect(cx-WIDTH/2,cy-HEIGHT/2,WIDTH,HEIGHT,22,ColorUtil.scaleAlpha(0xff040508,.78f*t));
+        c.drawElevationShadow(x,y,368,250,16,4,0x99000000);
+        c.fillRoundedRectGradientV(x,y,368,250,16,0xff20232b,0xff15171d);
+        c.strokeRoundedRect(x,y,368,250,16,.8f,0xff414550);
+        c.drawIcon(PulseIcon.PLAYER,x+24,y+22,15,0xffaecbff);
+        c.drawBoldText("Alt Manager",x+39,y+12,15,0xfff5f7ff);
+        c.drawIcon(PulseIcon.CLOSE,x+345,y+21,13,0xffd5d9e3);
+        hitRects.add(new HitRect(x+330,y+6,30,30,this::closeNick));
+        int muted=0xffadb4c6;
+        MenuFrame.label(c,en?"Session nickname":"Ник на этот запуск",x+18,y+52,10,muted);
+        altField(c,x+18,y+64,212,false);
+        altButton(c,en?"Random":"Случайный",x+238,y+64,112,mx,my,dt,false,()->{
+            nick=SessionNickname.generate(java.util.concurrent.ThreadLocalRandom.current(),nick);
+            proxyFocus=false; selectedNick=true;
+        });
+        MenuFrame.label(c,"SOCKS5  ·  "+(en?"optional":"необязательно"),x+18,y+111,10,muted);
+        altField(c,x+18,y+123,270,true);
+        altButton(c,en?"Clear":"Убрать",x+296,y+123,54,mx,my,dt,false,()->{proxyText="";proxyError=false;});
+        boolean valid=SessionNickname.valid(nick);
+        String hint=proxyError ? (en?"Check proxy address and port":"Проверь адрес и порт прокси")
+                : !valid ? (en?"Use 3–16 letters, numbers or _":"Введи 3–16 латинских букв, цифр или _")
+                : (en?"Offline names only. Proxy settings last until exit.":"Ник для офлайн-игры. Прокси действует до выхода.");
+        MenuFrame.label(c,hint,x+18,y+174,9,proxyError||!valid?0xffff9292:muted);
+        altButton(c,en?"Original name":"Исходный ник",x+18,y+202,133,mx,my,dt,false,()->{
+            nick=SessionNickname.original(minecraft.getUser()); proxyFocus=false; selectedNick=true;
+        });
+        altButton(c,resolving!=null?"...":en?"Apply":"Применить",x+160,y+202,190,mx,my,dt,valid,this::submitNick);
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (nicknameOpen) {
+            int key = event.key();
+            if (resolving != null && key != InputConstants.KEY_ESCAPE) return true;
+            if (key == InputConstants.KEY_ESCAPE) closeNick();
+            else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) submitNick();
+            else if (event.hasControlDown() && key == InputConstants.KEY_A) selectedNick = true;
+            else if (key == InputConstants.KEY_TAB) { proxyFocus = !proxyFocus; selectedNick = true; }
+            else if (event.isPaste()) appendNick(minecraft.keyboardHandler.getClipboard().strip());
+            else if (event.hasControlDown() && key == InputConstants.KEY_C && !proxyFocus) minecraft.keyboardHandler.setClipboard(nick);
+            else if (key == InputConstants.KEY_BACKSPACE || (selectedNick && key == InputConstants.KEY_DELETE)) {
+                if (proxyFocus) {
+                    proxyText = MenuSearch.backspace(proxyText,selectedNick || event.hasControlDown());
+                    proxyError = false;
+                } else nick = MenuSearch.backspace(nick,selectedNick || event.hasControlDown());
+                selectedNick = false;
+            }
+            return true;
+        }
         return super.keyPressed(event);
     }
 

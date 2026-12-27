@@ -29,6 +29,30 @@ public final class UiCheck implements FabricClientGameTest {
         ctx.waitTicks(8);
     }
 
+    private static void checkProxy(java.net.ServerSocket socks) throws java.io.IOException {
+        var connection = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.CLIENTBOUND);
+        var future = net.minecraft.network.Connection.connect(new java.net.InetSocketAddress("127.0.0.1",25561),
+                net.minecraft.server.network.EventLoopGroupHolder.remote(false),connection);
+        try (var peer = socks.accept()) {
+            peer.setSoTimeout(4000);
+            var in = new java.io.DataInputStream(peer.getInputStream());
+            var out = peer.getOutputStream();
+            if (in.readUnsignedByte()!=5) throw new AssertionError("SOCKS version");
+            in.skipNBytes(in.readUnsignedByte());
+            out.write(new byte[]{5,2});
+            if (in.readUnsignedByte()!=1 || !new String(in.readNBytes(in.readUnsignedByte())).equals("test")
+                    || !new String(in.readNBytes(in.readUnsignedByte())).equals("demo"))
+                throw new AssertionError("SOCKS authentication");
+            out.write(new byte[]{1,0});
+            if (in.readInt()!=0x05010001 || in.readInt()!=0x7f000001 || in.readUnsignedShort()!=25561)
+                throw new AssertionError("SOCKS target");
+            out.write(new byte[]{5,0,0,1,127,0,0,1,0,1});
+            System.out.println("UI CHECK SOCKS5 handshake passed");
+        } finally {
+            future.channel().close().awaitUninterruptibly();
+        }
+    }
+
     @Override
     public void runTest(ClientGameTestContext ctx) {
         var input = ctx.getInput();
@@ -59,6 +83,30 @@ public final class UiCheck implements FabricClientGameTest {
         });
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);
         shot(ctx, "main-menu");
+        try (var socks = new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
+            socks.setSoTimeout(5000);
+            String original = ctx.computeOnClient(mc -> mc.getUser().getName());
+            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,910,370,MOUSE_BUTTON_LEFT);
+            click(ctx,580,470,MOUSE_BUTTON_LEFT);
+            input.typeChars("127.0.0.1:"+socks.getLocalPort()+":test:demo");
+            shot(ctx,"alt-manager");
+            input.pressKey(InputConstants.KEY_RETURN);
+            ctx.waitTicks(10);
+            String nick = ctx.computeOnClient(mc -> mc.getUser().getName());
+            if (nick.equals(original) || !ctx.computeOnClient(mc -> mc.getGameProfile().name().equals(nick)))
+                throw new AssertionError("Session nickname");
+            checkProxy(socks);
+            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,960,470,MOUSE_BUTTON_LEFT);
+            click(ctx,540,610,MOUSE_BUTTON_LEFT);
+            input.pressKey(InputConstants.KEY_RETURN);
+            ctx.waitTicks(6);
+            if (!ctx.computeOnClient(mc -> mc.getUser().getName().equals(original)))
+                throw new AssertionError("Original nickname");
+        } catch (java.io.IOException e) {
+            throw new AssertionError("Local SOCKS5 test failed",e);
+        }
         ctx.setScreen(TitleScreen::new);
         try (var world = ctx.worldBuilder().create()) {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen() == null, 600);

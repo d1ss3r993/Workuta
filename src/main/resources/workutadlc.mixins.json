@@ -17,6 +17,7 @@
     "WebBlockMixin",
     "LocalPlayerMixin",
     "MinecraftMixin",
+    "UserNicknameMixin",
     "MinecraftAttackInvoker",
     "EntityRendererMixin",
     "MultiPlayerGameModeMixin",

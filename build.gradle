@@ -19,6 +19,12 @@ dependencies {
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 	implementation files('libs/killeffect-engine.jar')
+    // Match Minecraft 26.3's Netty, bundle only the missing SOCKS transport.
+    ['netty-handler-proxy','netty-codec-socks'].each { mod ->
+        def dep = "io.netty:${mod}:4.2.16.Final"
+        implementation(dep) { transitive = false }
+        include(dep) { transitive = false }
+    }
 
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

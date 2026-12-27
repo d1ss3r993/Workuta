@@ -21,6 +21,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Connection.class)
 public final class ConnectionMixin {
+    @Inject(method = "configureSerialization", at = @At("RETURN"))
+    private static void workuta$proxy(io.netty.channel.ChannelPipeline pipeline,
+            net.minecraft.network.protocol.PacketFlow flow, boolean local,
+            net.minecraft.network.BandwidthDebugMonitor monitor, CallbackInfo ci) {
+        if (!local && flow == net.minecraft.network.protocol.PacketFlow.CLIENTBOUND
+                && pipeline.channel() instanceof io.netty.channel.socket.SocketChannel)
+            dev.workutadlc.gui.GameProxy.install(pipeline);
+    }
+
     @Inject(
             method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;Z)V",
             at = @At("HEAD"),
