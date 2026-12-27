@@ -38,7 +38,18 @@ class NeuroApproachTest {
         assertEquals(Vec2.ZERO, KillAuraModule.limitApproach(forward,0,body,target,Vec3.ZERO,true));
     }
 
-    @Test void preservesRetreatAndStrafing() {
+    @Test void stopOverridesAllDirectionsAndIdleUntilTargetMovesAway() {
+        var body = new AABB(0,0,0,.6,1.8,.6);
+        for (int x=-1;x<=1;x++) for (int z=-1;z<=1;z++) {
+            var input = new Vec2(x,z);
+            var held = KillAuraModule.smartMove(input,35,body,new AABB(0,0,1.6,.6,1.8,2.2),Vec3.ZERO,true);
+            assertTrue(held.stopped());
+            assertEquals(Vec2.ZERO,held.vector());
+            assertFalse(KillAuraModule.smartMove(input,35,body,new AABB(0,0,2,.6,1.8,2.6),Vec3.ZERO,true).stopped());
+        }
+    }
+
+    @Test void approachProjectionPreservesRetreatAndStrafingBeforeStopOverride() {
         var back = new Vec2(0,-1);
         assertSame(back,approach(back,.5,.1,true));
         var diagonal = approach(new Vec2(.6f,.8f),1,0,true);

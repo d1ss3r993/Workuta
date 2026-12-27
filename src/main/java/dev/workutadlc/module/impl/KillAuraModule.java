@@ -238,13 +238,27 @@ public final class KillAuraModule extends Module {
         return isEnabled() && isSilentRotationActive() && "Target".equals(getEffectiveMoveFixMode());
     }
 
-    public Vec2 brakeSmartApproach(LocalPlayer player, Vec2 input) {
+    public record SmartMove(Vec2 vector, boolean stopped) {
+        private static final SmartMove STOP = new SmartMove(Vec2.ZERO, true);
+    }
+
+    public SmartMove brakeSmartApproach(LocalPlayer player, Vec2 input) {
         if (player == null || !(activeTarget instanceof Player target) || !target.isAlive()
                 || !isMoveFixActive() || !"Smart".equals(getEffectiveMoveFixMode())
                 || player.isPassenger() || player.isFallFlying() || player.getAbilities().flying
-                || player.isInWater() || player.isInLava()) return input;
-        return limitApproach(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),
+                || player.isInWater() || player.isInLava()) return new SmartMove(input, false);
+        return smartMove(input, silentYaw, player.getBoundingBox(), target.getBoundingBox(),
                 player.getDeltaMovement(), player.onGround());
+    }
+
+    static SmartMove smartMove(Vec2 input, float yaw, AABB body, AABB target, Vec3 velocity, boolean grounded) {
+        // Small tolerance catches the last fraction of a block left by drag.
+        if (body.maxY > target.minY && body.minY < target.maxY) {
+            double dx = Math.max(0, Math.max(target.minX-body.maxX, body.minX-target.maxX));
+            double dz = Math.max(0, Math.max(target.minZ-body.maxZ, body.minZ-target.maxZ));
+            if (dx*dx + dz*dz <= 1.01*1.01) return SmartMove.STOP;
+        }
+        return new SmartMove(limitApproach(input,yaw,body,target,velocity,grounded), false);
     }
 
     static Vec2 limitApproach(Vec2 input, float yaw, AABB body, AABB target, Vec3 velocity, boolean grounded) {

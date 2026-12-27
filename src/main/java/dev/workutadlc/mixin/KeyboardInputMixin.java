@@ -18,6 +18,7 @@ import dev.workutadlc.module.impl.StrafeModule;
 import dev.workutadlc.module.impl.TapModule;
 import dev.workutadlc.module.impl.VelocityModule;
 import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.KeyboardInput;
@@ -291,9 +292,17 @@ public abstract class KeyboardInputMixin extends ClientInput {
             );
             this.moveVector = new Vec2(mi.getLeftImpulse(), mi.getForwardImpulse()).normalized();
             // Keep the reduced magnitude after the final input normalization.
-            if ("Smart".equals(mfMode) && this.moveVector.lengthSquared() > 0) {
-                Vec2 limited = killAura.brakeSmartApproach(lp, this.moveVector);
-                if (limited != this.moveVector) {
+            if ("Smart".equals(mfMode) && lp != null) {
+                var motion = killAura.brakeSmartApproach(lp, this.moveVector);
+                Vec2 limited = motion.vector();
+                if (motion.stopped()) {
+                    boolean shift = InputConstants.isKeyDown(InputConstants.KEY_LSHIFT)
+                            || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);
+                    this.moveVector = Vec2.ZERO;
+                    this.keyPresses = new Input(false, false, false, false,
+                            shift || this.keyPresses.jump(), this.keyPresses.shift(), false);
+                    if (lp.isSprinting()) lp.setSprinting(false);
+                } else if (limited != this.moveVector) {
                     this.moveVector = limited;
                     Input keys = this.keyPresses;
                     this.keyPresses = new Input(limited.y > .01f, limited.y < -.01f,
