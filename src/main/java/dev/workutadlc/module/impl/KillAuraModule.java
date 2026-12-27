@@ -37,6 +37,8 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemUseAnimation;
+import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.PiercingWeapon;
@@ -60,6 +62,10 @@ public final class KillAuraModule extends Module {
             "Matrix (direct), Neuro (adaptive tracking), Custom (editable curves and points)",
             List.of("Matrix", "Neuro", "Custom"), "Neuro"
     ));
+    private final NumberSetting missChance = addSetting(new NumberSetting(
+            "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 6, "%"
+    ), () -> "Neuro".equals(rotation.get()));
+    private boolean missedLastSwing;
     private final NumberSetting range = addSetting(new NumberSetting(
             "Range", "Maximum melee attack reach", 2.5, 6.0, 0.05, 3.0, "m"
     ));
@@ -180,8 +186,21 @@ public final class KillAuraModule extends Module {
                 : baseRange;
     }
 
+    static boolean pausesForFood(String mode, ItemUseAnimation animation) {
+        return "Neuro".equals(mode) && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK);
+    }
+
+    private boolean consuming(LocalPlayer player) {
+        return player != null && player.isUsingItem()
+                && pausesForFood(rotation.get(), player.getUseItem().getUseAnimation());
+    }
+
+    static boolean missSwing(int chance, boolean previousMiss, int roll) {
+        return !previousMiss && roll < chance;
+    }
+
     public boolean isSilentRotationActive() {
-        return (isEnabled() || returnPending) && silentActive;
+        return (isEnabled() || returnPending) && silentActive && !consuming(lastPlayer);
     }
 
     public float getSilentYaw() {
@@ -297,6 +316,7 @@ public final class KillAuraModule extends Module {
         silentActive = false;
         returnPending = false;
         activeTarget = null;
+        missedLastSwing = false;
         tickCounter = 0L;
         lastAttackTick = -1000L;
         rotationEngine.reset();
@@ -438,6 +458,15 @@ public final class KillAuraModule extends Module {
         }
         tickCounter++;
         returnPending = false;
+
+        if (consuming(player)) {
+            if (silentActive || activeTarget != null) {
+                silentActive = false;
+                activeTarget = null;
+                rotationEngine.reset();
+            }
+            return;
+        }
 
         if (!player.isAlive() || player.isSpectator()
                 || Module.isScreenBlocking(mc, workInGui.get())
@@ -611,6 +640,17 @@ public final class KillAuraModule extends Module {
                 }
             }
         }
+        // Roll once per eligible swing, after reach, cooldown and visibility checks.
+        if ("Neuro".equals(rotMode) && !maceSmash && !elytraControlling
+                && missSwing(missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
+            missedLastSwing = true;
+            lastAttackTick = tickCounter;
+            lastAttackMs = System.currentTimeMillis();
+            player.swing(InteractionHand.MAIN_HAND, held.getAttackAnimation(), false);
+            player.resetAttackStrengthTicker();
+            return;
+        }
+        missedLastSwing = false;
         if (airStuck != null && airStuck.isManagedByRecast()) {
             airStuck.pulseRecastAttack(player);
         }

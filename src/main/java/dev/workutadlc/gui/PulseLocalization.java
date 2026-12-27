@@ -600,6 +600,7 @@ public final class PulseLocalization {
             Map.entry("Move Fix", "Коррекция движения"),
             Map.entry("Shield Break", "Ломать щит"),
             Map.entry("Raytrace Check", "Проверка рейтрейса"),
+            Map.entry("Neuro miss chance", "Шанс промаха Neuro"),
             Map.entry("Pause On Eat", "Пауза при еде/юз"),
             Map.entry("Mobs", "Мобы"),
             Map.entry("Animals", "Животные"),
