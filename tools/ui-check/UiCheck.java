@@ -3,6 +3,11 @@ package dev.workutadlc.check;
 import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
 import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.viaversion.viafabricplus.ViaFabricPlus;
+import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ServerData;
 import dev.workutadlc.config.ConfigManager;
 import dev.workutadlc.cosmetic.CosmeticCatalog;
 import dev.workutadlc.gui.HudDragManager;
@@ -88,6 +93,99 @@ public final class UiCheck implements FabricClientGameTest {
         ctx.waitTicks(5);
         ctx.getInput().holdMouseFor(button, 2);
         ctx.waitTicks(8);
+    }
+
+    private static int varInt(java.io.DataInputStream in) throws java.io.IOException {
+        int result = 0;
+        for (int shift = 0; shift < 32; shift += 7) {
+            int b = in.readUnsignedByte();
+            result |= (b & 127) << shift;
+            if (b < 128) return result;
+        }
+        throw new AssertionError("Invalid VarInt");
+    }
+
+    private static java.io.DataInputStream packet(java.io.DataInputStream in) throws java.io.IOException {
+        int size = varInt(in);
+        if (size < 1 || size > 8192) throw new AssertionError("Invalid packet size " + size);
+        byte[] bytes = new byte[size];
+        in.readFully(bytes);
+        return new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes));
+    }
+
+    // Older login starts have no UUID. Checking both packets catches a number-only spoof.
+    private static void checkLogin(ClientGameTestContext ctx, JoinMultiplayerScreen parent,
+                                   ProtocolVersion override, int expected) {
+        try (var listener = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            listener.setSoTimeout(8000);
+            var address = "127.0.0.1:" + listener.getLocalPort();
+            var received = java.util.concurrent.CompletableFuture.runAsync(() -> {
+                try (var socket = listener.accept()) {
+                    socket.setSoTimeout(6000);
+                    var in = new java.io.DataInputStream(socket.getInputStream());
+                    var handshake = packet(in);
+                    if (varInt(handshake) != 0) throw new AssertionError("Missing handshake");
+                    int protocol = varInt(handshake);
+                    if (protocol != expected) throw new AssertionError("Protocol " + protocol + " expected " + expected);
+                    handshake.skipNBytes(varInt(handshake));
+                    if (handshake.readUnsignedShort() != listener.getLocalPort() || varInt(handshake) != 2)
+                        throw new AssertionError("Expected login");
+                    var login = packet(in);
+                    if (varInt(login) != 0) throw new AssertionError("Expected login start");
+                    int nameLength = varInt(login);
+                    if (nameLength < 1 || nameLength > 64 || nameLength != login.available())
+                        throw new AssertionError("Unexpected legacy login format");
+                } catch (java.io.IOException ex) {
+                    throw new java.io.UncheckedIOException(ex);
+                }
+            });
+            ctx.runOnClient(mc -> {
+                mc.gui.setScreen(parent);
+                var data = new ServerData("Local protocol test", address, ServerData.Type.OTHER);
+                if (override != null) {
+                    var translator = ViaFabricPlus.api().protocolTranslation();
+                    translator.setServerVersion(data, override);
+                    data = ServerData.read(data.write());
+                    if (!override.equals(translator.serverVersion(data))) throw new AssertionError("Lost server version");
+                }
+                parent.join(data);
+            });
+            ctx.waitFor(mc -> received.isDone(), 360);
+            received.join();
+            System.out.println("UI CHECK login protocol " + expected);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.DisconnectedScreen, 120);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    private static void checkVersions(ClientGameTestContext ctx) {
+        var previous = ctx.computeOnClient(mc -> ViaFabricPlus.api().targetVersion());
+        var parent = ctx.computeOnClient(mc -> new JoinMultiplayerScreen(new TitleScreen()));
+        try {
+            ctx.runOnClient(mc -> {
+                ViaFabricPlus.api().setTargetVersion(ProtocolVersion.v1_8);
+                mc.gui.setScreen(parent);
+            });
+            shot(ctx, "multiplayer-version");
+            ctx.runOnClient(mc -> {
+                var button = parent.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                        .filter(b -> b.getMessage().getString().contains("1.8")).findFirst()
+                        .orElseThrow(() -> new AssertionError("Missing version button"));
+                button.onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
+            });
+            ctx.waitFor(mc -> mc.gui.screen() != parent, 80);
+            shot(ctx, "protocol-picker");
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen() == parent, 100);
+            checkLogin(ctx, parent, null, 47);
+            checkLogin(ctx, parent, ProtocolVersion.v1_16_4, 754);
+        } finally {
+            ctx.runOnClient(mc -> {
+                ViaFabricPlus.api().setTargetVersion(previous);
+                mc.gui.setScreen(new TitleScreen());
+            });
+        }
     }
 
     private static void checkProxy(java.net.ServerSocket socks) throws java.io.IOException {
@@ -435,6 +533,7 @@ public final class UiCheck implements FabricClientGameTest {
                     multi.setSelected("Media Player", false);
             }
         });
+        checkVersions(ctx);
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);
         shot(ctx, "main-menu");
         // Catch overlays that hide instantly or leave active controls behind during dismissal.

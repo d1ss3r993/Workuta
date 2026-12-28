@@ -10,7 +10,7 @@ gradle.projectsEvaluated {
     def compileChecks = app.tasks.register('compileWorkutaUiCheck', JavaCompile) {
         dependsOn app.tasks.named('classes')
         source app.fileTree('tools/ui-check') { include '**/*.java' }
-        classpath = app.sourceSets.main.runtimeClasspath
+        classpath = app.sourceSets.main.runtimeClasspath + app.sourceSets.main.compileClasspath
         destinationDirectory = out
         options.encoding = 'UTF-8'
         options.release = 25

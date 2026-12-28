@@ -11,11 +11,33 @@ base {
 }
 
 repositories {
-	mavenCentral()
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeModule 'maven.modrinth', 'viafabricplus' }
+    }
 }
 
+// Keep the complete Fabric mod intact, including its translations, mixins and nested protocol libraries.
+configurations { viaDistribution }
+def via = 'maven.modrinth:viafabricplus:5.1.4'
+def viaApiDir = layout.buildDirectory.dir('via-compile-api')
+def extractViaApi = tasks.register('extractViaApi', Sync) {
+    from({ zipTree(configurations.viaDistribution.singleFile) }) {
+        include 'META-INF/jars/viafabricplus-api-*.jar', 'META-INF/jars/viaversion-common-*.jar'
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into viaApiDir
+}
+def viaApi = files(fileTree(viaApiDir) { include '*.jar' }).builtBy(extractViaApi)
+
 dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    viaDistribution via
+    runtimeOnly via
+    include via
+    compileOnly viaApi
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 	implementation files('libs/killeffect-engine.jar')

@@ -69,6 +69,7 @@ public final class WorkutaDLCClient implements ClientModInitializer {
         WorldRender3D.init();
         PulseConfig.getInstance().load();
         ChatHudEditor.getInstance().register();
+        dev.workutadlc.gui.MultiplayerVersion.register();
 
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             dev.workutadlc.config.ConfigManager.getInstance().tickPendingActions();
