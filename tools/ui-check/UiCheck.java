@@ -453,6 +453,8 @@ public final class UiCheck implements FabricClientGameTest {
         var mm = ModuleManager.getInstance();
         var aura = mm.getKillAura();
         var dummy = mm.getFakePlayer();
+        var assists = java.util.List.of(mm.getAimAssist(), mm.getTriggerBot(), mm.getAutoMace(),
+                mm.getMaceHelper(), mm.getElytraTarget());
         float originalYaw = ctx.computeOnClient(mc -> mc.player.getYRot());
         float yaw = 0;
         BlockPos base = ctx.computeOnClient(mc -> mc.player.blockPosition().south());
@@ -480,10 +482,16 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.runOnClient(mc -> {
                 training.track(false).clear();
                 training.track(true).clear();
+                for (var assist : assists) assist.setEnabledQuiet(true);
                 aura.startTeaching();
                 aura.setEnabledQuiet(true);
+                mm.getFreecam().setEnabledQuiet(true);
             });
+            ctx.waitFor(mc -> training.status() == dev.workutadlc.module.impl.killaura.DuelTraining.Status.FREECAM, 20);
+            ctx.runOnClient(mc -> mm.getFreecam().setEnabledQuiet(false));
             ctx.waitTicks(38);
+            if (!ctx.computeOnClient(mc -> training.status() == dev.workutadlc.module.impl.killaura.DuelTraining.Status.WAIT))
+                throw new AssertionError("Recording did not resume after Freecam: " + training.status());
             if (ctx.computeOnClient(mc -> training.track(false).size()!=0 || aura.isSilentRotationActive()))
                 throw new AssertionError("Idle recording or automatic turn during teaching");
             for (int i=0;i<5;i++) {
@@ -534,6 +542,12 @@ public final class UiCheck implements FabricClientGameTest {
                 }
                 training.track(true).clear();
                 aura.finishTeaching();
+                if (mm.isManualDuel()) throw new AssertionError("Assist suspension did not end");
+                for (var assist : assists) {
+                    if (!assist.isEnabled()) throw new AssertionError("Changed assist setting " + assist.getName());
+                    assist.setEnabledQuiet(false);
+                }
+                System.out.println("UI CHECK training: Freecam cleared, five enabled assists allowed manual recording");
                 training.track(false).train();
                 System.out.println("UI CHECK training: mace routed separately, food and drink paused");
             });
@@ -601,6 +615,8 @@ public final class UiCheck implements FabricClientGameTest {
             placeCover(ctx,base,air,air);
         } finally {
             ctx.runOnClient(mc -> {
+                mm.getFreecam().setEnabledQuiet(false);
+                for (var assist : assists) assist.setEnabledQuiet(false);
                 aura.resetToDefaults();
                 dummy.resetToDefaults();
                 mc.player.setYRot(originalYaw);

@@ -138,6 +138,7 @@ public final class ModuleManager {
     private final Map<Category, Map<ModuleTier, List<Module>>> byCategoryTierView = new EnumMap<>(Category.class);
     private boolean initialized;
     private ClientLevel lastTickLevel;
+    private boolean wasManualDuel;
 
     private AimAssistModule aimAssist;
     private AimBotModule aimBot;
@@ -651,6 +652,14 @@ public final class ModuleManager {
         }
     }
 
+    public boolean isManualDuel() {
+        return killAura != null && killAura.isEnabled() && killAura.neuroSettings().training.teaching();
+    }
+
+    private boolean isDuelAssist(Module m) {
+        return m == aimAssist || m == triggerBot || m == autoMace || m == maceHelper || m == elytraTarget;
+    }
+
     public void tick(Minecraft mc) {
         ClientLevel curLevel = mc != null ? mc.level : null;
         if (curLevel != lastTickLevel) {
@@ -666,7 +675,17 @@ public final class ModuleManager {
         if (PanicManager.isPanicked()) {
             return;
         }
+        boolean manual = isManualDuel();
+        if (manual && !wasManualDuel) {
+            // Release pending swaps, held actions and aim before sampling, without changing
+            // any toggle or saving a different profile. These assists restart on their next tick.
+            for (Module m : modules) {
+                if (m.isEnabled() && isDuelAssist(m)) m.onDisable();
+            }
+        }
+        wasManualDuel = manual;
         for (Module m : modules) {
+            if (manual && isDuelAssist(m)) continue;
             if (m.isEnabled() || (m instanceof EmotesModule em && em.isWheelOpen())) {
                 m.onTick(mc);
             }
@@ -681,8 +700,9 @@ public final class ModuleManager {
         if (PanicManager.isPanicked()) {
             return;
         }
+        boolean manual = isManualDuel();
         for (Module m : modules) {
-            if (m.isEnabled()) {
+            if (m.isEnabled() && !(manual && isDuelAssist(m))) {
                 m.onFrameUpdate(mc, dt);
             }
         }

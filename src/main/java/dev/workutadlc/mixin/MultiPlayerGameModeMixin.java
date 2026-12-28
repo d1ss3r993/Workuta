@@ -108,7 +108,7 @@ public final class MultiPlayerGameModeMixin {
         net.minecraft.world.InteractionResult result = cir.getReturnValue();
         if (wasWind && player != null && result != null && result.consumesAction()) {
             AutoMaceModule autoMace = ModuleManager.getInstance().getAutoMace();
-            if (autoMace != null) {
+            if (autoMace != null && !ModuleManager.getInstance().isManualDuel()) {
                 autoMace.onWindChargeUsed(player);
             }
         }
@@ -141,9 +141,9 @@ public final class MultiPlayerGameModeMixin {
             ci.cancel();
             return;
         }
-        MaceHelperModule mace = ModuleManager.getInstance().getMaceHelper();
-        if (mace != null && !PanicManager.isPanicked() && mace.isEnabled()) {
-            mace.recordAttackTarget(player, target);
+        var modules = ModuleManager.getInstance();
+        MaceHelperModule mace = modules.getMaceHelper();
+        if (mace != null && !PanicManager.isPanicked() && mace.isEnabled() && !modules.isManualDuel()) {
             mace.onPreAttack(player, target);
         }
         AirStuckModule airStuck = ModuleManager.getInstance().getAirStuck();
@@ -187,13 +187,12 @@ public final class MultiPlayerGameModeMixin {
     @Unique
     private static void pulse$notifyAttackListeners(Player player, Entity target) {
         ModuleManager mm = ModuleManager.getInstance();
-        var aura = mm.getKillAura();
-        if (aura!=null && aura.isEnabled() && aura.neuroSettings().training.teaching()
-                && player==Minecraft.getInstance().player && target instanceof net.minecraft.world.entity.Avatar) {
-            aura.neuroSettings().training.attacked(target.getId());
+        boolean manual = mm.isManualDuel();
+        if (manual && player == Minecraft.getInstance().player && target instanceof net.minecraft.world.entity.Avatar) {
+            mm.getKillAura().neuroSettings().training.attacked(target.getId());
         }
         MaceHelperModule mace = mm.getMaceHelper();
-        if (mace != null && mace.isEnabled()) {
+        if (!manual && mace != null && mace.isEnabled()) {
             mace.onPostAttack(player, target);
         }
         TapModule tap = mm.getTap();
@@ -229,7 +228,7 @@ public final class MultiPlayerGameModeMixin {
             killEffect.onAttack(player, target);
         }
         ElytraTargetModule elytraTarget = mm.getElytraTarget();
-        if (elytraTarget != null && elytraTarget.isEnabled()) {
+        if (!manual && elytraTarget != null && elytraTarget.isEnabled()) {
             elytraTarget.onAttack(player, target);
         }
     }

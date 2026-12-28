@@ -337,10 +337,12 @@ public final class KillAuraModule extends Module {
             return;
         }
         var mm=ModuleManager.getInstance();
-        if (mm.getAimAssist().isEnabled() || mm.getTriggerBot().isEnabled() || mm.getFreecam().isEnabled()
-                || mm.getAutoMace().isEnabled() || mm.getMaceHelper().isEnabled()
-                || mm.getElytraTarget().isEnabled() || mm.getAutoPotion().isSilentRotationActive()) {
-            data.interrupt(Status.CONFLICT);
+        if (mm.getFreecam().isEnabled()) {
+            data.interrupt(Status.FREECAM);
+            return;
+        }
+        if (mm.getAutoPotion().isSilentRotationActive()) {
+            data.interrupt(Status.AUTO_POTION);
             return;
         }
         boolean mace=player.getMainHandItem().is(Items.MACE);

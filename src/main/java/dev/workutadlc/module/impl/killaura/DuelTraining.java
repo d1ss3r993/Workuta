@@ -14,7 +14,7 @@ import net.minecraft.world.phys.Vec3;
 
 /** Client-thread owned. The worker receives immutable snapshots, never entities or account data. */
 public final class DuelTraining {
-    public enum Status { OFF, ARMED, PAUSED, MENU, FOOD, WAIT, CONFIRM, ACTIVE, CONFLICT, FULL }
+    public enum Status { OFF, ARMED, PAUSED, MENU, FOOD, WAIT, CONFIRM, ACTIVE, FREECAM, AUTO_POTION, FULL }
     public static final int LIMIT=48000;
     private static final int MAGIC=0x57445231;
     private static final ExecutorService WORKER=Executors.newSingleThreadExecutor(r->{

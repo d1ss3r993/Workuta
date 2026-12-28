@@ -26,7 +26,8 @@ public final class DuelPanel {
             case WAIT -> ui("Ожидание PvP","Waiting for PvP");
             case CONFIRM -> ui("Ожидание урона","Waiting for damage");
             case ACTIVE -> data.mace()?ui("Запись · булава","Recording · mace"):ui("Запись · обычное","Recording · standard");
-            case CONFLICT -> ui("Пауза · автопомощь","Paused · other assists");
+            case FREECAM -> ui("Пауза · Freecam","Paused · Freecam");
+            case AUTO_POTION -> ui("Пауза · AutoPotion","Paused · AutoPotion");
             case FULL -> ui("Лимит записи","Recording full");
         };
     }
