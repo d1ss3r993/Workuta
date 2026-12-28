@@ -11,7 +11,8 @@ public final class RotationPreview {
     public static final Vec3 EYE = new Vec3(0,1.62,0);
     public static final AABB CUSTOM_BOX = new AABB(-.31,0,3,.31,1.8,3.62);
     private static final long SEED = 81294;
-    private static final int HISTORY = 64;
+    public static final int HISTORY = 64;
+    private static final Rotation START = new Rotation(18,8);
     private static final long TICK_NS = 50_000_000;
     private final Random rng = new Random(SEED);
     private final NeuroAim.Motion hand = new NeuroAim.Motion(rng);
@@ -24,7 +25,7 @@ public final class RotationPreview {
     private boolean playing = true, slow;
     private Scene scene = Scene.STRAFE;
     private double draggedX, draggedY;
-    private Rotation current = new Rotation(18,8);
+    private Rotation current = START;
     private Rotation desired = new Rotation(0,0);
     private AABB box = targetAt(0);
     private boolean contact;
@@ -38,6 +39,68 @@ public final class RotationPreview {
     private record Reference(NeuroProfile profile, NeuroProfile.Focus focus, MatrixSettings matrix,
                              int delay, int missChance, String name, RotationPreview trace) {}
     private Reference reference;
+    private Comparison comparison;
+    private Stats stats;
+    public record Stats(float yawPerTick, float pitchPerTick, int hits, int misses) {}
+
+    /** One clock and target for all three. Only the comparison page needs the two extra traces. */
+    public final class Comparison {
+        private final RotationPreview matrixRun = new RotationPreview();
+        private final RotationPreview customRun = new RotationPreview();
+
+        private Comparison() {}
+
+        public RotationPreview trace(int index) {
+            return switch (index) {
+                case 0 -> RotationPreview.this;
+                case 1 -> matrixRun;
+                case 2 -> customRun;
+                default -> throw new IllegalArgumentException("Unknown trace " + index);
+            };
+        }
+
+        private void reset() {
+            matrixRun.restart();
+            customRun.restart();
+            matrixRun.box = customRun.box = box;
+            matrixRun.desired = customRun.desired = desired;
+        }
+
+        public void advance(NeuroSettings neuro, MatrixSettings matrix, CustomRotationProfile custom,
+                            double sensitivity, double range) {
+            AABB frame = targetAt(tick);
+            float grid = RotationSmoother.sensitivityStep(sensitivity);
+            advanceBox(frame,neuro.profile(),neuro.region(),matrix,neuro.reactionTicks(),neuro.missChance.getInt(),grid,range);
+            matrixRun.advanceBox(frame,null,null,matrix,0,0,grid,range);
+            customRun.advanceCustomBox(frame,custom,null,sensitivity,range);
+        }
+    }
+
+    public Comparison comparison() {
+        if (comparison == null) comparison = new Comparison();
+        if (comparison.matrixRun.tick != tick || comparison.matrixRun.box != box) restart();
+        return comparison;
+    }
+
+    /** Sample states are -1 out of range, 0 off target and 1 on target. */
+    public int contactAt(int ago) { return contacts[Math.floorMod(tick-1-ago,HISTORY)]-1; }
+
+    public Stats stats() {
+        if (stats != null) return stats;
+        int hits=0, misses=0;
+        double yaw=0, pitch=0;
+        for (int i=0; i<count; i++) {
+            int event=swing(i);
+            if (event>0) hits++;
+            if (event<0) misses++;
+            if (i+1<count) {
+                yaw+=Math.abs(Mth.wrapDegrees(angle(i).yaw()-angle(i+1).yaw()));
+                pitch+=Math.abs(angle(i).pitch()-angle(i+1).pitch());
+            }
+        }
+        int divisor=Math.max(1,count-1);
+        return stats=new Stats((float)(yaw/divisor),(float)(pitch/divisor),hits,misses);
+    }
 
     public void toggleReference(NeuroSettings neuro, MatrixSettings matrix, boolean adaptive) {
         if (reference != null) {
@@ -77,7 +140,7 @@ public final class RotationPreview {
         missed = false;
         hand.reset();
         direct = new RotationRandom(SEED);
-        current = new Rotation(18,8);
+        current = START;
         count = tick = pending = 0;
         inRange = onTarget = 0;
         if (reference != null) reference.trace.restart();
@@ -86,6 +149,8 @@ public final class RotationPreview {
         contact = false;
         box = targetAt(0);
         desired = Rotation.between(EYE,box.getCenter());
+        stats = null;
+        if (comparison != null) comparison.reset();
     }
 
     public void scene(Scene next) {
@@ -164,29 +229,39 @@ public final class RotationPreview {
             desired = matrix.desired(EYE,box,current);
             current = matrix.step(current,desired,ready,tick,direct,grid);
         }
+        finishStep(reachable,ready,profile!=null,missChance,range);
+    }
+
+    private void finishStep(boolean reachable, boolean ready, boolean adaptive, int missChance, double range) {
         contact = box.clip(EYE,EYE.add(current.directionVector().scale(range))).isPresent();
         recordContact(reachable);
         events[tick % HISTORY] = 0;
         if (contact && ready) {
-            missed = profile != null && !hand.inCombo()
+            missed = adaptive && !hand.inCombo()
                     && dev.workutadlc.module.impl.KillAuraModule.missSwing(missChance,missed,swings.nextInt(100));
             events[tick % HISTORY] = (byte)(missed ? -1 : 1);
-            if (profile != null && !missed) hand.onSwing();
+            if (adaptive && !missed) hand.onSwing();
             lastSwing = tick;
         }
         save();
     }
 
     public void advanceCustom(CustomRotationProfile profile, Vec3 point, double sensitivity, double range) {
-        box = CUSTOM_BOX;
+        advanceCustomBox(CUSTOM_BOX,profile,point,sensitivity,range);
+    }
+
+    private void advanceCustomBox(AABB frame, CustomRotationProfile profile, Vec3 point, double sensitivity, double range) {
+        box = frame;
         Vec3 aim = point == null ? profile.aimPoint(box,tick) : point;
         desired = Rotation.between(EYE,aim);
         float distance = (float)Math.min(1,EYE.distanceTo(aim)/Math.max(.5,range));
         current = profile.step(current.yaw(),current.pitch(),desired.yaw(),desired.pitch(),distance,sensitivity,tick).rotation();
-        save();
+        boolean reachable = box.distanceToSqr(EYE) <= range*range;
+        finishStep(reachable,reachable && tick-lastSwing>=SWING_INTERVAL,false,0,range);
     }
 
     private void save() {
+        stats = null;
         int i = tick % HISTORY;
         angles[i] = current;
         targets[i] = desired;

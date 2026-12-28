@@ -620,7 +620,11 @@ public final class PulseClickGuiScreen extends Screen {
     private static final CustomRotationProfile.Template[] TEMPLATES = CustomRotationProfile.Template.values();
     private int rotationPreviewLockedPoint = -1;
     private float rotationPreviewOrbit;
-    private int rotationWindowTab;
+    private static final int COMPARISON_TAB = 4;
+    private static final String[] ROTATION_TYPES = {"Neuro","Matrix","Custom"};
+    private static final int[] ROTATION_TABS = {2,3,0};
+    private int rotationWindowTab, selectedTrace;
+    private boolean showAllTraces=true;
 
     private float panelSpan() {
         if(activeTab==NavTab.COSMETICS) return SPAN;
@@ -2818,7 +2822,9 @@ public final class PulseClickGuiScreen extends Screen {
         renderRotationWindowTab(ctx,s,x+88,y,82,24,"Matrix",3,mx,my,alpha,dt);
         renderRotationWindowTab(ctx,s,x+176,y,126,24,PulseLocalization.ui("Custom · Кривые","Custom · Curves"),0,mx,my,alpha,dt);
         renderRotationWindowTab(ctx,s,x+308,y,140,24,PulseLocalization.ui("Custom · Настройки","Custom · Settings"),1,mx,my,alpha,dt);
-        String mode = rotationWindowTab == 2 ? "Neuro" : rotationWindowTab == 3 ? "Matrix" : "Custom";
+        renderRotationWindowTab(ctx,s,x+454,y,134,24,PulseLocalization.ui("Сравнение","Comparison"),COMPARISON_TAB,mx,my,alpha,dt);
+        String mode = rotationWindowTab == COMPARISON_TAB ? ROTATION_TYPES[selectedTrace]
+                : rotationWindowTab == 2 ? "Neuro" : rotationWindowTab == 3 ? "Matrix" : "Custom";
         boolean currentMode = aura.getRotationSetting().is(mode);
         String select = (currentMode ? PulseLocalization.ui("Выбрано · ","Selected · ") : PulseLocalization.ui("Выбрать ","Use ")) + mode;
         renderRotationPreviewAction(ctx,s,x+w-126,y,126,24,select,currentMode,mx,my,alpha,dt,
@@ -3099,9 +3105,14 @@ public final class PulseClickGuiScreen extends Screen {
         var neuro = aura.neuroSettings();
         var matrix = aura.matrixSettings();
         boolean adaptive = rotationWindowTab == 2;
-        float grid = RotationSmoother.sensitivityStep(minecraft.options.sensitivity().get());
+        RotationPreview.Comparison group = rotationWindowTab==COMPARISON_TAB ? simulation.comparison() : null;
+        double sensitivity = minecraft.options.sensitivity().get();
+        float grid = RotationSmoother.sensitivityStep(sensitivity);
         int steps = simulation.steps(lastFrameNanos);
-        for (int i=0;i<steps;i++) simulation.advance(neuro,matrix,adaptive,grid,aura.getRangeSetting().get());
+        for (int i=0;i<steps;i++) {
+            if (group!=null) group.advance(neuro,matrix,CustomRotationProfile.get(),sensitivity,aura.getRangeSetting().get());
+            else simulation.advance(neuro,matrix,adaptive,grid,aura.getRangeSetting().get());
+        }
         float left=392, gap=10, px=x+left+gap, right=w-left-gap;
         int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
         int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
@@ -3110,7 +3121,104 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.fillRoundedRect(bx,y,bw,h,10,ColorUtil.scaleAlpha(s.surfaceContainer(),a*.63f));
             ctx.strokeRoundedRect(bx,y,bw,h,10,.75f,ColorUtil.scaleAlpha(s.outlineVariant(),a*.55f));
         }
-        float lx=x+12, inner=left-24;
+        if (group!=null) renderComparisonCards(ctx,s,group,aura,x+12,y,left-24,h,mx,my,a,dt);
+        else renderTrackingControls(ctx,s,aura,adaptive,x+12,y,left-24,h,mx,my,a,dt,viewTop,viewBottom);
+
+        float rx=px+10,rw=right-20;
+        MenuFrame.label(ctx,PulseLocalization.ui("Движение цели","Target movement"),rx,y+16,10,ink);
+        float cell=(rw-16)/SCENES.length;
+        for (int i=0;i<SCENES.length;i++) {
+            var scene=SCENES[i];
+            String label=switch(scene) {
+                case STRAFE -> PulseLocalization.ui("Стрейф","Strafe");
+                case JUMP -> PulseLocalization.ui("Прыжок","Jump");
+                case RUSH -> PulseLocalization.ui("Рывок","Rush");
+                case REVERSE -> PulseLocalization.ui("Разворот","Reverse");
+                case FREE -> PulseLocalization.ui("Курсор","Cursor");
+            };
+            renderRotationPreviewAction(ctx,s,rx+(cell+4)*i,y+29,cell,23,label,simulation.scene()==scene,
+                    mx,my,a,dt,()->simulation.scene(scene));
+        }
+        float plotY=y+62,plotH=h-206;
+        RotationPreview active = group==null ? simulation : group.trace(selectedTrace);
+        RotationPlot.draw(ctx,s,active,group,selectedTrace,showAllTraces,rx,plotY,rw,plotH,a);
+        hitRects.add(new HitRect(rx,plotY,rw,plotH,()->{
+            activeDrag=(ux,uy)->RotationPlot.drag(simulation,(ux-rx)/rw,(uy-plotY)/plotH);
+            activeDrag.onDrag(mx,my);
+        },()->simulation.scene(RotationPreview.Scene.STRAFE)));
+        MenuFrame.label(ctx,PulseLocalization.ui("Перетащи цель мышью · ПКМ вернёт стрейф",
+                "Drag the target · Right-click to restore strafe"),rx,plotY+plotH+12,8.2f,muted);
+        RotationPlot.chart(ctx,s,active,rx,plotY+plotH+28,rw,106,a);
+        renderPlayback(ctx,s,x,y+h+8,mx,my,a,dt);
+        if (group!=null) {
+            renderRotationPreviewAction(ctx,s,x+320,y+h+8,139,26,
+                    PulseLocalization.ui("Все траектории","All trails"),showAllTraces,mx,my,a,dt,()->showAllTraces=!showAllTraces);
+            renderRotationPreviewAction(ctx,s,x+w-147,y+h+8,147,26,
+                    PulseLocalization.ui("Настроить ","Edit ")+ROTATION_TYPES[selectedTrace],false,
+                    mx,my,a,dt,()->switchRotationTab(ROTATION_TABS[selectedTrace]));
+            return;
+        }
+        boolean comparing = simulation.baseline()!=null;
+        renderRotationPreviewAction(ctx,s,x+320,y+h+8,111,26,
+                comparing?PulseLocalization.ui("Убрать эталон","Clear reference"):PulseLocalization.ui("Сравнить","Compare"),
+                comparing,mx,my,a,dt,()->simulation.toggleReference(neuro,matrix,adaptive));
+        if (comparing) {
+            String score=PulseLocalization.ui("В цели ","On target ")+coverageText(simulation)
+                    +PulseLocalization.ui("  ·  Эталон ","  ·  Reference ")+coverageText(simulation.baseline());
+            MenuFrame.label(ctx,score,x+442,y+h+21,8.5f,ink);
+        } else {
+            MenuFrame.label(ctx,PulseLocalization.ui("Сравни два варианта на одной сцене","Compare two variants on one scene"),
+                    x+442,y+h+21,8,muted);
+        }
+        renderRotationPreviewAction(ctx,s,x+w-134,y+h+8,134,26,
+                adaptive?PulseLocalization.ui("Сбросить Neuro","Reset Neuro"):PulseLocalization.ui("Сбросить Matrix","Reset Matrix"),
+                false,mx,my,a,dt,()->{
+                    if (adaptive) neuro.reset();
+                    else matrix.reset();
+                    simulation.restart();
+                });
+    }
+
+    private void renderComparisonCards(PulseDrawContext ctx, M3ColorScheme s, RotationPreview.Comparison group,
+                                       KillAuraModule aura, float x, float y, float w, float h,
+                                       float mx, float my, float a, float dt) {
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
+        MenuFrame.label(ctx,PulseLocalization.ui("Три режима на одной цели","Three modes, one target"),x,y+17,10,ink);
+        String heading=PulseLocalization.ui("В цели за 3,2 с","On target · 3.2 s");
+        MenuFrame.label(ctx,heading,x+w-ctx.measureText(heading,8.7f),y+17,8.7f,muted);
+        float cardH=(h-112)/3;
+        for (int i=0;i<3;i++) {
+            int index=i;
+            float top=y+33+i*(cardH+8);
+            String detail=PulseLocalization.optionLabel(switch (i) {
+                case 0 -> aura.neuroSettings().style.get();
+                case 1 -> aura.matrixSettings().focus.get();
+                default -> CustomRotationProfile.get().pointPath();
+            });
+            boolean hover=mx>=x && mx<x+w && my>=top && my<top+cardH;
+            float t=updateUiHover("comparison:"+i,hover,dt);
+            RotationPlot.card(ctx,s,group.trace(i),i,ROTATION_TYPES[i],detail,selectedTrace==i,t,x,top,w,cardH,a);
+            hitRects.add(new HitRect(x,top,w,cardH,()->{
+                selectedTrace=index;
+                playUiClick();
+            },null));
+        }
+        MenuFrame.label(ctx,PulseLocalization.ui("Нажми на режим, чтобы увидеть его график.",
+                "Select a mode to inspect its graph."),x,y+h-46,8.7f,ink);
+        MenuFrame.label(ctx,PulseLocalization.ui("Yaw и Pitch показывают средний поворот за тик.",
+                "Yaw and pitch show the mean turn per tick."),x,y+h-29,8.2f,muted);
+        MenuFrame.label(ctx,PulseLocalization.ui("Симуляция удара раз в 12 тиков. Процент учитывает только цель в радиусе.",
+                "Simulated swings every 12 ticks. Coverage excludes time out of reach."),x,y+h-13,8.2f,muted);
+    }
+
+    private void renderTrackingControls(PulseDrawContext ctx, M3ColorScheme s, KillAuraModule aura, boolean adaptive,
+                                        float lx, float y, float inner, float h, float mx, float my, float a, float dt,
+                                        float viewTop, float viewBottom) {
+        var neuro=aura.neuroSettings();
+        var matrix=aura.matrixSettings();
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
         if (adaptive) {
             MenuFrame.label(ctx,PulseLocalization.ui("Профиль Neuro","Neuro profile"),lx,y+16,10,ink);
             renderRotationChoices(ctx,s,neuro.style,lx,y+29,inner,mx,my,a,dt);
@@ -3150,51 +3258,6 @@ public final class PulseClickGuiScreen extends Screen {
             MenuFrame.label(ctx,PulseLocalization.ui("Покачивание действует между ударами.",
                     "Sway is applied between swings."),lx,y+395,9,muted);
         }
-
-        float rx=px+10,rw=right-20;
-        MenuFrame.label(ctx,PulseLocalization.ui("Движение цели","Target movement"),rx,y+16,10,ink);
-        float cell=(rw-16)/SCENES.length;
-        for (int i=0;i<SCENES.length;i++) {
-            var scene=SCENES[i];
-            String label=switch(scene) {
-                case STRAFE -> PulseLocalization.ui("Стрейф","Strafe");
-                case JUMP -> PulseLocalization.ui("Прыжок","Jump");
-                case RUSH -> PulseLocalization.ui("Рывок","Rush");
-                case REVERSE -> PulseLocalization.ui("Разворот","Reverse");
-                case FREE -> PulseLocalization.ui("Курсор","Cursor");
-            };
-            renderRotationPreviewAction(ctx,s,rx+(cell+4)*i,y+29,cell,23,label,simulation.scene()==scene,
-                    mx,my,a,dt,()->simulation.scene(scene));
-        }
-        float plotY=y+62,plotH=h-206;
-        RotationPlot.draw(ctx,s,simulation,rx,plotY,rw,plotH,a);
-        hitRects.add(new HitRect(rx,plotY,rw,plotH,()->{
-            activeDrag=(ux,uy)->RotationPlot.drag(simulation,(ux-rx)/rw,(uy-plotY)/plotH);
-            activeDrag.onDrag(mx,my);
-        },()->simulation.scene(RotationPreview.Scene.STRAFE)));
-        MenuFrame.label(ctx,PulseLocalization.ui("Перетащи цель мышью · ПКМ вернёт стрейф",
-                "Drag the target · Right-click to restore strafe"),rx,plotY+plotH+12,8.2f,muted);
-        RotationPlot.chart(ctx,s,simulation,rx,plotY+plotH+28,rw,106,a);
-        renderPlayback(ctx,s,x,y+h+8,mx,my,a,dt);
-        boolean comparing = simulation.baseline()!=null;
-        renderRotationPreviewAction(ctx,s,x+320,y+h+8,111,26,
-                comparing?PulseLocalization.ui("Убрать эталон","Clear reference"):PulseLocalization.ui("Сравнить","Compare"),
-                comparing,mx,my,a,dt,()->simulation.toggleReference(neuro,matrix,adaptive));
-        if (comparing) {
-            String score=PulseLocalization.ui("В цели ","On target ")+coverageText(simulation)
-                    +PulseLocalization.ui("  ·  Эталон ","  ·  Reference ")+coverageText(simulation.baseline());
-            MenuFrame.label(ctx,score,x+442,y+h+21,8.5f,ink);
-        } else {
-            MenuFrame.label(ctx,PulseLocalization.ui("Сравни два варианта на одной сцене","Compare two variants on one scene"),
-                    x+442,y+h+21,8,muted);
-        }
-        renderRotationPreviewAction(ctx,s,x+w-134,y+h+8,134,26,
-                adaptive?PulseLocalization.ui("Сбросить Neuro","Reset Neuro"):PulseLocalization.ui("Сбросить Matrix","Reset Matrix"),
-                false,mx,my,a,dt,()->{
-                    if (adaptive) neuro.reset();
-                    else matrix.reset();
-                    simulation.restart();
-                });
     }
 
     private static String coverageText(RotationPreview trace) {
@@ -3243,16 +3306,20 @@ public final class PulseClickGuiScreen extends Screen {
         ctx.drawCenteredText(ctx.truncateText(label, w - 10.0f, 8.6f, false), x + w * 0.5f, y + h * 0.5f, 8.6f,
                 ColorUtil.scaleAlpha(active ? s.primary() : s.onSurfaceVariant(), alpha), active);
         hitRects.add(new HitRect(x, y, w, h, () -> {
-            if (rotationWindowTab != tab) {
-                rotationWindowTab = tab;
-                simulation.restart();
-                targetScroll = 0;
-                scrollAnim.snapTo(0);
-                tabEnterAnim.snapTo(.45f);
-                tabEnterAnim.setTarget(1);
-            }
+            switchRotationTab(tab);
             playUiClick();
         }, null));
+    }
+
+    private void switchRotationTab(int tab) {
+        if (rotationWindowTab == tab) return;
+        if (tab==COMPARISON_TAB) selectedTrace=rotationWindowTab==2 ? 0 : rotationWindowTab==3 ? 1 : 2;
+        rotationWindowTab = tab;
+        simulation.restart();
+        targetScroll = 0;
+        scrollAnim.snapTo(0);
+        tabEnterAnim.snapTo(.45f);
+        tabEnterAnim.setTarget(1);
     }
 
     private void renderCustomSettingsTab(

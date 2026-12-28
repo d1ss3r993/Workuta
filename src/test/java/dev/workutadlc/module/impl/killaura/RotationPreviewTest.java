@@ -111,6 +111,90 @@ class RotationPreviewTest {
         assertEquals(-1,preview.coverage());
     }
 
+    @Test void synchronizedComparisonUsesSharedFramesAndKeepsReferencesAndSettings() {
+        var custom=CustomRotationProfile.get();
+        var saved=custom.toJson();
+        var preview=new RotationPreview();
+        try {
+            custom.resetAll();
+            custom.setPointPath("Glide");
+            preview.toggleReference(neuro,matrix,false);
+            var group=preview.comparison();
+            var standalone=new RotationPreview();
+            double sensitivity=.6;
+            float grid=RotationSmoother.sensitivityStep(sensitivity);
+            for (var scene : RotationPreview.Scene.values()) {
+                preview.scene(scene);
+                standalone.scene(scene);
+                if (scene==RotationPreview.Scene.FREE) {
+                    preview.drag(1.2,.3);
+                    standalone.drag(1.2,.3);
+                }
+                for (int t=0; t<170; t++) {
+                    var last=group.trace(2).current();
+                    group.advance(neuro,matrix,custom,sensitivity,3);
+                    standalone.advance(neuro,matrix,true,grid,3);
+                    assertSame(group,preview.comparison());
+                    assertEquals(standalone.current(),group.trace(0).current());
+                    var desired=custom.aimPoint(preview.box(),t);
+                    var look=Rotation.between(RotationPreview.EYE,desired);
+                    var expected=custom.step(last.yaw(),last.pitch(),look.yaw(),look.pitch(),
+                            (float)Math.min(1,RotationPreview.EYE.distanceTo(desired)/3),sensitivity,t);
+                    assertEquals(expected.rotation(),group.trace(2).current());
+                    for (int i=0;i<3;i++) {
+                        var run=group.trace(i);
+                        assertSame(preview.box(),run.box());
+                        assertEquals(t+1,run.tick());
+                        assertTrue(run.stats().yawPerTick()>=0);
+                        assertTrue(run.stats().pitchPerTick()>=0);
+                        assertSame(run.stats(),run.stats());
+                        assertTrue(run.stats().hits()+run.stats().misses()<=6);
+                        if (i!=0) assertEquals(0,run.stats().misses());
+                    }
+                }
+                for (int i=0;i<3;i++) {
+                    var run=group.trace(i);
+                    int inRange=0,onTarget=0,hits=0,misses=0;
+                    for (int ago=0;ago<run.count();ago++) {
+                        if (run.contactAt(ago)>=0) inRange++;
+                        if (run.contactAt(ago)>0) onTarget++;
+                        if (run.swing(ago)>0) hits++;
+                        if (run.swing(ago)<0) misses++;
+                    }
+                    assertEquals(inRange==0?-1:Math.round(onTarget*100f/inRange),run.coverage());
+                    assertEquals(hits,run.stats().hits());
+                    assertEquals(misses,run.stats().misses());
+                }
+            }
+            preview.restart();
+            for (int i=0;i<3;i++) {
+                assertEquals(0,group.trace(i).tick());
+                assertEquals(-1,group.trace(i).coverage());
+                assertEquals(0,group.trace(i).stats().hits());
+                assertEquals(0f,group.trace(i).stats().yawPerTick());
+            }
+            preview.advance(neuro,matrix,false,grid,3);
+            assertEquals(preview.current(),preview.baseline().current());
+        } finally {
+            custom.fromJson(saved);
+        }
+    }
+
+    @Test void movingOutOfReachClearsStatsForAllThreeModes() {
+        var preview=new RotationPreview();
+        var group=preview.comparison();
+        preview.scene(RotationPreview.Scene.FREE);
+        for (int i=0;i<100;i++) group.advance(neuro,matrix,CustomRotationProfile.get(),.5,3);
+        for (int i=0;i<3;i++) assertTrue(group.trace(i).stats().hits()>0);
+        preview.drag(3.4,1);
+        for (int i=0;i<64;i++) group.advance(neuro,matrix,CustomRotationProfile.get(),.5,3);
+        for (int i=0;i<3;i++) {
+            assertEquals(-1,group.trace(i).coverage());
+            assertEquals(0,group.trace(i).stats().hits());
+            assertEquals(0,group.trace(i).stats().misses());
+        }
+    }
+
     @Test void directTurnsTakeTheShortArcAndRespectBothLimits() {
         var rng=new RotationRandom(42);
         matrix.yaw.setValueQuiet(8d);

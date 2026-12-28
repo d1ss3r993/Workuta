@@ -187,6 +187,21 @@ public final class UiCheck implements FabricClientGameTest {
                 throw new AssertionError("Redo curve edit");
             click(ctx,534,149,MOUSE_BUTTON_LEFT);
             shot(ctx,"custom-curves");
+            click(ctx,913,148,MOUSE_BUTTON_LEFT);
+            click(ctx,897,226,MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(42);
+            shot(ctx,"compare-modes");
+            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Matrix") && !aura.isEnabled()))
+                throw new AssertionError("Comparison cannot change the active mode");
+            click(ctx,1142,149,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Custom") && !aura.isEnabled()))
+                throw new AssertionError("Select the highlighted comparison mode");
+            click(ctx,344,289,MOUSE_BUTTON_LEFT);
+            click(ctx,731,784,MOUSE_BUTTON_LEFT);
+            click(ctx,1151,789,MOUSE_BUTTON_LEFT);
+            click(ctx,1142,149,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Neuro") && !aura.isEnabled()))
+                throw new AssertionError("Open the selected mode from comparison");
             click(ctx,265,146,MOUSE_BUTTON_LEFT);
             ctx.runOnClient(mc -> PulseLocalization.setLanguageQuiet(PulseLocalization.Language.EN));
             ctx.getInput().resizeWindow(1024,648);

@@ -23,11 +23,70 @@ final class RotationPlot {
         preview.drag(x,y);
     }
 
+    private static int seriesColor(M3ColorScheme s, int index) {
+        int color = switch (index) {
+            case 0 -> 0xffa678ff;
+            case 1 -> 0xff22cfce;
+            default -> 0xffffae46;
+        };
+        return ColorUtil.lerp(color,s.onSurface(),.20f);
+    }
+
+    static void card(PulseDrawContext ctx, M3ColorScheme s, RotationPreview run, int index,
+                     String name, String detail, boolean selected, float hover,
+                     float x, float y, float w, float h, float a) {
+        int tone = seriesColor(s,index);
+        int ink = scaleAlpha(s.onSurface(),a), muted = scaleAlpha(s.onSurfaceVariant(),a);
+        int series = scaleAlpha(tone,a);
+        ctx.fillRoundedRect(x,y,w,h,8,scaleAlpha(tone,a*((selected?.135f:.04f)+.065f*hover)));
+        ctx.strokeRoundedRect(x,y,w,h,8,.85f,scaleAlpha(tone,a*(selected?.84f:.24f+.2f*hover)));
+        ctx.fillCircle(x+14,y+17,3.6f,series);
+        MenuFrame.label(ctx,name,x+24,y+17,10.5f,ink);
+        MenuFrame.label(ctx,detail,x+83,y+17,8.7f,muted);
+        String rate=run.coverage()<0 ? "—" : run.coverage()+"%";
+        MenuFrame.label(ctx,rate,x+w-12-ctx.measureText(rate,12),y+17,12,series);
+        var stats=run.stats();
+        MenuFrame.label(ctx,"Yaw "+tenths(stats.yawPerTick())+"°",x+12,y+40,8.4f,muted);
+        MenuFrame.label(ctx,"Pitch "+tenths(stats.pitchPerTick())+"°",x+88,y+40,8.4f,muted);
+        MenuFrame.label(ctx,ui("Попадания ","Hits ")+stats.hits(),x+171,y+40,8.4f,ink);
+        MenuFrame.label(ctx,ui("Промахи ","Misses ")+stats.misses(),x+267,y+40,8.4f,muted);
+        float dx=(w-24)/RotationPreview.HISTORY;
+        float base=y+h-13;
+        ctx.beginMeshBatch();
+        for (int i=0; i<RotationPreview.HISTORY; i++) {
+            float px=x+w-12-dx*(i+.5f);
+            int state=i<run.count() ? run.contactAt(i) : -1;
+            int event=i<run.count() ? run.swing(i) : 0;
+            float bar=state>0 ? 13 : state==0 ? 7 : 2;
+            int color=state>0 ? series : scaleAlpha(muted,state==0?.56f:.28f);
+            ctx.drawLine(px,base,px,base-bar,dx*.65f,color);
+            if (event!=0) ctx.drawLine(px,base-17,px,base-21,dx*.68f,
+                    scaleAlpha(event<0 ? 0xffff808c : 0xff55dcb0,a));
+        }
+        ctx.endMeshBatch();
+    }
+
+    private static void ghost(PulseDrawContext ctx, RotationPreview trace, int color,
+                              float cx, float cy, float sx, float sy) {
+        float gx=cx-sx*trace.current().yaw(), gy=cy+sy*(trace.current().pitch()-PITCH);
+        ctx.beginMeshBatch();
+        for (int i=Math.min(16,trace.count()-1);i>0;i-=2) {
+            var p=trace.angle(i);
+            var q=trace.angle(i-1);
+            ctx.drawLine(cx-sx*p.yaw(),cy+sy*(p.pitch()-PITCH),cx-sx*q.yaw(),cy+sy*(q.pitch()-PITCH),
+                    1.15f,scaleAlpha(color,.82f-i*.04f));
+        }
+        ctx.drawLine(gx-5,gy,gx+5,gy,1.1f,color);
+        ctx.drawLine(gx,gy-5,gx,gy+5,1.1f,color);
+        ctx.endMeshBatch();
+    }
+
     static void draw(PulseDrawContext ctx, M3ColorScheme s, RotationPreview preview,
+                     RotationPreview.Comparison group, int selected, boolean overlay,
                      float x, float y, float w, float h, float a) {
         int ink = scaleAlpha(s.onSurface(),a);
         int muted = scaleAlpha(s.onSurfaceVariant(),a);
-        int accent = scaleAlpha(s.primary(),a);
+        int accent = scaleAlpha(group==null ? s.primary() : seriesColor(s,selected),a);
         int highlight = scaleAlpha(s.tertiary(),a);
         int grid = scaleAlpha(s.outlineVariant(),a*.42f);
         int contact = preview.contact() ? ColorUtil.lerp(s.primary(),0xff45e8b5,.72f) : s.onSurfaceVariant();
@@ -65,20 +124,13 @@ final class RotationPlot {
             ctx.fillRoundedRect(bx+bw*sign*.17f-bw*.13f,top+.65f*height,bw*.26f,.30f*height,1.5f,figure);
         }
 
-        RotationPreview baseline = preview.baseline();
-        if (baseline != null) {
-            int ghost = scaleAlpha(ColorUtil.lerp(s.onSurface(),0xffecab44,.83f),a);
-            float gx=cx-sx*baseline.current().yaw(), gy=cy+sy*(baseline.current().pitch()-PITCH);
-            ctx.beginMeshBatch();
-            for (int i=Math.min(16,baseline.count()-1);i>0;i-=2) {
-                var p=baseline.angle(i);
-                var q=baseline.angle(i-1);
-                ctx.drawLine(cx-sx*p.yaw(),cy+sy*(p.pitch()-PITCH),cx-sx*q.yaw(),cy+sy*(q.pitch()-PITCH),
-                        1.15f,scaleAlpha(ghost,.8f-i*.04f));
+        if (group!=null) {
+            if (overlay) for (int i=0;i<3;i++) {
+                if (i!=selected) ghost(ctx,group.trace(i),scaleAlpha(seriesColor(s,i),a),cx,cy,sx,sy);
             }
-            ctx.drawLine(gx-5,gy,gx+5,gy,1.1f,ghost);
-            ctx.drawLine(gx,gy-5,gx,gy+5,1.1f,ghost);
-            ctx.endMeshBatch();
+        } else if (preview.baseline()!=null) {
+            int ghost = scaleAlpha(ColorUtil.lerp(s.onSurface(),0xffecab44,.83f),a);
+            ghost(ctx,preview.baseline(),ghost,cx,cy,sx,sy);
             String name = PulseLocalization.optionLabel(preview.baselineName());
             MenuFrame.label(ctx,ui("Эталон · ","Reference · ")+name,x+10,y+h-11,8.5f,ghost);
         }
@@ -120,7 +172,7 @@ final class RotationPlot {
         MenuFrame.label(ctx,"Yaw "+tenths(dx)+"°",x+w-135,y+9,8.5f,muted);
         ctx.fillCircle(x+w-71,y+9,2.4f,pitch);
         MenuFrame.label(ctx,"Pitch "+tenths(dy)+"°",x+w-64,y+9,8.5f,muted);
-        float top=y+22, plotH=h-38, cy=top+plotH/2, step=w/63;
+        float top=y+22, plotH=h-38, cy=top+plotH/2, step=w/(RotationPreview.HISTORY-1);
         ctx.fillRoundedRect(x,top,w,plotH,7,scaleAlpha(s.surfaceContainerLowest(),a*.52f));
         ctx.pushScissor(x+1,top+1,w-2,plotH-2);
         ctx.beginMeshBatch();
