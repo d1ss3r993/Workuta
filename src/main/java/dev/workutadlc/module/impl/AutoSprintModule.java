@@ -21,15 +21,13 @@ public final class AutoSprintModule extends Module {
     ));
 
     private final BooleanSetting keepSprint = addSetting(new BooleanSetting(
-            "Keep Sprint", "Preserve sprint and horizontal momentum on hit, except during Sprint Reset", false
+            "Keep Sprint", "Preserve sprint and horizontal momentum on hit", false
     ));
 
     private boolean forcedSprint;
 
     public boolean keepSprintOnHit(LocalPlayer player) {
-        var aura = dev.workutadlc.module.ModuleManager.getInstance().getKillAura();
-        return isEnabled() && keepSprint.get() && player.isSprinting()
-                && (aura == null || !aura.isResettingSprint(player));
+        return isEnabled() && keepSprint.get() && player.isSprinting();
     }
 
     public AutoSprintModule() {
@@ -80,9 +78,7 @@ public final class AutoSprintModule extends Module {
         ScaffoldModule sc = dev.workutadlc.module.ModuleManager.getInstance().getScaffold();
         NoSlowModule noSlow = dev.workutadlc.module.ModuleManager.getInstance().getNoSlow();
         boolean usingSlow = player.isUsingItem() && (noSlow == null || !noSlow.shouldPreventSlowFlag(player));
-        var aura = dev.workutadlc.module.ModuleManager.getInstance().getKillAura();
         boolean canSprint = forward
-                && (aura == null || !aura.isResettingSprint(player))
                 && hasFood
                 && airborneAllowed
                 && (sc == null || !sc.shouldSuppressSprint())

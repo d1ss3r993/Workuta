@@ -287,7 +287,7 @@ public abstract class KeyboardInputMixin extends ClientInput {
                     mi.isRightPressed(),
                     mi.isJumping(),
                     mi.isSneaking(),
-                    mi.isSprinting() && (lp == null || killAura == null || !killAura.isResettingSprint(lp))
+                    mi.isSprinting()
             );
             this.moveVector = new Vec2(mi.getLeftImpulse(), mi.getForwardImpulse()).normalized();
         }

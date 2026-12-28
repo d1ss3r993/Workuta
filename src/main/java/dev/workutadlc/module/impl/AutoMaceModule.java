@@ -46,8 +46,8 @@ import java.util.Set;
 
 /**
  * Standalone Rage Combat module: after Wind Charge launch, equips Elytra, glides cleanly
- * toward the target, swaps to Chestplate + Mace at ~2.75m to smash (with optional Shield Break
- * & Sprint Reset), and re-equips Elytra at Wind Burst bounce apex.
+ * toward the target, swaps to Chestplate + Mace at ~2.75m to smash (with optional
+ * Shield Break), and re-equips Elytra at Wind Burst bounce apex.
  */
 public final class AutoMaceModule extends Module {
     public enum Phase {
@@ -95,8 +95,8 @@ public final class AutoMaceModule extends Module {
     ));
     private final MultiSelectSetting options = addSetting(new MultiSelectSetting(
             "Options", "Configure combat & attack options",
-            List.of("Shield Break", "Sprint Reset", "Through Walls"),
-            Set.of("Shield Break", "Sprint Reset")
+            List.of("Shield Break", "Through Walls"),
+            Set.of("Shield Break")
     ));
     private final BooleanSetting workInGui = addSetting(new BooleanSetting(
             "Work In GUI", "Keep AutoMace active while non-text GUI/inventory screens are open", true
@@ -804,15 +804,6 @@ public final class AutoMaceModule extends Module {
             if (axeSwap != null) {
                 held = player.getInventory().getSelectedItem();
             }
-        }
-
-        if (options.isSelected("Sprint Reset") && player.isSprinting()) {
-            if (player.connection != null) {
-                player.connection.send(new ServerboundPlayerCommandPacket(
-                        player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
-                ));
-            }
-            player.setSprinting(false);
         }
 
         try {

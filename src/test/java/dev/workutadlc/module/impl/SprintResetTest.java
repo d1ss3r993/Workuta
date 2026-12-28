@@ -1,22 +1,35 @@
 package dev.workutadlc.module.impl;
 
+import dev.workutadlc.module.setting.MultiSelectSetting;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Set;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class SprintResetTest {
-    @Test void exposesThreeResetModes() {
-        var setting = new KillAuraModule().getSettings().stream()
-                .filter(s -> s.getName().equals("Sprint Reset")).findFirst().orElseThrow();
-        var modes = (dev.workutadlc.module.setting.ModeSetting) setting;
-        assertEquals(java.util.List.of("No Reset","Rage","Legit"), modes.getModes());
-        assertEquals("Rage", modes.get());
+    @Test void attacksDoNotOfferSprintReset() {
+        for (var module : List.of(new KillAuraModule(), new AutoMaceModule())) {
+            for (var setting : module.getSettings()) {
+                assertNotEquals("Sprint Reset", setting.getName());
+                if (setting instanceof MultiSelectSetting multi) {
+                    assertFalse(multi.getOptions().contains("Sprint Reset"));
+                }
+            }
+        }
     }
 
-    @Test void anticipatesDescentOnlyWhenAttackIsNearlyReady() {
-        assertFalse(KillAuraModule.resetWindow(true,0,-.08,1));
-        assertFalse(KillAuraModule.resetWindow(false,0,.2,1));
-        assertFalse(KillAuraModule.resetWindow(false,.4,-.2,.92f));
-        assertTrue(KillAuraModule.resetWindow(false,0,-.08,.93f));
-        assertTrue(KillAuraModule.resetWindow(false,.3,-.2,1));
+    @Test void legacyMaceOptionsDropResetAndKeepUnrelatedChoices() {
+        var options = (MultiSelectSetting) new AutoMaceModule().getSettings().stream()
+                .filter(s -> s.getName().equals("Options")).findFirst().orElseThrow();
+        options.setSelectedValuesQuiet(List.of("Sprint Reset", "Through Walls"));
+        assertEquals(Set.of("Through Walls"), options.get());
+    }
+
+    @Test void preservingMomentumIsOptIn() {
+        var keep = new AutoSprintModule().getSettings().stream()
+                .filter(s -> s.getName().equals("Keep Sprint")).findFirst().orElseThrow();
+        assertEquals(Boolean.FALSE, keep.getDefaultValue());
     }
 }

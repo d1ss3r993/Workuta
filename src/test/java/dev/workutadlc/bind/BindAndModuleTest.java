@@ -3046,7 +3046,7 @@ class BindAndModuleTest {
                 new ExpectedMulti(mm.getKillAura(), "Targets", List.of("Players", "Ignore Friends")),
                 new ExpectedMulti(mm.getKillAura(), "Options", List.of("Raytrace Check", "Shield Break")),
                 new ExpectedMulti(mm.getAutoMace(), "Targets", List.of("Players", "Ignore Friends")),
-                new ExpectedMulti(mm.getAutoMace(), "Options", List.of("Shield Break", "Sprint Reset")),
+                new ExpectedMulti(mm.getAutoMace(), "Options", List.of("Shield Break")),
                 new ExpectedMulti(mm.getElytraTarget(), "Options", List.of("Defend Evasion", "Render")),
                 new ExpectedMulti(mm.getParticles(), "Effects", List.of("Hit Burst", "Glow")),
                 new ExpectedMulti(mm.getTrajectories(), "Projectiles", List.of("Pearls", "Arrows")),

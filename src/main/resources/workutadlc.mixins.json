@@ -16,7 +16,6 @@
     "EntityMixin",
     "WebBlockMixin",
     "LocalPlayerMixin",
-    "LocalPlayerSprintInvoker",
     "MinecraftMixin",
     "UserNicknameMixin",
     "MinecraftAttackInvoker",
