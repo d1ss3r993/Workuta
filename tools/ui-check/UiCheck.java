@@ -346,6 +346,60 @@ public final class UiCheck implements FabricClientGameTest {
         }
     }
 
+    private static void checkWindJump(ClientGameTestContext ctx, int slot, float pitch) {
+        var helper = ModuleManager.getInstance().getFuntimeHelper();
+        var item = net.minecraft.world.item.Items.WIND_CHARGE;
+        var key = dev.workutadlc.bind.Bind.ofKey(InputConstants.KEY_G, dev.workutadlc.bind.BindMode.TOGGLE);
+        var original = ctx.computeOnClient(mc -> mc.player.getInventory().getItem(slot).copy());
+        var originalPitch = ctx.computeOnClient(mc -> mc.player.getXRot());
+        var selected = ctx.computeOnClient(mc -> mc.player.getInventory().getSelectedSlot());
+        ctx.runOnClient(mc -> {
+            var id = mc.player.getUUID();
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> server.getPlayerList().getPlayer(id).getInventory()
+                    .setItem(slot, new net.minecraft.world.item.ItemStack(item, 3)));
+        });
+        try {
+            ctx.waitFor(mc -> mc.player.onGround() && mc.player.getInventory().getItem(slot).is(item)
+                    && !mc.player.getCooldowns().isOnCooldown(mc.player.getInventory().getItem(slot)), 100);
+            double start = ctx.computeOnClient(mc -> mc.player.getY());
+            int tick = ctx.computeOnClient(mc -> {
+                helper.resetToDefaults();
+                var bind = (dev.workutadlc.module.setting.KeybindSetting) helper.getSettings().stream()
+                        .filter(s -> s.getName().equals("Порыв ветра")).findFirst().orElseThrow();
+                bind.setValueQuiet(key);
+                helper.setEnabledQuiet(true);
+                mc.player.setXRot(pitch);
+                helper.onInputEvent(key.type(), key.code(), InputConstants.PRESS, 0);
+                if (!helper.isWindChargeBusy()) throw new AssertionError("Wind bind ignored");
+                return mc.player.tickCount;
+            });
+            double[] peak = {0};
+            int[] jump = {-1};
+            ctx.waitFor(mc -> {
+                double height = mc.player.getY() - start;
+                if (height > 0 && jump[0] < 0) jump[0] = mc.player.tickCount - tick;
+                peak[0] = Math.max(peak[0], height);
+                return mc.player.tickCount - tick > 12 && mc.player.onGround() && !helper.isWindChargeBusy();
+            }, 100);
+            System.out.printf(java.util.Locale.ROOT, "UI CHECK wind slot=%d pitch=%.1f jumpTick=%d peak=%.2f%n",
+                    slot, pitch, jump[0], peak[0]);
+            if (jump[0] != 1 || peak[0] < 4.0)
+                throw new AssertionError("Expected a first-tick wind boost, got tick " + jump[0] + " height " + peak[0]);
+            if (ctx.computeOnClient(mc -> mc.player.getInventory().getSelectedSlot() != selected
+                    || !mc.player.getInventory().getItem(slot).is(item)))
+                throw new AssertionError("Wind jump did not restore the inventory");
+        } finally {
+            ctx.runOnClient(mc -> {
+                helper.resetToDefaults();
+                mc.player.setXRot(originalPitch);
+                var id = mc.player.getUUID();
+                var server = mc.getSingleplayerServer();
+                server.execute(() -> server.getPlayerList().getPlayer(id).getInventory().setItem(slot, original));
+            });
+        }
+    }
+
     private static void checkMaceHelper(ClientGameTestContext ctx) {
         ctx.runOnClient(mc -> {
             var helper = ModuleManager.getInstance().getMaceHelper();
@@ -627,6 +681,8 @@ public final class UiCheck implements FabricClientGameTest {
         try (var world = ctx.worldBuilder().create()) {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen() == null, 600);
             ctx.waitTicks(40);
+            checkWindJump(ctx, 3, -55);
+            checkWindJump(ctx, 12, 0);
             checkNeuro(ctx);
             checkRotationEditor(ctx);
             int oldDistance = ctx.computeOnClient(mc -> mc.options.renderDistance().get());

@@ -202,7 +202,6 @@ public final class FuntimeHelperModule extends Module {
 
     public static final float SILENT_DOWN_PITCH = 89.5f;
     public static final float MIN_THROW_PITCH = 87.5f;
-    private static final float MAX_PITCH_STEP_DOWN = 90.0f;
     private static final float MAX_PITCH_STEP_RETURN = 90.0f;
 
     private static final Pattern MC_COLOR_PATTERN = Pattern.compile("(?i)§[0-9a-fk-orx]");
@@ -215,8 +214,6 @@ public final class FuntimeHelperModule extends Module {
 
     private enum WindPitchState {
         IDLE,
-        LOWERING,
-        READY_TO_JUMP,
         WAITING_THROW,
         POST_THROW_HOLD,
         RETURNING
@@ -235,7 +232,7 @@ public final class FuntimeHelperModule extends Module {
             "Return Delay", "Ticks before swapping the used item back (0 = instant)", 0.0, 5.0, 1.0, 0.0, "t"
     ));
     private final NumberSetting windDelay = addSetting(new NumberSetting(
-            "Wind Delay", "Delay after jump before throwing Wind Charge", 0.0, 0.40, 0.05, 0.0, "s"
+            "Wind Delay", "Throw delay after jumping (0 = jump and throw together)", 0.0, 0.40, 0.05, 0.0, "s"
     ));
     private final BooleanSetting auctionHighlight = addSetting(new BooleanSetting(
             "Аукцион", "Подсвечивать дешёвые (зелёный) и выгодные (синий) лоты на аукционе", true
@@ -268,6 +265,7 @@ public final class FuntimeHelperModule extends Module {
     private float silentServerYaw = 0.0f;
     private boolean windSwapPending = false;
     private boolean pendingWindJumpInput = false;
+    private boolean jumpOnWindUse;
     private HelperItem queuedItem = null;
     private Bind queuedItemBind = null;
     private boolean queuedWindCharge = false;
@@ -373,9 +371,7 @@ public final class FuntimeHelperModule extends Module {
     }
 
     public boolean isSilentYawLocked() {
-        return isEnabled() && (windPitchState == WindPitchState.LOWERING
-                || windPitchState == WindPitchState.READY_TO_JUMP
-                || windPitchState == WindPitchState.WAITING_THROW
+        return isEnabled() && (windPitchState == WindPitchState.WAITING_THROW
                 || windPitchState == WindPitchState.POST_THROW_HOLD
                 || windSwapPending);
     }
@@ -632,7 +628,7 @@ public final class FuntimeHelperModule extends Module {
         }
         HelperItem hi = matched.getKey();
         if (hi == HelperItem.WIND_CHARGE) {
-            queuedWindCharge = true;
+            if (!isWindChargeBusy()) queuedWindCharge = true;
         } else if (activeConsumeItem == hi && queuedItem == null) {
             cancelActiveConsumeRequested = true;
         } else {
@@ -659,55 +655,36 @@ public final class FuntimeHelperModule extends Module {
         return null;
     }
 
-    private static boolean hasItem(LocalPlayer player, HelperItem target) {
+    private static boolean canUseWindCharge(LocalPlayer player) {
         Inventory inv = player.getInventory();
-        if (target.matches(inv.getSelectedItem()) || target.matches(player.getOffhandItem())) {
-            return true;
-        }
-        for (int slot = 0; slot < 36; slot++) {
-            if (target.matches(inv.getItem(slot))) {
-                return true;
+        ItemStack charge = player.getOffhandItem();
+        if (!charge.is(Items.WIND_CHARGE)) {
+            int slots = player.containerMenu == player.inventoryMenu ? 36 : 9;
+            for (int i = 0; i < slots; i++) {
+                if (inv.getItem(i).is(Items.WIND_CHARGE)) {
+                    charge = inv.getItem(i);
+                    break;
+                }
             }
         }
-        return false;
+        return charge.is(Items.WIND_CHARGE) && !player.getCooldowns().isOnCooldown(charge);
     }
 
     private void startWindChargeJump(Minecraft mc, double sensitivity) {
         LocalPlayer player = mc.player;
-        if (player == null || windPitchState != WindPitchState.IDLE || !hasItem(player, HelperItem.WIND_CHARGE)) {
-            return;
-        }
-        silentServerYaw = player.getYRot();
-        silentServerPitch = stepSilentPitch(player.getXRot(), SILENT_DOWN_PITCH, MAX_PITCH_STEP_DOWN, sensitivity);
-        if (silentServerPitch >= MIN_THROW_PITCH) {
-            if (getWindChargeDelayTicks() == 0) {
-                if (player.onGround() && isWindReadyInHotbarOrOffhand(player)) {
-                    pendingWindJumpInput = true;
-                }
-                // Send the look-down rotation in this tick's movement packet first;
-                // the UseItem packet is sent next tick with the matching rotation.
-                windChargeDelayTicks = 1;
-                windPitchState = WindPitchState.WAITING_THROW;
-            } else {
-                windPitchState = WindPitchState.READY_TO_JUMP;
-            }
-        } else {
-            windPitchState = WindPitchState.LOWERING;
-        }
-    }
+        if (pendingSwapInFlight || !canUseWindCharge(player)) return;
 
-    private static boolean isWindReadyInHotbarOrOffhand(LocalPlayer player) {
-        Inventory inv = player.getInventory();
-        if (HelperItem.WIND_CHARGE.matches(inv.getSelectedItem())
-                || HelperItem.WIND_CHARGE.matches(player.getOffhandItem())) {
-            return true;
+        // UseItem carries its own angles. Looking up must not add preparation ticks.
+        silentServerYaw = player.getYRot();
+        silentServerPitch = stepSilentPitch(player.getXRot(), SILENT_DOWN_PITCH, 180.0f, sensitivity);
+        windChargeDelayTicks = getWindChargeDelayTicks();
+        jumpOnWindUse = windChargeDelayTicks == 0;
+        if (jumpOnWindUse) {
+            executeSilentWindCharge(mc);
+        } else {
+            windPitchState = WindPitchState.WAITING_THROW;
+            pendingWindJumpInput = player.onGround();
         }
-        for (int s = 0; s < 9; s++) {
-            if (HelperItem.WIND_CHARGE.matches(inv.getItem(s))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void stepReturnPitch(float targetPitch, double sensitivity) {
@@ -746,6 +723,8 @@ public final class FuntimeHelperModule extends Module {
             actionEpoch.incrementAndGet();
             lastPlayer = mc.player;
             lastLevel = mc.level;
+            windPitchState = WindPitchState.IDLE;
+            windChargeDelayTicks = 0;
             pendingInvSlot = -1;
             pendingHotbarSlot = -1;
             restoreHotbarSlot = -1;
@@ -762,49 +741,24 @@ public final class FuntimeHelperModule extends Module {
         }
 
         double sens = mc.options != null ? mc.options.sensitivity().get() : 0.5;
+        // Only count down earlier swaps. A new throw needs its selected slot until next tick.
+        if (restoreTicksRemaining > 0 && activeConsumeItem == null && --restoreTicksRemaining == 0) {
+            executePendingRestore(mc);
+        }
+
         if (queuedWindCharge) {
             queuedWindCharge = false;
             startWindChargeJump(mc, sens);
         } else {
             switch (windPitchState) {
-                case LOWERING -> {
-                    silentServerPitch = stepSilentPitch(silentServerPitch, SILENT_DOWN_PITCH, MAX_PITCH_STEP_DOWN, sens);
-                    if (silentServerPitch >= MIN_THROW_PITCH) {
-                        windPitchState = WindPitchState.READY_TO_JUMP;
-                    }
-                }
-                case READY_TO_JUMP -> {
-                    if (mc.player.onGround() && isWindReadyInHotbarOrOffhand(mc.player)) {
-                        pendingWindJumpInput = true;
-                    }
-                    int delayTicks = getWindChargeDelayTicks();
-                    windChargeDelayTicks = Math.max(1, delayTicks);
-                    windPitchState = WindPitchState.WAITING_THROW;
-                }
                 case WAITING_THROW -> {
-                    if (windChargeDelayTicks > 0) {
-                        windChargeDelayTicks--;
-                    }
-                    if (windChargeDelayTicks <= 0) {
-                        executeSilentWindCharge(mc);
-                        windPitchState = WindPitchState.POST_THROW_HOLD;
-                    }
+                    if (--windChargeDelayTicks <= 0) executeSilentWindCharge(mc);
                 }
                 case POST_THROW_HOLD -> {
-                    if (!windSwapPending) {
-                        windPitchState = WindPitchState.RETURNING;
-                    }
+                    if (!windSwapPending) windPitchState = WindPitchState.RETURNING;
                 }
                 case RETURNING -> stepReturnPitch(mc.player.getXRot(), sens);
-                case IDLE -> {
-                }
-            }
-        }
-
-        if (restoreTicksRemaining > 0 && activeConsumeItem == null) {
-            restoreTicksRemaining--;
-            if (restoreTicksRemaining == 0) {
-                executePendingRestore(mc);
+                case IDLE -> { }
             }
         }
 
@@ -820,6 +774,7 @@ public final class FuntimeHelperModule extends Module {
     }
 
     private void executeSilentWindCharge(Minecraft mc) {
+        windPitchState = WindPitchState.POST_THROW_HOLD;
         LocalPlayer player = mc.player;
         if (player == null || mc.gameMode == null) {
             return;
@@ -919,9 +874,6 @@ public final class FuntimeHelperModule extends Module {
                         executePendingRestore(mc);
                         return;
                     }
-                    if (isWind && player.onGround()) {
-                        pendingWindJumpInput = true;
-                    }
                     if (silentPitch) {
                         float sp = player.getXRot();
                         float spo = player.xRotO;
@@ -985,7 +937,11 @@ public final class FuntimeHelperModule extends Module {
             }
             useHand(mc, player, hand);
         } else {
-            useHand(mc, player, hand);
+            boolean used = useHand(mc, player, hand);
+            // Also covers inventory swaps deferred by GuiMove. Don't jump for a rejected use.
+            if (used && target == HelperItem.WIND_CHARGE && player.onGround() && jumpOnWindUse) {
+                pendingWindJumpInput = true;
+            }
             if (swappedSlot) {
                 int delay = effectiveReturnDelay(target, returnDelay.getInt());
                 if (pendingInvSlot >= 0) {
@@ -1059,7 +1015,7 @@ public final class FuntimeHelperModule extends Module {
         executePendingRestore(mc);
     }
 
-    private static void useHand(Minecraft mc, LocalPlayer player, InteractionHand hand) {
+    private static boolean useHand(Minecraft mc, LocalPlayer player, InteractionHand hand) {
         if (player.isUsingItem()) {
             mc.gameMode.releaseUsingItem(player);
         }
@@ -1069,6 +1025,7 @@ public final class FuntimeHelperModule extends Module {
                 && success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
             player.swing(hand, stack.getInteractAnimation(), false);
         }
+        return result.consumesAction();
     }
 
     private void executePendingRestore(Minecraft mc) {
