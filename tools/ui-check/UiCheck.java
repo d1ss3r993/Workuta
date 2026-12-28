@@ -346,6 +346,55 @@ public final class UiCheck implements FabricClientGameTest {
         }
     }
 
+    private static void checkMaceHelper(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            var helper = ModuleManager.getInstance().getMaceHelper();
+            var mode = (dev.workutadlc.module.setting.ModeSetting) helper.getSettings().stream()
+                    .filter(s -> s.getName().equals("Mode")).findFirst().orElseThrow();
+            var player = mc.player;
+            var inv = player.getInventory();
+            int selected = inv.getSelectedSlot(), slot = (selected + 1) % 9;
+            var original = inv.getItem(slot);
+            double fall = player.fallDistance;
+            boolean grounded = player.onGround();
+            try {
+                helper.resetToDefaults();
+                helper.setEnabledQuiet(true);
+                inv.setItem(slot, net.minecraft.world.item.Items.MACE.getDefaultInstance());
+                player.setOnGround(false);
+                for (var entity : mc.level.entitiesForRendering()) {
+                    if (!(entity instanceof net.minecraft.world.entity.LivingEntity target)
+                            || !dev.workutadlc.module.impl.FakePlayerModule.isFakePlayer(target)) continue;
+                    player.fallDistance = 2.0;
+                    if (helper.isReadyForKillAuraSmash(player, target))
+                        throw new AssertionError("Funtime lost its height requirement");
+                    mode.setValueQuiet("Other");
+                    player.fallDistance = 1.5;
+                    helper.onPreAttack(player, target);
+                    if (helper.isReadyForKillAuraSmash(player, target) || inv.getSelectedSlot() != selected)
+                        throw new AssertionError("Other swapped before the vanilla smash threshold");
+                    player.fallDistance = 1.501;
+                    if (!helper.isReadyForKillAuraSmash(player, target))
+                        throw new AssertionError("Other ignored a short fall");
+                    helper.onPreAttack(player, target);
+                    if (inv.getSelectedSlot() != slot || !helper.isOtherRestorePending())
+                        throw new AssertionError("Other failed to equip mace on attack");
+                    helper.setEnabledQuiet(false);
+                    if (inv.getSelectedSlot() != selected) throw new AssertionError("Mace slot not restored");
+                    System.out.println("UI CHECK MaceHelper Other short fall, swap and restore passed");
+                    return;
+                }
+                throw new AssertionError("Missing local dummy");
+            } finally {
+                helper.resetToDefaults();
+                player.setOnGround(grounded);
+                player.fallDistance = fall;
+                inv.setSelectedSlot(selected);
+                inv.setItem(slot, original);
+            }
+        });
+    }
+
     private static void checkNeuro(ClientGameTestContext ctx) {
         var mm = ModuleManager.getInstance();
         var aura = mm.getKillAura();
@@ -371,6 +420,7 @@ public final class UiCheck implements FabricClientGameTest {
                 }
                 return false;
             },100);
+            checkMaceHelper(ctx);
             var training=aura.neuroSettings().training;
             ctx.waitFor(mc -> !training.track(false).busy(),200);
             ctx.runOnClient(mc -> {

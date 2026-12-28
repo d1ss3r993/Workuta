@@ -24,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
@@ -43,7 +44,7 @@ public final class MaceHelperModule extends Module {
     public static final double MAX_TARGET_RANGE = 20.0;
 
     private final ModeSetting mode = addSetting(new ModeSetting(
-            "Mode", "Funtime: equips Mace on 5+ blocks above target Y & >= 60ms fall; Other: 1-tick Mace swap & Axe StunSlam on 5+ blocks above target Y",
+            "Mode", "Funtime: equips Mace on 5+ blocks above target Y & >= 60ms fall; Other: swap for every available smash (fall > 1.5 blocks), including after an axe shield break",
             List.of("Funtime", "Other"), "Funtime"
     ));
     private final BooleanSetting swapBack = addSetting(new BooleanSetting(
@@ -104,8 +105,8 @@ public final class MaceHelperModule extends Module {
         return isEnabled()
                 && player != null
                 && target != null
-                && ElytraArmorUtil.findAnyItem(player.getInventory(), Items.MACE) >= 0
-                && hasRequiredMaceHeight(player, target);
+                && canSmashForMode(player, target)
+                && ElytraArmorUtil.findAnyItem(player.getInventory(), Items.MACE) >= 0;
     }
 
     @Override
@@ -536,7 +537,11 @@ public final class MaceHelperModule extends Module {
         return heightAboveTarget >= MIN_MACE_HEIGHT;
     }
 
-    private boolean hasRequiredMaceHeight(LocalPlayer player, LivingEntity target) {
+    private boolean canSmashForMode(LocalPlayer player, LivingEntity target) {
+        // Other depends on the actual fall, even if the target was just acquired.
+        if (isOtherMode()) {
+            return MaceItem.canSmashAttack(player);
+        }
         if (target == null || player.onGround() || player.isInWater() || player.onClimbable() || player.isFallFlying()) {
             return false;
         }
@@ -639,9 +644,9 @@ public final class MaceHelperModule extends Module {
 
     public static boolean shouldSwapBeforeAttack(
             boolean enabled, boolean isOtherMode, boolean holdingMace,
-            boolean holdingAxe, boolean targetBlocking, boolean hasRequiredHeight
+            boolean holdingAxe, boolean targetBlocking, boolean smashReady
     ) {
-        if (!enabled || !isOtherMode || holdingMace || !hasRequiredHeight) {
+        if (!enabled || !isOtherMode || holdingMace || !smashReady) {
             return false;
         }
         return !(holdingAxe && targetBlocking);
@@ -670,8 +675,7 @@ public final class MaceHelperModule extends Module {
         }
         boolean holdingAxe = held.is(ItemTags.AXES);
         boolean targetBlocking = isTargetBlocking(living);
-        boolean hasHeight = hasRequiredMaceHeight(player, living);
-        if (!shouldSwapBeforeAttack(true, true, false, holdingAxe, targetBlocking, hasHeight)) {
+        if (!shouldSwapBeforeAttack(true, true, false, holdingAxe, targetBlocking, canSmashForMode(player, living))) {
             return;
         }
         equipMaceForOtherTick(mc, player);
@@ -695,7 +699,7 @@ public final class MaceHelperModule extends Module {
         if (held.is(Items.MACE) || !held.is(ItemTags.AXES) || !isTargetBlocking(living)) {
             return;
         }
-        if (!hasRequiredMaceHeight(player, living)) {
+        if (!canSmashForMode(player, living)) {
             return;
         }
 
