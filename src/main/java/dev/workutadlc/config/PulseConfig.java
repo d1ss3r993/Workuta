@@ -18,6 +18,7 @@ import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.PanicManager;
 import dev.workutadlc.module.impl.AutoSwapModule;
 import dev.workutadlc.module.impl.DiscordRpcModule;
+import dev.workutadlc.module.impl.KillAuraModule;
 import dev.workutadlc.module.impl.killaura.CustomRotationProfile;
 import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ColorSetting;
@@ -555,6 +556,10 @@ public final class PulseConfig {
                 }
                 if (mObj.has("settings") && mObj.get("settings").isJsonObject()) {
                     JsonObject sObj = mObj.getAsJsonObject("settings");
+                    if (module instanceof KillAuraModule aura && sObj.has("Rotation")) {
+                        // Older profiles predate the editor. Never inherit the last profile's manual tuning.
+                        aura.resetRotationTuningQuiet();
+                    }
                     for (Setting<?> s : module.getSettings()) {
                         JsonElement val = sObj.get(s.getName());
                         if ("kill_aura".equals(module.getId()) && "Sprint Reset".equals(s.getName())) {

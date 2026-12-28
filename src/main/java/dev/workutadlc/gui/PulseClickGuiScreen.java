@@ -12,6 +12,8 @@ import dev.workutadlc.module.impl.ClientSoundModule;
 import dev.workutadlc.module.impl.KillAuraModule;
 import dev.workutadlc.module.impl.killaura.CustomRotationProfile;
 import dev.workutadlc.module.impl.killaura.Rotation;
+import dev.workutadlc.module.impl.killaura.RotationPreview;
+import dev.workutadlc.module.impl.killaura.RotationSmoother;
 import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ColorSetting;
 import dev.workutadlc.module.setting.KeybindSetting;
@@ -294,6 +296,19 @@ public final class PulseClickGuiScreen extends Screen {
         super(Component.literal("WorkutaDLC ClickGUI"));
         this.parent = parent;
         this.dialog = dialog;
+        if (dialog == Dialog.ROTATION_PREVIEW) {
+            simulation = new RotationPreview();
+            var aura = ModuleManager.getInstance().getKillAura();
+            rotationHistory = new RotationEditHistory(aura);
+            rotationWindowTab = switch (aura.getRotationSetting().get()) {
+                case "Matrix" -> 3;
+                case "Neuro" -> 2;
+                default -> 0;
+            };
+        } else {
+            simulation = null;
+            rotationHistory = null;
+        }
         if (dialog == Dialog.CONFIGS) ConfigManager.getInstance().refreshCache();
         this.activeTab = lastActiveTab;
         float savedScroll = dialog == null ? lastScrollByTab.getOrDefault(this.activeTab, 0.0f) : 0;
@@ -480,6 +495,11 @@ public final class PulseClickGuiScreen extends Screen {
                         : dialogScaleFor(lw,lh,theme.getClickGuiScale(),
                                 rotationDialog ? ROTATION_PREVIEW_W : 510f,
                                 rotationDialog ? ROTATION_PREVIEW_H : 420f);
+                if (rotationDialog) {
+                    // Keep the full editor layout and scale it once. Shrinking the canvas as well
+                    // would clip the bottom controls at low resolutions.
+                    scale = Math.min(scale,Math.min((lw-16)/ROTATION_PREVIEW_W,(lh-20)/ROTATION_PREVIEW_H));
+                }
                 if (!SCALE_SLIDER.equals(draggingSliderKey)) {
                     float lift = (1 - open) * (closing ? -6 : 13);
                     transform = new MenuFrame.Transform(lw/2, lh/2, scale * (.96f + .04f * open), lift * scale);
@@ -523,8 +543,8 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void renderDialog(PulseDrawContext ctx, M3ColorScheme scheme, float mx, float my, float alpha, float dt) {
         boolean rotationDialog = dialog == Dialog.ROTATION_PREVIEW;
-        float w = Math.min(rotationDialog ? ROTATION_PREVIEW_W : 510f, ctx.getLogicalWidth() - 16);
-        float h = Math.min(rotationDialog ? ROTATION_PREVIEW_H : 420f, ctx.getLogicalHeight() - 20);
+        float w = rotationDialog ? ROTATION_PREVIEW_W : Math.min(510f, ctx.getLogicalWidth() - 16);
+        float h = rotationDialog ? ROTATION_PREVIEW_H : Math.min(420f, ctx.getLogicalHeight() - 20);
         float x = (ctx.getLogicalWidth() - w) / 2;
         float y = (ctx.getLogicalHeight() - h) / 2;
         lastWinX = x;
@@ -539,10 +559,14 @@ public final class PulseClickGuiScreen extends Screen {
         PulseIcon icon = rotationDialog ? PulseIcon.AURORA : (profile ? PulseIcon.PLAYER : PulseIcon.CONFIGS);
         ctx.drawIcon(icon, x + 21, y + 20, 14,
                 ColorUtil.scaleAlpha(scheme.primary(), alpha));
-        String title = rotationDialog ? PulseLocalization.ui("Настройки кастомной ротации", "Custom rotation")
+        String title = rotationDialog ? PulseLocalization.ui("Редактор ротаций", "Rotation editor")
                 : profile ? PulseLocalization.ui("Интерфейс", "Interface")
                 : PulseLocalization.ui("Управление конфигами", "Manage configs");
         MenuFrame.label(ctx, title, x + 36, y + 20, 12, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
+        if (rotationDialog) {
+            drawHistoryButton(ctx,scheme,x+w-272,y+9,mx,my,alpha,dt,false);
+            drawHistoryButton(ctx,scheme,x+w-155,y+9,mx,my,alpha,dt,true);
+        }
         ctx.fillRect(x + 12, y + 39, w - 24, .7f, ColorUtil.scaleAlpha(scheme.outlineVariant(), alpha));
         boolean hover = mx >= x + w - 36 && mx <= x + w - 6 && my >= y + 5 && my <= y + 35;
         float focus = updateUiHover("dialog:close", hover, dt);
@@ -590,16 +614,12 @@ public final class PulseClickGuiScreen extends Screen {
     private static final float STAGE=208;
 
     // Custom rotation preview window state
-    private float rotationPreviewYaw = 18.0f;
-    private float rotationPreviewPitch = 8.0f;
-    private float rotationPreviewPhase = 0.0f;
-    private boolean rotationPreviewPlaying = true;
+    private final RotationPreview simulation;
+    private final RotationEditHistory rotationHistory;
+    private static final RotationPreview.Scene[] SCENES = RotationPreview.Scene.values();
+    private static final CustomRotationProfile.Template[] TEMPLATES = CustomRotationProfile.Template.values();
     private int rotationPreviewLockedPoint = -1;
-    private float rotationPreviewOrbit = 0.0f;
-    private final float[] rotationPreviewTrailYaw = new float[48];
-    private final float[] rotationPreviewTrailPitch = new float[48];
-    private int rotationPreviewTrailCount;
-    private int rotationPreviewTrailHead;
+    private float rotationPreviewOrbit;
     private int rotationWindowTab;
 
     private float panelSpan() {
@@ -1401,9 +1421,9 @@ public final class PulseClickGuiScreen extends Screen {
         ctx.strokeRoundedRect(x - 4, y + 2, w + 8, 32, 7, 0.7f,
                 ColorUtil.scaleAlpha(s.primary(), alpha * (0.24f + 0.28f * t)));
         ctx.drawIcon(PulseIcon.AURORA, x + 6, y + 18, 13 + t, ColorUtil.scaleAlpha(s.primary(), alpha));
-        MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Кастомная ротация", "Custom Rotation"), w - 24, 10.0f, false),
+        MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Редактор ротаций", "Rotation editor"), w - 24, 10.0f, false),
                 x + 17, y + 15, 10.0f, ColorUtil.scaleAlpha(s.onSurface(), alpha));
-        MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Кривые, easing, ускорения и мультипоинт", "Curves, easing, acceleration & multi-point"), w - 24, 8.0f, false),
+        MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Профили, кривые и предпросмотр", "Profiles, curves and preview"), w - 24, 8.0f, false),
                 x + 17, y + 26, 8.0f, ColorUtil.scaleAlpha(s.onSurfaceVariant(), alpha));
         hitRects.add(new HitRect(x - 4, y + 2, w + 8, 32, () -> {
             if (minecraft != null && minecraft.gui != null) {
@@ -2794,60 +2814,56 @@ public final class PulseClickGuiScreen extends Screen {
         int muted = ColorUtil.scaleAlpha(s.onSurfaceVariant(), alpha);
         int accent = ColorUtil.scaleAlpha(s.primary(), alpha);
 
-        renderRotationWindowTab(ctx, s, x, y, 108.0f, 24.0f,
-                PulseLocalization.ui("Кривые и превью", "Curves & preview"), 0, mx, my, alpha, dt);
-        renderRotationWindowTab(ctx, s, x + 114.0f, y, 132.0f, 24.0f,
-                PulseLocalization.ui("Настройки ротации", "Rotation settings"), 1, mx, my, alpha, dt);
+        renderRotationWindowTab(ctx,s,x,y,82,24,"Neuro",2,mx,my,alpha,dt);
+        renderRotationWindowTab(ctx,s,x+88,y,82,24,"Matrix",3,mx,my,alpha,dt);
+        renderRotationWindowTab(ctx,s,x+176,y,126,24,PulseLocalization.ui("Custom · Кривые","Custom · Curves"),0,mx,my,alpha,dt);
+        renderRotationWindowTab(ctx,s,x+308,y,140,24,PulseLocalization.ui("Custom · Настройки","Custom · Settings"),1,mx,my,alpha,dt);
+        String mode = rotationWindowTab == 2 ? "Neuro" : rotationWindowTab == 3 ? "Matrix" : "Custom";
+        boolean currentMode = aura.getRotationSetting().is(mode);
+        String select = (currentMode ? PulseLocalization.ui("Выбрано · ","Selected · ") : PulseLocalization.ui("Выбрать ","Use ")) + mode;
+        renderRotationPreviewAction(ctx,s,x+w-126,y,126,24,select,currentMode,mx,my,alpha,dt,
+                () -> aura.getRotationSetting().setValue(mode));
 
         float contentY = y + tabBarH;
+        if (rotationWindowTab >= 2) {
+            renderTrackingPreview(ctx,s,aura,x,contentY,w,panelsH,mx,my,alpha,dt,viewTop,viewBottom);
+            return y + tabBarH + panelsH + controlsH;
+        }
         if (rotationWindowTab == 0) {
             float leftW = Math.max(196.0f, Math.min(312.0f, w * 0.44f));
             float rightX = x + leftW + 12.0f;
             float rightW = Math.max(140.0f, w - leftW - 12.0f);
             float top = contentY;
 
-            AABB box = new AABB(-0.31, 0.0, 3.0, 0.31, 1.8, 3.62);
-            Vec3 eye = new Vec3(0.0, 1.55, 0.0);
+            AABB box = RotationPreview.CUSTOM_BOX;
+            Vec3 eye = RotationPreview.EYE;
             List<Vec3> points = profile.multiPoints(box);
-            long previewTick = (long) Math.max(0.0f, rotationPreviewPhase);
-            int hold = profile.pointHoldInt();
-            if (rotationPreviewLockedPoint >= points.size()) {
-                rotationPreviewLockedPoint = -1;
+            if (rotationPreviewLockedPoint >= points.size()) rotationPreviewLockedPoint = -1;
+            double sensitivity = minecraft.options.sensitivity().get();
+            double range = aura.getRangeSetting().get();
+            Vec3 locked = rotationPreviewLockedPoint < 0 ? null : points.get(rotationPreviewLockedPoint);
+            int steps = simulation.steps(lastFrameNanos);
+            for (int i = 0; i < steps; i++) {
+                simulation.advanceCustom(profile,locked,sensitivity,range);
             }
-            int autoIndex = CustomRotationProfile.multiPointIndex(points.size(), previewTick, hold);
-            int activeIndex = rotationPreviewLockedPoint >= 0 ? rotationPreviewLockedPoint : autoIndex;
-            int activeSafe = Math.min(Math.max(0, activeIndex), Math.max(0, points.size() - 1));
-            Vec3 aimPoint = points.get(activeSafe);
+            int previewTick = Math.max(0,simulation.tick()-1);
+            int activeSafe = locked == null ? profile.pointIndex(previewTick) : rotationPreviewLockedPoint;
+            Vec3 aimPoint = locked == null ? profile.aimPoint(box,previewTick) : locked;
             Rotation targetRot = Rotation.between(eye, aimPoint);
-            float distNorm = Mth.clamp((float) (eye.distanceTo(aimPoint) / 3.2f), 0.0f, 1.0f);
-
-            if (rotationPreviewPlaying) {
-                rotationPreviewPhase = Math.min(1_000_000.0f, rotationPreviewPhase + dt * 18.0f);
-                CustomRotationProfile.StepResult applied = profile.step(
-                        rotationPreviewYaw, rotationPreviewPitch,
-                        targetRot.yaw(), targetRot.pitch(),
-                        distNorm, 0.5, rotationPreviewPhase
-                );
-                rotationPreviewYaw = applied.rotation().yaw();
-                rotationPreviewPitch = applied.rotation().pitch();
-                rotationPreviewTrailHead = (rotationPreviewTrailHead + 1) % rotationPreviewTrailYaw.length;
-                rotationPreviewTrailYaw[rotationPreviewTrailHead] = rotationPreviewYaw;
-                rotationPreviewTrailPitch[rotationPreviewTrailHead] = rotationPreviewPitch;
-                rotationPreviewTrailCount = Math.min(rotationPreviewTrailYaw.length, rotationPreviewTrailCount + 1);
-            }
+            float distNorm = (float)Math.min(1,eye.distanceTo(aimPoint)/Math.max(.5,range));
+            float rotationPreviewYaw = simulation.current().yaw(), rotationPreviewPitch = simulation.current().pitch();
             CustomRotationProfile.StepResult step = profile.step(
-                    rotationPreviewYaw, rotationPreviewPitch,
-                    targetRot.yaw(), targetRot.pitch(),
-                    distNorm, 0.5, rotationPreviewPhase
-            );
+                    rotationPreviewYaw, rotationPreviewPitch, targetRot.yaw(), targetRot.pitch(), distNorm, sensitivity, previewTick);
 
             // Left: interactive multi-point preview stage
             ctx.fillRoundedRect(x, top, leftW, panelsH, 10, ColorUtil.scaleAlpha(s.surfaceContainer(), alpha * 0.56f));
             ctx.strokeRoundedRect(x, top, leftW, panelsH, 10, 0.7f, ColorUtil.scaleAlpha(s.outlineVariant(), alpha * 0.55f));
             MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Живая ротация", "Live rotation"), leftW - 20, 10.0f, false),
                     x + 10, top + 15, 10.0f, ink);
-            MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Тяни сцену — клик по точке фиксирует",
-                            "Drag scene — click a point to lock"), leftW - 20, 7.6f, false),
+            String guide = profile.wholeHitbox()
+                    ? PulseLocalization.ui("Все 36 точек · Нажми на зону для выхода из сетки", "All 36 points · Choose a zone to exit grid mode")
+                    : PulseLocalization.ui("Тяни для поворота · Нажми на точку для фиксации", "Drag scene · Click a point to lock");
+            MenuFrame.label(ctx, ctx.truncateText(guide, leftW - 20, 7.6f, false),
                     x + 10, top + 27, 7.6f, muted);
 
             List<String> zones = CustomRotationProfile.AIM_ZONES;
@@ -2856,7 +2872,7 @@ public final class PulseClickGuiScreen extends Screen {
             float chipH = 18.0f;
             for (int i = 0; i < zones.size(); i++) {
                 String zone = zones.get(i);
-                boolean selected = profile.isAimZoneSelected(zone);
+                boolean selected = !profile.wholeHitbox() && profile.isAimZoneSelected(zone);
                 float cx = x + 10.0f + (i % 3) * (chipW + chipGap);
                 float cy = top + 36.0f + (i / 3) * (chipH + 3.0f);
                 boolean over = mx >= cx && mx <= cx + chipW && my >= cy && my <= cy + chipH;
@@ -2870,10 +2886,13 @@ public final class PulseClickGuiScreen extends Screen {
                         cx + chipW * 0.5f, cy + chipH * 0.5f, 7.8f,
                         ColorUtil.scaleAlpha(selected ? s.primary() : s.onSurfaceVariant(), alpha), false);
                 hitRects.add(new HitRect(cx, cy, chipW, chipH, () -> {
-                    profile.toggleAimZone(zone);
+                    if (profile.wholeHitbox()) {
+                        profile.setWholeHitbox(false);
+                        profile.setAimZones(java.util.Set.of(zone));
+                    } else profile.toggleAimZone(zone);
                     PulseConfig.getInstance().markDirty();
                     rotationPreviewLockedPoint = -1;
-                    rotationPreviewPlaying = true;
+                    simulation.play(true);
                     playUiClick();
                 }, null));
             }
@@ -2935,7 +2954,7 @@ public final class PulseClickGuiScreen extends Screen {
 
             for (int i = 0; i < points.size(); i++) {
                 float[] pp = projectRotationPreview(points.get(i), center, rotationPreviewOrbit, sceneCx, sceneCy, sceneScale);
-                boolean active = i == activeSafe;
+                boolean active = i == activeSafe && (locked != null || !"Glide".equals(profile.pointPath()));
                 int markerColor = active ? s.tertiary() : s.primary();
                 if (active) {
                     ctx.fillCircle(pp[0], pp[1], 7.0f, ColorUtil.scaleAlpha(s.tertiary(), alpha * 0.22f));
@@ -2946,7 +2965,7 @@ public final class PulseClickGuiScreen extends Screen {
                 final int markerIndex = i;
                 hitRects.add(new HitRect(pp[0] - 8.0f, pp[1] - 8.0f, 16.0f, 16.0f, () -> {
                     rotationPreviewLockedPoint = rotationPreviewLockedPoint == markerIndex ? -1 : markerIndex;
-                    rotationPreviewPlaying = true;
+                    simulation.play(true);
                     playUiClick();
                 }, () -> {
                     rotationPreviewLockedPoint = -1;
@@ -2954,16 +2973,19 @@ public final class PulseClickGuiScreen extends Screen {
                 }));
             }
 
+            if (locked == null && "Glide".equals(profile.pointPath())) {
+                ctx.fillCircle(activeProjected[0],activeProjected[1],3.5f,ColorUtil.scaleAlpha(s.tertiary(),alpha));
+            }
             float lookDistance = (float) Math.max(0.5, eye.distanceTo(aimPoint));
             Vec3 currentLook = eye.add(Vec3.directionFromRotation(rotationPreviewPitch, rotationPreviewYaw).scale(lookDistance));
             float[] currentProjected = projectRotationPreview(currentLook, center, rotationPreviewOrbit, sceneCx, sceneCy, sceneScale);
             float[] previousTrail = null;
-            for (int t = 0; t < rotationPreviewTrailCount; t++) {
-                int idx = (rotationPreviewTrailHead - rotationPreviewTrailCount + 1 + t + rotationPreviewTrailYaw.length * 2)
-                        % rotationPreviewTrailYaw.length;
-                Vec3 tp = eye.add(Vec3.directionFromRotation(rotationPreviewTrailPitch[idx], rotationPreviewTrailYaw[idx]).scale(lookDistance));
+            int trail = Math.min(simulation.count(),24);
+            for (int t = 0; t < trail; t++) {
+                var angle = simulation.angle(trail-1-t);
+                Vec3 tp = eye.add(angle.directionVector().scale(lookDistance));
                 float[] pp = projectRotationPreview(tp, center, rotationPreviewOrbit, sceneCx, sceneCy, sceneScale);
-                float fade = (t + 1.0f) / Math.max(1, rotationPreviewTrailCount);
+                float fade = (t + 1f) / trail;
                 if (previousTrail != null) {
                     ctx.drawLine(previousTrail[0], previousTrail[1], pp[0], pp[1], 0.8f,
                             ColorUtil.scaleAlpha(s.primary(), alpha * 0.24f * fade));
@@ -2985,7 +3007,8 @@ public final class PulseClickGuiScreen extends Screen {
                     + "   " + PulseLocalization.ui("Ошибка", "Error") + " " + Math.round(step.error() * 100.0f) + "%";
             MenuFrame.label(ctx, ctx.truncateText(pointLine, leftW - 20.0f, 8.0f, false),
                     x + 10, telemetryY + 14, 8.0f, muted);
-            String gainLine = String.format(Locale.ROOT, "Gain Y %.2f  P %.2f  Noise %.2f  Ease %s",
+            String gainLine = String.format(Locale.ROOT, PulseLocalization.ui("Усиление %.2f / %.2f   Шум %.2f   %s",
+                    "Gain %.2f / %.2f   Noise %.2f   %s"),
                     step.yawGain(), step.pitchGain(), step.noise(), profile.easing());
             MenuFrame.label(ctx, ctx.truncateText(gainLine, leftW - 20.0f, 8.0f, false),
                     x + 10, telemetryY + 26, 8.0f, muted);
@@ -2997,7 +3020,12 @@ public final class PulseClickGuiScreen extends Screen {
             for (int i = 0; i < CustomRotationProfile.CURVE_COUNT; i++) {
                 float gx = rightX + (i % 2) * (graphW + graphGap);
                 float gy = top + (i / 2) * (graphH + graphGap);
-                renderCustomRotationGraph(ctx, s, profile, i, gx, gy, graphW, graphH, mx, my, alpha, dt);
+                float input = switch (i) {
+                    case CustomRotationProfile.SPEED_CURVE -> distNorm;
+                    case CustomRotationProfile.NOISE_CURVE -> (previewTick*.045f)%1;
+                    default -> step.error();
+                };
+                renderCustomRotationGraph(ctx, s, profile, i, input, gx, gy, graphW, graphH, mx, my, alpha, dt);
             }
         } else {
             renderCustomSettingsTab(ctx, s, profile, x, contentY, w, panelsH, mx, my, alpha, dt, viewTop, viewBottom);
@@ -3006,42 +3034,198 @@ public final class PulseClickGuiScreen extends Screen {
         // Bottom action row
         float controlsY = contentY + panelsH + 8.0f;
         if (rotationWindowTab == 0) {
-            float bx = x;
-            renderRotationPreviewAction(ctx, s, bx, controlsY, 86.0f, 26.0f,
-                    rotationPreviewPlaying ? PulseLocalization.ui("Пауза", "Pause") : PulseLocalization.ui("Играть", "Play"),
-                    rotationPreviewPlaying, mx, my, alpha, dt, () -> rotationPreviewPlaying = !rotationPreviewPlaying);
-            bx += 94.0f;
-            renderRotationPreviewAction(ctx, s, bx, controlsY, 112.0f, 26.0f,
-                    PulseLocalization.ui("Сброс кривых", "Reset curves"), false, mx, my, alpha, dt, () -> {
+            renderPlayback(ctx,s,x,controlsY,mx,my,alpha,dt);
+            renderRotationPreviewAction(ctx,s,x+322,controlsY,112,26,
+                    PulseLocalization.ui("Сброс кривых","Reset curves"),false,mx,my,alpha,dt,()->{
                         profile.resetCurves();
                         PulseConfig.getInstance().markDirty();
                     });
-            bx += 120.0f;
-            renderRotationPreviewAction(ctx, s, bx, controlsY, 106.0f, 26.0f,
-                    PulseLocalization.ui("Авто точки", "Auto points"), rotationPreviewLockedPoint < 0, mx, my, alpha, dt, () -> {
-                        rotationPreviewLockedPoint = -1;
-                        rotationPreviewPlaying = true;
+            renderRotationPreviewAction(ctx,s,x+442,controlsY,106,26,
+                    PulseLocalization.ui("Авто точки","Auto points"),rotationPreviewLockedPoint<0,mx,my,alpha,dt,()->{
+                        rotationPreviewLockedPoint=-1;
+                        simulation.play(true);
                     });
-            String hint = PulseLocalization.ui("Клик по точке — фиксация · ПКМ по графику — сброс",
-                    "Click point to lock · RMB graph to reset");
-            float hintW = ctx.measureText(hint, 7.8f);
-            if (x + w - hintW - 6 > bx + 114.0f) {
-                MenuFrame.label(ctx, hint, x + w - hintW - 4.0f, controlsY + 13.0f, 7.8f, muted);
-            }
+            MenuFrame.label(ctx,PulseLocalization.ui("ПКМ по кривой для сброса","Right-click a curve to reset it"),
+                    x+561,controlsY+13,8,muted);
         } else {
             renderRotationPreviewAction(ctx, s, x, controlsY, 142.0f, 26.0f,
                     PulseLocalization.ui("Сброс настроек", "Reset settings"), false, mx, my, alpha, dt, () -> {
                         profile.resetSettings();
+                        rotationPreviewLockedPoint = -1;
+                        simulation.restart();
                         PulseConfig.getInstance().markDirty();
                     });
-            String hint = PulseLocalization.ui("No Stop — не даёт ротации остановиться · Overshoot — перелёт · Whole Hitbox — весь хитбокс",
-                    "No Stop — never settles · Overshoot — flies past target · Whole Hitbox — full box grid");
+            String hint = PulseLocalization.ui("Здесь сбрасываются параметры и зоны. Кривые сохраняются.",
+                    "Reset restores parameters and zones and preserves the curves.");
             float hintW = ctx.measureText(hint, 7.8f);
             if (x + w - hintW - 4.0f > x + 152.0f) {
                 MenuFrame.label(ctx, hint, x + w - hintW - 4.0f, controlsY + 13.0f, 7.8f, muted);
             }
         }
         return y + tabBarH + panelsH + controlsH;
+    }
+
+    private void drawHistoryButton(PulseDrawContext ctx, M3ColorScheme s, float x, float y,
+                                   float mx, float my, float a, float dt, boolean forward) {
+        boolean enabled = forward ? rotationHistory.canRedo() : rotationHistory.canUndo();
+        String label = forward ? PulseLocalization.ui("Повторить · Ctrl Y","Redo · Ctrl Y")
+                : PulseLocalization.ui("Отменить · Ctrl Z","Undo · Ctrl Z");
+        float hover = updateUiHover("history:"+forward,enabled && mx>=x && mx<x+110 && my>=y && my<y+22,dt);
+        ctx.fillRoundedRect(x,y,110,22,5,ColorUtil.scaleAlpha(s.onSurface(),a*(.045f+.06f*hover)));
+        ctx.drawCenteredText(label,x+55,y+11,8.4f,ColorUtil.scaleAlpha(s.onSurface(),a*(enabled?1:.4f)),false);
+        if (enabled) hitRects.add(new HitRect(x,y,110,22,()->moveHistory(forward),null));
+    }
+
+    private void moveHistory(boolean forward) {
+        if (activeDrag != null || !rotationHistory.move(forward)) return;
+        rotationPreviewLockedPoint = -1;
+        simulation.restart();
+        PulseConfig.getInstance().markDirty();
+        playUiClick();
+    }
+
+    private void renderPlayback(PulseDrawContext ctx, M3ColorScheme s, float x, float y, float mx, float my,
+                                float a, float dt) {
+        renderRotationPreviewAction(ctx,s,x,y,82,26,simulation.playing() ? PulseLocalization.ui("Пауза","Pause")
+                : PulseLocalization.ui("Играть","Play"),simulation.playing(),mx,my,a,dt,()->simulation.play(!simulation.playing()));
+        renderRotationPreviewAction(ctx,s,x+88,y,61,26,PulseLocalization.ui("+1 тик","+1 tick"),false,mx,my,a,dt,simulation::singleStep);
+        renderRotationPreviewAction(ctx,s,x+155,y,62,26,simulation.slow()?"0.5×":"1×",simulation.slow(),mx,my,a,dt,simulation::toggleSlow);
+        renderRotationPreviewAction(ctx,s,x+223,y,89,26,PulseLocalization.ui("Сначала","Restart"),false,mx,my,a,dt,simulation::restart);
+    }
+
+    private void renderTrackingPreview(PulseDrawContext ctx, M3ColorScheme s, KillAuraModule aura,
+                                       float x, float y, float w, float h, float mx, float my, float a, float dt,
+                                       float viewTop, float viewBottom) {
+        var neuro = aura.neuroSettings();
+        var matrix = aura.matrixSettings();
+        boolean adaptive = rotationWindowTab == 2;
+        float grid = RotationSmoother.sensitivityStep(minecraft.options.sensitivity().get());
+        int steps = simulation.steps(lastFrameNanos);
+        for (int i=0;i<steps;i++) simulation.advance(neuro,matrix,adaptive,grid,aura.getRangeSetting().get());
+        float left=392, gap=10, px=x+left+gap, right=w-left-gap;
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
+        for (int i=0;i<2;i++) {
+            float bx=i==0 ? x:px, bw=i==0 ? left:right;
+            ctx.fillRoundedRect(bx,y,bw,h,10,ColorUtil.scaleAlpha(s.surfaceContainer(),a*.63f));
+            ctx.strokeRoundedRect(bx,y,bw,h,10,.75f,ColorUtil.scaleAlpha(s.outlineVariant(),a*.55f));
+        }
+        float lx=x+12, inner=left-24;
+        if (adaptive) {
+            MenuFrame.label(ctx,PulseLocalization.ui("Профиль Neuro","Neuro profile"),lx,y+16,10,ink);
+            renderRotationChoices(ctx,s,neuro.style,lx,y+29,inner,mx,my,a,dt);
+        } else {
+            MenuFrame.label(ctx,PulseLocalization.ui("Прямой поворот Matrix","Matrix direct turn"),lx,y+16,10,ink);
+            MenuFrame.label(ctx,PulseLocalization.ui("Скорости заданы в градусах за игровой тик.",
+                    "Speeds are in degrees per game tick."),lx,y+38,9,muted);
+        }
+        MenuFrame.label(ctx,PulseLocalization.ui("Область наведения","Focus region"),lx,y+68,9.5f,ink);
+        renderRotationChoices(ctx,s,adaptive?neuro.focus:matrix.focus,lx,y+80,inner,mx,my,a,dt);
+        float col=(inner-14)/2;
+        if (adaptive) {
+            var profile=neuro.profile();
+            for (int i=0;i<neuro.controls.size()+2;i++) {
+                var control=i<2 ? null : neuro.controls.get(i-2);
+                NumberSetting setting=control!=null ? control.setting() : i==0 ? neuro.reaction : neuro.missChance;
+                int value=control==null ? setting.getInt() : control.read().applyAsInt(profile);
+                renderTrackingSlider(ctx,s,setting,value,lx+(i%2)*(col+14),y+115+(i/2)*46,col,mx,my,a,dt,viewTop,viewBottom,
+                        next->{
+                            if (control==null) setting.setValue((double)next);
+                            else neuro.edit(control,next);
+                        });
+            }
+            MenuFrame.label(ctx,PulseLocalization.ui("Правка ползунков профиля сохраняется в «Свой».",
+                    "Editing a profile slider saves a copy in Manual."),lx,y+h-30,8.4f,muted);
+            MenuFrame.label(ctx,PulseLocalization.ui("Реакция и промахи общие для всех профилей.",
+                    "Reaction and misses are shared across profiles."),lx,y+h-16,8.4f,muted);
+        } else {
+            for (int i=0;i<matrix.controls.size();i++) {
+                var setting=matrix.controls.get(i);
+                renderTrackingSlider(ctx,s,setting,setting.getInt(),lx,y+118+i*58,inner,mx,my,a,dt,viewTop,viewBottom,
+                        next->setting.setValue((double)next));
+            }
+            ctx.fillPill(lx,y+353,inner,1,ColorUtil.scaleAlpha(s.outlineVariant(),.6f*a));
+            MenuFrame.label(ctx,PulseLocalization.ui("Торможение смягчает конец поворота.",
+                    "Braking slows the end of a turn."),lx,y+376,9,muted);
+            MenuFrame.label(ctx,PulseLocalization.ui("Покачивание действует между ударами.",
+                    "Sway is applied between swings."),lx,y+395,9,muted);
+        }
+
+        float rx=px+10,rw=right-20;
+        MenuFrame.label(ctx,PulseLocalization.ui("Движение цели","Target movement"),rx,y+16,10,ink);
+        float cell=(rw-16)/SCENES.length;
+        for (int i=0;i<SCENES.length;i++) {
+            var scene=SCENES[i];
+            String label=switch(scene) {
+                case STRAFE -> PulseLocalization.ui("Стрейф","Strafe");
+                case JUMP -> PulseLocalization.ui("Прыжок","Jump");
+                case RUSH -> PulseLocalization.ui("Рывок","Rush");
+                case REVERSE -> PulseLocalization.ui("Разворот","Reverse");
+                case FREE -> PulseLocalization.ui("Курсор","Cursor");
+            };
+            renderRotationPreviewAction(ctx,s,rx+(cell+4)*i,y+29,cell,23,label,simulation.scene()==scene,
+                    mx,my,a,dt,()->simulation.scene(scene));
+        }
+        float plotY=y+62,plotH=h-206;
+        RotationPlot.draw(ctx,s,simulation,rx,plotY,rw,plotH,a);
+        hitRects.add(new HitRect(rx,plotY,rw,plotH,()->{
+            activeDrag=(ux,uy)->RotationPlot.drag(simulation,(ux-rx)/rw,(uy-plotY)/plotH);
+            activeDrag.onDrag(mx,my);
+        },()->simulation.scene(RotationPreview.Scene.STRAFE)));
+        MenuFrame.label(ctx,PulseLocalization.ui("Перетащи цель мышью · ПКМ вернёт стрейф",
+                "Drag the target · Right-click to restore strafe"),rx,plotY+plotH+12,8.2f,muted);
+        RotationPlot.chart(ctx,s,simulation,rx,plotY+plotH+28,rw,106,a);
+        renderPlayback(ctx,s,x,y+h+8,mx,my,a,dt);
+        boolean comparing = simulation.baseline()!=null;
+        renderRotationPreviewAction(ctx,s,x+320,y+h+8,111,26,
+                comparing?PulseLocalization.ui("Убрать эталон","Clear reference"):PulseLocalization.ui("Сравнить","Compare"),
+                comparing,mx,my,a,dt,()->simulation.toggleReference(neuro,matrix,adaptive));
+        if (comparing) {
+            String score=PulseLocalization.ui("В цели ","On target ")+coverageText(simulation)
+                    +PulseLocalization.ui("  ·  Эталон ","  ·  Reference ")+coverageText(simulation.baseline());
+            MenuFrame.label(ctx,score,x+442,y+h+21,8.5f,ink);
+        } else {
+            MenuFrame.label(ctx,PulseLocalization.ui("Сравни два варианта на одной сцене","Compare two variants on one scene"),
+                    x+442,y+h+21,8,muted);
+        }
+        renderRotationPreviewAction(ctx,s,x+w-134,y+h+8,134,26,
+                adaptive?PulseLocalization.ui("Сбросить Neuro","Reset Neuro"):PulseLocalization.ui("Сбросить Matrix","Reset Matrix"),
+                false,mx,my,a,dt,()->{
+                    if (adaptive) neuro.reset();
+                    else matrix.reset();
+                    simulation.restart();
+                });
+    }
+
+    private static String coverageText(RotationPreview trace) {
+        int value=trace.coverage();
+        return value < 0 ? "—" : value+"%";
+    }
+
+    private void renderRotationChoices(PulseDrawContext ctx, M3ColorScheme s, ModeSetting setting,
+                                       float x, float y, float w, float mx, float my, float a, float dt) {
+        var modes=setting.getModes();
+        float cw=(w+4)/modes.size()-4;
+        for (int i=0;i<modes.size();i++) {
+            String option=modes.get(i);
+            renderRotationPreviewAction(ctx,s,x+(cw+4)*i,y,cw,23,PulseLocalization.optionLabel(option),
+                    setting.is(option),mx,my,a,dt,()->{
+                        if (!setting.is(option)) {
+                            setting.setValue(option);
+                            simulation.restart();
+                        }
+                    });
+        }
+    }
+
+    private void renderTrackingSlider(PulseDrawContext ctx,M3ColorScheme s,NumberSetting setting,int value,
+                                      float x,float y,float w,float mx,float my,float a,float dt,
+                                      float viewTop,float viewBottom,Consumer<Float> action) {
+        float min=(float)setting.getMin(), span=(float)(setting.getMax()-setting.getMin());
+        String label=PulseLocalization.settingLabel(setting.getName());
+        renderExpressiveSlider(ctx,s,setting,label,value+setting.getSuffix(),(value-min)/span,
+                x,y,w,mx,my,a,dt,viewTop,viewBottom,draggingSliderKey==setting,
+                amount->action.accept(min+amount*span),()->draggingSliderKey=setting,false);
     }
 
     private void renderRotationWindowTab(
@@ -3059,7 +3243,14 @@ public final class PulseClickGuiScreen extends Screen {
         ctx.drawCenteredText(ctx.truncateText(label, w - 10.0f, 8.6f, false), x + w * 0.5f, y + h * 0.5f, 8.6f,
                 ColorUtil.scaleAlpha(active ? s.primary() : s.onSurfaceVariant(), alpha), active);
         hitRects.add(new HitRect(x, y, w, h, () -> {
-            rotationWindowTab = tab;
+            if (rotationWindowTab != tab) {
+                rotationWindowTab = tab;
+                simulation.restart();
+                targetScroll = 0;
+                scrollAnim.snapTo(0);
+                tabEnterAnim.snapTo(.45f);
+                tabEnterAnim.setTarget(1);
+            }
             playUiClick();
         }, null));
     }
@@ -3078,7 +3269,7 @@ public final class PulseClickGuiScreen extends Screen {
         float innerW = w - pad * 2.0f;
         float cy = y + 12.0f;
 
-        MenuFrame.label(ctx, PulseLocalization.ui("Интерполяция и easing", "Interpolation & easing"),
+        MenuFrame.label(ctx, PulseLocalization.ui("Форма ускорения", "Easing"),
                 innerX, cy + 4.0f, 9.6f, ink);
         cy += 13.0f;
 
@@ -3105,7 +3296,7 @@ public final class PulseClickGuiScreen extends Screen {
             hitRects.add(new HitRect(cx, chipY, chipW, chipH, () -> {
                 profile.setEasing(mode);
                 PulseConfig.getInstance().markDirty();
-                rotationPreviewPlaying = true;
+                simulation.play(true);
                 playUiClick();
             }, null));
         }
@@ -3116,23 +3307,39 @@ public final class PulseClickGuiScreen extends Screen {
         float togH = 32.0f;
         renderCustomProfileToggle(ctx, s, "noStop", PulseLocalization.ui("Не останавливать", "No Stop"),
                 profile.noStop(), innerX, cy, togW, togH, mx, my, alpha, dt, profile::setNoStop);
-        renderCustomProfileToggle(ctx, s, "overshoot", PulseLocalization.ui("Перелетать", "Overshoot"),
+        renderCustomProfileToggle(ctx, s, "overshoot", PulseLocalization.ui("Перелёт", "Overshoot"),
                 profile.overshoot(), innerX + togW + togGap, cy, togW, togH, mx, my, alpha, dt, profile::setOvershoot);
         renderCustomProfileToggle(ctx, s, "wholeHitbox", PulseLocalization.ui("Весь хитбокс", "Whole Hitbox"),
-                profile.wholeHitbox(), innerX + (togW + togGap) * 2.0f, cy, togW, togH, mx, my, alpha, dt, profile::setWholeHitbox);
+                profile.wholeHitbox(), innerX + (togW + togGap) * 2.0f, cy, togW, togH, mx, my, alpha, dt, enabled -> {
+                    profile.setWholeHitbox(enabled);
+                    rotationPreviewLockedPoint = -1;
+                });
         cy += togH + 8.0f;
 
+        MenuFrame.label(ctx,PulseLocalization.ui("Порядок точек","Point order"),innerX,cy+10,9,ink);
+        float choiceW=(innerW-118)/4;
+        for (int i=0;i<CustomRotationProfile.POINT_PATHS.size();i++) {
+            String path = CustomRotationProfile.POINT_PATHS.get(i);
+            renderRotationPreviewAction(ctx,s,innerX+106+i*(choiceW+4),cy,choiceW,21,
+                    PulseLocalization.optionLabel(path),path.equals(profile.pointPath()),mx,my,alpha,dt,()->{
+                        profile.setPointPath(path);
+                        rotationPreviewLockedPoint=-1;
+                        simulation.restart();
+                        PulseConfig.getInstance().markDirty();
+                    });
+        }
+        cy+=31;
         float colGap = 20.0f;
         float colW = (innerW - colGap) * 0.5f;
         float rightX = innerX + colW + colGap;
         float rowH = 36.0f;
         float lx = innerX;
         float rx = rightX;
-        renderCustomProfileSlider(ctx, s, "yawAccel", PulseLocalization.ui("Ускорение Yaw", "Yaw Accel"),
+        renderCustomProfileSlider(ctx, s, "yawAccel", PulseLocalization.ui("Горизонтальное ускорение", "Yaw acceleration"),
                 profile.yawAccel(), 0.0f, 1.0f, "%.2f", lx, cy, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setYawAccel);
         cy += rowH;
-        renderCustomProfileSlider(ctx, s, "pitchAccel", PulseLocalization.ui("Ускорение Pitch", "Pitch Accel"),
+        renderCustomProfileSlider(ctx, s, "pitchAccel", PulseLocalization.ui("Вертикальное ускорение", "Pitch acceleration"),
                 profile.pitchAccel(), 0.0f, 1.0f, "%.2f", lx, cy, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setPitchAccel);
         cy += rowH;
@@ -3144,16 +3351,16 @@ public final class PulseClickGuiScreen extends Screen {
                 profile.smoothness(), 0.0f, 0.9f, "%.2f", lx, cy, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setSmoothness);
         cy += rowH;
-        renderCustomProfileSlider(ctx, s, "pointHold", PulseLocalization.ui("Задержка точки", "Point Hold"),
+        renderCustomProfileSlider(ctx, s, "pointHold", PulseLocalization.ui("Время на точке", "Point hold"),
                 profile.pointHoldValue(), 1.0f, 20.0f, "%.0f t", lx, cy, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setPointHold);
 
-        float ry = cy - rowH * 5.0f;
-        renderCustomProfileSlider(ctx, s, "minSpeed", PulseLocalization.ui("Мин. скорость", "Min Speed"),
+        float ry = cy - rowH * 4.0f;
+        renderCustomProfileSlider(ctx, s, "minSpeed", PulseLocalization.ui("Мин. скорость", "Min speed"),
                 profile.minSpeed(), 2.0f, 40.0f, "%.0f\u00b0", rx, ry, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setMinSpeed);
         ry += rowH;
-        renderCustomProfileSlider(ctx, s, "maxSpeed", PulseLocalization.ui("Макс. скорость", "Max Speed"),
+        renderCustomProfileSlider(ctx, s, "maxSpeed", PulseLocalization.ui("Макс. скорость", "Max speed"),
                 profile.maxSpeed(), 20.0f, 180.0f, "%.0f\u00b0", rx, ry, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setMaxSpeed);
         ry += rowH;
@@ -3161,18 +3368,53 @@ public final class PulseClickGuiScreen extends Screen {
                 profile.overshootAmount(), 0.0f, 1.0f, "%.2f", rx, ry, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setOvershootAmount);
         ry += rowH;
-        renderCustomProfileSlider(ctx, s, "noStopStrength", PulseLocalization.ui("Сила No Stop", "No Stop Strength"),
+        renderCustomProfileSlider(ctx, s, "noStopStrength", PulseLocalization.ui("Движение у цели", "Continuous motion"),
                 profile.noStopStrength(), 0.0f, 1.0f, "%.2f", rx, ry, colW, mx, my, alpha, dt, viewTop, viewBottom,
                 profile::setNoStopStrength);
         ry += rowH + 4.0f;
-        String note = PulseLocalization.ui(
-                "Ease In / Out / Sigmoid / Back меняют форму доводки.\n" +
-                        "No Stop оставляет микро-движение у цели, Overshoot проносит прицел дальше и возвращает.",
-                "Ease In / Out / Sigmoid / Back reshape the interpolation.\n" +
-                        "No Stop keeps micro-movement on target; Overshoot flies past and corrects back.");
-        for (String line : note.split("\n")) {
-            MenuFrame.label(ctx, ctx.truncateText(line, colW - 6.0f, 7.8f, false), rx + 4.0f, ry + 6.0f, 7.8f, muted);
-            ry += 12.0f;
+        MenuFrame.label(ctx,PulseLocalization.ui("Плавный переход между точками включается в режиме «Скольжение».",
+                "Select Glide to move smoothly between points."),rx,ry+13,8,muted);
+
+        float sectionY=y+h-95;
+        ctx.fillPill(innerX,sectionY,innerW,.8f,ColorUtil.scaleAlpha(s.outlineVariant(),alpha*.45f));
+        MenuFrame.label(ctx,PulseLocalization.ui("Шаблоны кривых","Curve templates"),innerX,sectionY+15,9.6f,ink);
+        MenuFrame.label(ctx,PulseLocalization.ui("Меняются только кривые. Зоны и скорости сохраняются.",
+                "Only the curves change. Zones and speed limits stay the same."),innerX+129,sectionY+15,8,muted);
+        float tileW=(innerW-18)/4, tileY=sectionY+30;
+        for (int i=0;i<TEMPLATES.length;i++) {
+            var template=TEMPLATES[i];
+            String label=switch(template) {
+                case BALANCED -> PulseLocalization.ui("Баланс","Balanced");
+                case QUICK -> PulseLocalization.ui("Рывок","Quick turn");
+                case STEADY -> PulseLocalization.ui("Без шума","No noise");
+                case VERTICAL -> PulseLocalization.ui("Вертикаль","Vertical");
+            };
+            float tileX=innerX+i*(tileW+6);
+            boolean selected=profile.matches(template);
+            float hover=updateUiHover("rotation-template:"+i,mx>=tileX && mx<=tileX+tileW && my>=tileY && my<=tileY+48,dt);
+            ctx.fillRoundedRect(tileX,tileY,tileW,48,7,ColorUtil.scaleAlpha(selected?s.primary():s.onSurface(),
+                    alpha*((selected?.19f:.044f)+hover*.07f)));
+            ctx.strokeRoundedRect(tileX,tileY,tileW,48,7,.8f,ColorUtil.scaleAlpha(selected?s.primary():s.outlineVariant(),
+                    alpha*((selected?.64f:.22f)+hover*.2f)));
+            MenuFrame.label(ctx,label,tileX+11,tileY+24,9.5f,selected?ColorUtil.scaleAlpha(s.primary(),alpha):ink);
+            ctx.beginMeshBatch();
+            for (int curve=0;curve<2;curve++) {
+                int line=ColorUtil.scaleAlpha(curve==0?s.primary():s.tertiary(),alpha*(curve==0?.94f:.7f));
+                float startX=tileX+tileW-82;
+                float prevY=tileY+38-template.sample(curve,0)*28;
+                for (int j=1;j<=14;j++) {
+                    float nextY=tileY+38-template.sample(curve,j/14f)*28;
+                    ctx.drawLine(startX+(j-1)*5,prevY,startX+j*5,nextY,1.05f,line);
+                    prevY=nextY;
+                }
+            }
+            ctx.endMeshBatch();
+            hitRects.add(new HitRect(tileX,tileY,tileW,48,()->{
+                profile.applyTemplate(template);
+                PulseConfig.getInstance().markDirty();
+                simulation.restart();
+                playUiClick();
+            },null));
         }
     }
 
@@ -3198,7 +3440,7 @@ public final class PulseClickGuiScreen extends Screen {
         hitRects.add(new HitRect(x, y, w, h, () -> {
             onChange.accept(!value);
             PulseConfig.getInstance().markDirty();
-            rotationPreviewPlaying = true;
+            simulation.play(true);
             playUiClick();
         }, null));
     }
@@ -3217,7 +3459,7 @@ public final class PulseClickGuiScreen extends Screen {
                 t -> {
                     setter.accept(min + t * (max - min));
                     PulseConfig.getInstance().markDirty();
-                    rotationPreviewPlaying = true;
+                    simulation.play(true);
                 },
                 () -> draggingSliderKey = sliderKey,
                 false);
@@ -3242,7 +3484,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private void renderCustomRotationGraph(
-            PulseDrawContext ctx, M3ColorScheme s, CustomRotationProfile profile, int curveIndex,
+            PulseDrawContext ctx, M3ColorScheme s, CustomRotationProfile profile, int curveIndex, float input,
             float x, float y, float w, float h, float mx, float my, float alpha, float dt
     ) {
         boolean hover = mx >= x && mx <= x + w && my >= y && my <= y + h;
@@ -3282,6 +3524,14 @@ public final class PulseClickGuiScreen extends Screen {
         ctx.strokeRoundedRect(plotX, plotY, plotW, plotH, 3.0f, 0.55f,
                 ColorUtil.scaleAlpha(s.outlineVariant(), alpha * 0.22f));
 
+        float cursor = hover ? Mth.clamp((mx-plotX)/plotW,0,1) : input;
+        float valueAtCursor = profile.evaluate(curveIndex,cursor);
+        String level = Math.round(valueAtCursor*100)+"%";
+        MenuFrame.label(ctx,level,x+w-10-ctx.measureText(level,9),y+14,9,ColorUtil.scaleAlpha(lineColor,alpha));
+        float markX=plotX+cursor*plotW,markY=plotY+(1-valueAtCursor)*plotH;
+        ctx.fillPill(markX-.5f,plotY,1,plotH,ColorUtil.scaleAlpha(lineColor,alpha*.27f));
+        ctx.fillCircle(markX,markY,6,ColorUtil.scaleAlpha(lineColor,alpha*.25f));
+        ctx.fillCircle(markX,markY,2.7f,ColorUtil.scaleAlpha(lineColor,alpha));
         int samples = 36;
         float prevX = plotX;
         float prevY = plotY + (1.0f - profile.evaluate(curveIndex, 0.0f)) * plotH;
@@ -3305,14 +3555,14 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.strokeCircle(px, py, radius, 1.4f, ColorUtil.scaleAlpha(lineColor, alpha));
             ctx.fillCircle(px, py, Math.max(1.2f, radius - 2.0f), ColorUtil.scaleAlpha(lineColor, alpha));
         }
-        hitRects.add(new HitRect(x, y, w, h, () -> {
+        hitRects.add(new HitRect(plotX-6,plotY-6,plotW+12,plotH+12, () -> {
             int idx = Mth.clamp(Math.round((mx - plotX) / Math.max(1.0f, plotW)
                     * (CustomRotationProfile.CURVE_POINTS - 1)), 0, CustomRotationProfile.CURVE_POINTS - 1);
             activeDrag = (lx, ly) -> {
                 float value = 1.0f - (ly - plotY) / Math.max(1.0f, plotH);
                 profile.setPoint(curveIndex, idx, value);
                 PulseConfig.getInstance().markDirty();
-                rotationPreviewPlaying = true;
+                simulation.play(true);
             };
             activeDrag.onDrag(mx, my);
             playUiClick();
@@ -4291,9 +4541,13 @@ public final class PulseClickGuiScreen extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (activeDrag != null) {
-            if (draggingSliderKey != null) activeDrag.onDrag(transform.localX(event.x()), transform.localY(event.y()));
+            if (draggingSliderKey != null) {
+                activeDrag.onDrag(transform.localX(event.x()), transform.localY(event.y()));
+                if (simulation!=null && simulation.baseline()!=null) simulation.restart();
+            }
             PulseConfig.getInstance().markDirty();
         }
+        if (rotationHistory != null) rotationHistory.record();
         activeDrag = null;
         draggingSliderKey = null;
         draggingScrollbar = false;
@@ -4371,6 +4625,19 @@ public final class PulseClickGuiScreen extends Screen {
             return true;
         }
         int keyCode = event.key();
+        if (simulation != null) {
+            if (event.hasControlDown() && (keyCode == InputConstants.KEY_Z || keyCode == InputConstants.KEY_Y)) {
+                moveHistory(keyCode == InputConstants.KEY_Y || event.hasShiftDown());
+                return true;
+            }
+            if (!event.hasControlDown() && rotationWindowTab != 1) {
+                switch (keyCode) {
+                    case InputConstants.KEY_SPACE -> { simulation.play(!simulation.playing()); return true; }
+                    case InputConstants.KEY_RIGHT -> { simulation.singleStep(); return true; }
+                    case InputConstants.KEY_R -> { simulation.restart(); return true; }
+                }
+            }
+        }
 
         if (keyCode == InputConstants.KEY_ESCAPE && (listeningModule != null || listeningKeybindSetting != null)) {
             listeningModule = null;

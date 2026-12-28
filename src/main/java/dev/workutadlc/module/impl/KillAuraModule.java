@@ -11,6 +11,8 @@ import dev.workutadlc.module.impl.killaura.AimRotation;
 import dev.workutadlc.module.impl.killaura.AuraAimStrategy;
 import dev.workutadlc.module.impl.killaura.CustomRotationProfile;
 import dev.workutadlc.module.impl.killaura.KillAuraRotationEngine;
+import dev.workutadlc.module.impl.killaura.NeuroSettings;
+import dev.workutadlc.module.impl.killaura.MatrixSettings;
 import dev.workutadlc.module.impl.killaura.Rotation;
 import dev.workutadlc.module.impl.killaura.RotationController;
 import dev.workutadlc.module.impl.killaura.RotationMode;
@@ -48,7 +50,6 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.AABB;
 
 import java.util.List;
 import java.util.Set;
@@ -62,12 +63,19 @@ public final class KillAuraModule extends Module {
             "Matrix (direct), Neuro (adaptive tracking), Custom (editable curves and points)",
             List.of("Matrix", "Neuro", "Custom"), "Neuro"
     ));
-    private final NumberSetting neuroReaction = addSetting(new NumberSetting(
-            "Neuro reaction", "Delay before turning to a new target and reacting to direction changes", 50, 250, 50, 150, "ms"
-    ), () -> "Neuro".equals(rotation.get()));
-    private final NumberSetting missChance = addSetting(new NumberSetting(
-            "Neuro miss chance", "Occasionally swing without hitting. Never twice in a row.", 0, 25, 1, 3, "%"
-    ), () -> "Neuro".equals(rotation.get()));
+    private final MatrixSettings matrix = new MatrixSettings();
+    private final NeuroSettings neuro = new NeuroSettings();
+    {
+        addSetting(matrix.focus, () -> rotation.is("Matrix"));
+        for (var control : matrix.controls) addSetting(control, () -> rotation.is("Matrix"));
+        addSetting(neuro.style, () -> rotation.is("Neuro"));
+        addSetting(neuro.focus, () -> rotation.is("Neuro"));
+        addSetting(neuro.reaction, () -> rotation.is("Neuro"));
+        addSetting(neuro.missChance, () -> rotation.is("Neuro"));
+        for (var control : neuro.controls) {
+            addSetting(control.setting(), () -> rotation.is("Neuro") && neuro.style.is("Manual"));
+        }
+    }
     private boolean missedLastSwing;
     private final ModeSetting sprintReset = addSetting(new ModeSetting(
             "Sprint Reset", "Rage resets immediately on attack. Legit waits for a normal sprint update.",
@@ -160,6 +168,17 @@ public final class KillAuraModule extends Module {
         return rotation;
     }
 
+    public void resetRotationTuningQuiet() {
+        matrix.focus.resetQuiet();
+        for (var setting : matrix.controls) setting.resetQuiet();
+        neuro.style.resetQuiet();
+        neuro.focus.resetQuiet();
+        for (var control : neuro.controls) control.setting().resetQuiet();
+    }
+
+    public NeuroSettings neuroSettings() { return neuro; }
+    public MatrixSettings matrixSettings() { return matrix; }
+
     public NumberSetting getRangeSetting() {
         return range;
     }
@@ -230,7 +249,7 @@ public final class KillAuraModule extends Module {
                     && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK));
     }
 
-    static boolean missSwing(int chance, boolean previousMiss, int roll) {
+    public static boolean missSwing(int chance, boolean previousMiss, int roll) {
         return !previousMiss && roll < chance;
     }
 
@@ -584,29 +603,18 @@ public final class KillAuraModule extends Module {
             relaxSilentRotation(player, mc);
             return;
         }
-        boolean neuro = "Neuro".equals(rotMode);
-        Vec3 hitPoint = reachBox.getCenter();
-        if (neuro) {
-            // A missed stroke must not be redirected to the centre or to a gap in the same tick.
-            hitPoint = contact(eye,next,reachBox,effectiveAttackRange);
-        } else if (!options.isSelected("Through Walls")) {
-            Vec3 end = eye.add(Vec3.directionFromRotation(next.pitch(),next.yaw()).scale(boxDist+3));
-            Vec3 aimed = reachBox.clip(eye,end).orElse(hitPoint);
-            if (!openRay(player,eye,aimed)) {
-                hitPoint = exposedPoint(player,target);
-                if (hitPoint == null) return;
-                next = Rotation.between(eye,hitPoint).clamped();
-                AimRotation.recordApplied(player,next.yaw(),next.pitch());
-            } else {
-                hitPoint = aimed;
-            }
-        }
+        boolean tracking = "Neuro".equals(rotMode);
+        // Choose exposed points in the strategy, never replace a bounded turn with an instant snap.
         silentActive = true;
         silentYaw = next.yaw();
         silentPitch = next.pitch();
-
-        if (neuro && (!rotationEngine.neuroReadyForSwing() || hitPoint == null
-                || (!options.isSelected("Through Walls") && !openRay(player,eye,hitPoint)))) return;
+        if (tracking && !rotationEngine.neuroReadyForSwing()) return;
+        Vec3 hitPoint = contact(eye, next, reachBox, effectiveAttackRange + (tracking ? 0 : .05));
+        if (hitPoint == null) {
+            if (tracking || (options.isSelected("Raytrace Check") && !elytraControlling)) return;
+            hitPoint = reachBox.getCenter();
+        }
+        if (!options.isSelected("Through Walls") && !openRay(player,eye,hitPoint)) return;
 
         // Keep tracking while blocking, without interrupting the raised shield.
         if (player.isUsingItem() && player.getUseItem().getUseAnimation() == ItemUseAnimation.BLOCK) return;
@@ -629,7 +637,7 @@ public final class KillAuraModule extends Module {
             return;
         }
 
-        if (!neuro && options.isSelected("Raytrace Check")) {
+        if (!tracking && elytraControlling && options.isSelected("Raytrace Check")) {
             float[] desired = CrystalAuraModule.computeLookAngles(eye, aimBox.getCenter());
             if (!rayIntersectsBox(eye, silentYaw, silentPitch, aimBox, effectiveAttackRange + 0.5)
                     && !rayIntersectsBox(eye, silentYaw, silentPitch, reachBox, effectiveAttackRange + 0.5)
@@ -653,8 +661,8 @@ public final class KillAuraModule extends Module {
             }
         }
         // Roll once per eligible swing, after reach, cooldown and visibility checks.
-        if ("Neuro".equals(rotMode) && !maceSmash && !elytraControlling
-                && !rotationEngine.inCombo() && missSwing(missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
+        if (tracking && !maceSmash && !elytraControlling
+                && !rotationEngine.inCombo() && missSwing(neuro.missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
             missedLastSwing = true;
             lastAttackTick = tickCounter;
             lastAttackMs = System.currentTimeMillis();
@@ -670,7 +678,7 @@ public final class KillAuraModule extends Module {
         lastAttackMs = System.currentTimeMillis();
         prepareSprintReset(player, "Rage");
         executeAttack(mc, player, target, held, maceHelper, hitPoint);
-        if ("Neuro".equals(rotMode)) rotationEngine.onSwing();
+        if (tracking) rotationEngine.onSwing();
     }
 
     private float resolveRequiredAttackStrength(String rotMode) {
@@ -728,8 +736,14 @@ public final class KillAuraModule extends Module {
         }
 
         @Override
+        public NeuroSettings neuroSettings() { return neuro; }
+
+        @Override
+        public MatrixSettings matrixSettings() { return matrix; }
+
+        @Override
         public int reactionTicks() {
-            return neuroReaction.getInt()/50;
+            return neuro.reactionTicks();
         }
 
         @Override

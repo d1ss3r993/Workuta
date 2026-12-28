@@ -33,7 +33,11 @@ public class RotationSmoother {
     }
 
     public float sensitivityStep() {
-        double sensitivity = this.sensitivity() * 0.6000000238418579 + 0.20000000298023224;
+        return sensitivityStep(this.sensitivity());
+    }
+
+    public static float sensitivityStep(double value) {
+        double sensitivity = value * 0.6000000238418579 + 0.20000000298023224;
         return (float) (sensitivity * sensitivity * sensitivity * 8.0) * 0.15f;
     }
 

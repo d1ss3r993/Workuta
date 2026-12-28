@@ -7,8 +7,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.List;
-
 /**
  * Custom KillAura rotation: curve-driven yaw/pitch gain, distance-driven speed and phase noise,
  * targeting a rotating multi-point cloud sampled across the selected hitbox zones.
@@ -44,11 +42,12 @@ public final class CustomAim extends AuraAimStrategy {
         Vec3 eye = player.getEyePosition();
         AABB box = livingEntity.getBoundingBox();
         CustomRotationProfile profile = this.env.customProfile();
-        List<Vec3> points = profile.multiPoints(box);
-        int hold = profile.pointHoldInt();
-        int index = CustomRotationProfile.multiPointIndex(points.size(), player.tickCount, hold);
-        Vec3 aimPoint = points.get(index);
-        Rotation desired = Rotation.between(eye, aimPoint);
+        Vec3 aimPoint = profile.aimPoint(box,player.tickCount);
+        Rotation desired = env.visibleRotation(player,livingEntity,Rotation.between(eye,aimPoint));
+        if (desired == null) {
+            tickAim(player);
+            return;
+        }
         float distanceNorm = Mth.clamp((float) (eye.distanceTo(aimPoint) / Math.max(0.5, this.env.attackRange())), 0.0f, 1.0f);
         boolean canStart = this.env.canStartAttack(client, player, livingEntity);
 

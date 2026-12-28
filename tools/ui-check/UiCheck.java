@@ -7,6 +7,7 @@ import dev.workutadlc.config.ConfigManager;
 import dev.workutadlc.cosmetic.CosmeticCatalog;
 import dev.workutadlc.gui.HudDragManager;
 import dev.workutadlc.gui.PulseClickGuiScreen;
+import dev.workutadlc.gui.PulseLocalization;
 import dev.workutadlc.gui.WorkutaDLCMainMenuScreen;
 import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.setting.MultiSelectSetting;
@@ -126,6 +127,89 @@ public final class UiCheck implements FabricClientGameTest {
                 && mc.level.getBlockState(base.above()).equals(top), 100);
     }
 
+    private static void checkRotationEditor(ClientGameTestContext ctx) {
+        var aura = ModuleManager.getInstance().getKillAura();
+        var custom = dev.workutadlc.module.impl.killaura.CustomRotationProfile.get();
+        var saved = ctx.computeOnClient(mc -> custom.toJson());
+        var originalLanguage = ctx.computeOnClient(mc -> PulseLocalization.getLanguage());
+        try {
+            ctx.runOnClient(mc -> {
+                aura.resetToDefaults();
+                custom.resetAll();
+                M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.CLASSIC);
+            });
+            ctx.setScreen(PulseClickGuiScreen::new);
+            ctx.waitTicks(14);
+            click(ctx,245,241,MOUSE_BUTTON_LEFT);
+            var parent = ctx.computeOnClient(mc -> mc.gui.screen());
+            click(ctx,952,477,MOUSE_BUTTON_RIGHT);
+            shot(ctx,"rotation-entry");
+            click(ctx,1038,416,MOUSE_BUTTON_LEFT);
+            shot(ctx,"neuro-editor");
+            if (!ctx.computeOnClient(mc -> mc.gui.screen() != parent && mc.gui.screen() instanceof PulseClickGuiScreen))
+                throw new AssertionError("Open rotation editor from KillAura");
+            click(ctx,710,787,MOUSE_BUTTON_LEFT); // Save a reference before selecting a preset.
+            click(ctx,375,226,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Sharp")))
+                throw new AssertionError("Switch to Sharp");
+            click(ctx,349,422,MOUSE_BUTTON_LEFT);
+            click(ctx,901,226,MOUSE_BUTTON_LEFT);
+            shot(ctx,"neuro-jump");
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual")
+                    && aura.neuroSettings().profile().pitch()==8 && aura.neuroSettings().profile().yaw()<40))
+                throw new AssertionError("Edit a copy of Sharp");
+            click(ctx,1088,314,MOUSE_BUTTON_LEFT);
+            click(ctx,267,787,MOUSE_BUTTON_LEFT);
+            click(ctx,370,787,MOUSE_BUTTON_LEFT);
+            shot(ctx,"neuro-paused");
+            click(ctx,267,787,MOUSE_BUTTON_LEFT);
+            click(ctx,386,149,MOUSE_BUTTON_LEFT);
+            shot(ctx,"matrix-editor");
+            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Neuro") && !aura.isEnabled()))
+                throw new AssertionError("Preview must not enable or select a rotation");
+            click(ctx,1142,149,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Matrix") && !aura.isEnabled()))
+                throw new AssertionError("Apply Matrix from editor");
+            click(ctx,720,149,MOUSE_BUTTON_LEFT);
+            click(ctx,1108,348,MOUSE_BUTTON_LEFT);
+            shot(ctx,"custom-controls");
+            if (!ctx.computeOnClient(mc -> custom.pointPath().equals("Glide")))
+                throw new AssertionError("Select smooth multi-point path");
+            click(ctx,842,701,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> custom.matches(dev.workutadlc.module.impl.killaura.CustomRotationProfile.Template.STEADY)))
+                throw new AssertionError("Apply curve template");
+            click(ctx,950,100,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> custom.matches(dev.workutadlc.module.impl.killaura.CustomRotationProfile.Template.BALANCED)
+                    && custom.pointPath().equals("Glide")))
+                throw new AssertionError("Undo curve edit without changing the point path");
+            click(ctx,1111,100,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> custom.matches(dev.workutadlc.module.impl.killaura.CustomRotationProfile.Template.STEADY)))
+                throw new AssertionError("Redo curve edit");
+            click(ctx,534,149,MOUSE_BUTTON_LEFT);
+            shot(ctx,"custom-curves");
+            click(ctx,265,146,MOUSE_BUTTON_LEFT);
+            ctx.runOnClient(mc -> PulseLocalization.setLanguageQuiet(PulseLocalization.Language.EN));
+            ctx.getInput().resizeWindow(1024,648);
+            ctx.waitTicks(12);
+            ctx.getInput().pressKey(InputConstants.KEY_SPACE);
+            ctx.getInput().pressKey(InputConstants.KEY_R);
+            ctx.getInput().pressKey(InputConstants.KEY_RIGHT);
+            shot(ctx,"editor-compact");
+            ctx.getInput().resizeWindow(1440,900);
+            ctx.waitTicks(8);
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen()==parent,40);
+            System.out.println("UI CHECK rotation editor: open, edit, simulate, apply, curves, return");
+        } finally {
+            ctx.runOnClient(mc -> {
+                PulseLocalization.setLanguageQuiet(originalLanguage);
+                custom.fromJson(saved);
+                aura.resetToDefaults();
+                mc.gui.setScreen(null);
+            });
+        }
+    }
+
     private static void checkNeuro(ClientGameTestContext ctx) {
         var mm = ModuleManager.getInstance();
         var aura = mm.getKillAura();
@@ -177,6 +261,26 @@ public final class UiCheck implements FabricClientGameTest {
             placeCover(ctx,base,slab,slab.setValue(SlabBlock.TYPE,SlabType.TOP));
             ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.getActiveTarget().hurtTime>0,100);
             System.out.println("UI CHECK Neuro: regained contact through slab gap");
+            for (String mode : java.util.List.of("Matrix","Custom")) {
+                ctx.runOnClient(mc -> {
+                    aura.setEnabledQuiet(false);
+                    aura.getRotationSetting().setValueQuiet(mode);
+                    aura.matrixSettings().yaw.setValueQuiet(9d);
+                    aura.matrixSettings().pitch.setValueQuiet(3d);
+                    mc.player.setYRot(yaw+85);
+                });
+                placeCover(ctx,base,stone,stone);
+                ctx.runOnClient(mc -> aura.setEnabledQuiet(true));
+                ctx.waitTicks(14);
+                if (ctx.computeOnClient(mc -> aura.getActiveTarget()!=null))
+                    throw new AssertionError(mode+" tracked the dummy behind solid cover");
+                placeCover(ctx,base,slab,slab.setValue(SlabBlock.TYPE,SlabType.TOP));
+                ctx.waitFor(mc -> aura.getActiveTarget()!=null,40);
+                if (mode.equals("Matrix") && ctx.computeOnClient(mc -> Math.abs(aura.getSilentYaw()-(yaw+85))>20))
+                    throw new AssertionError("Unbounded Matrix turn at a slab gap");
+                ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.getActiveTarget().hurtTime>0,100);
+                System.out.println("UI CHECK "+mode+": ignored solid cover and reacquired dummy through slab gap");
+            }
             placeCover(ctx,base,air,air);
         } finally {
             ctx.runOnClient(mc -> {
@@ -260,6 +364,7 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen() == null, 600);
             ctx.waitTicks(40);
             checkNeuro(ctx);
+            checkRotationEditor(ctx);
             int oldDistance = ctx.computeOnClient(mc -> mc.options.renderDistance().get());
             boolean oldBob = ctx.computeOnClient(mc -> mc.options.bobView().get());
             ctx.runOnClient(mc -> {

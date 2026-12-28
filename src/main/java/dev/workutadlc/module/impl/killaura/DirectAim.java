@@ -3,80 +3,39 @@ package dev.workutadlc.module.impl.killaura;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.EntityHitResult;
 
 public final class DirectAim extends AuraAimStrategy {
-    boolean active;
-    final RotationTransform transform = (currentRotation, targetRotation) -> {
-        float yaw = targetRotation.yaw();
-        float pitch = targetRotation.pitch();
-        LocalPlayer localPlayer = Minecraft.getInstance().player;
-        if (!this.active && localPlayer != null) {
-            RotationRandom rotationRandom = this.controller.smoother().random();
-            yaw += (float) (Math.sin(localPlayer.tickCount) * 3.0);
-            pitch += (float) Math.cos(localPlayer.tickCount) * 0.5f;
-            yaw += rotationRandom.sampleFloat(-0.5f, 0.5f);
-            pitch += rotationRandom.sampleFloat(-0.5f, 0.5f);
-        }
-
-        return new Rotation(yaw, pitch);
-    };
-
     public DirectAim(AimEnvironment env) {
         super(env);
-        this.hasTarget = false;
     }
 
-    @Override
-    public float yawSpeed() {
-        return 52.0f;
-    }
+    @Override public float yawSpeed() { return env.matrixSettings().yaw.getFloat(); }
+    @Override public float pitchSpeed() { return env.matrixSettings().pitch.getFloat(); }
 
-    @Override
-    public float pitchSpeed() {
-        if (this.controller.priority() == RotationPriority.FORCE) {
-            LivingEntity livingEntity = this.env.target();
-            Rotation controllerCurrentRotation = this.controller.currentRotation();
-            LocalPlayer player = Minecraft.getInstance().player;
-            if (livingEntity != null && controllerCurrentRotation != null && player != null) {
-                EntityHitResult entityHit = Raycast.findHit(
-                        player,
-                        livingEntity,
-                        player.getEyePosition(1.0f),
-                        controllerCurrentRotation,
-                        this.env.attackRange(),
-                        this.env.attackThroughWalls(),
-                        this::ignoresBlock
-                );
-                if (entityHit == null) {
-                    return -1.0f;
-                }
-            }
+    @Override protected void prepareAttack(Minecraft client, LocalPlayer player, LivingEntity target) {
+        if (target == null || !env.canRun()) {
+            tickAim(player);
+            return;
         }
-
-        return 5.0f;
+        Rotation from = AimRotation.resolvedRotation(player);
+        Rotation desired = env.matrixSettings().desired(player.getEyePosition(),target.getBoundingBox(),from);
+        boolean ready = env.canStartAttack(client,player,target);
+        applyTurn(player,target,from,desired,ready);
     }
 
-    @Override
-    public RotationTransform rotationTransform() {
-        return this.transform;
+    // The mace branch supplies a predicted bearing instead of a sampled point.
+    @Override protected void applyTarget(LivingEntity target, Rotation from, Rotation desired, RotationPriority priority) {
+        applyTurn(Minecraft.getInstance().player,target,from,desired,priority == RotationPriority.FORCE);
     }
 
-    @Override
-    protected void prepareAttack(Minecraft client, LocalPlayer player, LivingEntity livingEntity) {
-        this.env.tryAttack(client, player, livingEntity);
-        this.updateRotations(player, livingEntity, RotationPriority.DEFAULT);
-        if (livingEntity != null && this.env.canStartAttack(client, player, livingEntity)) {
-            this.active = true;
-            this.updateRotations(player, livingEntity, RotationPriority.FORCE);
-            this.canPerformAttack(client, player, livingEntity);
-        } else {
-            this.active = false;
+    private void applyTurn(LocalPlayer player, LivingEntity target, Rotation from, Rotation desired, boolean ready) {
+        Rotation visible = env.visibleRotation(player,target,desired);
+        if (visible == null) {
+            tickAim(player);
+            return;
         }
-    }
-
-    @Override
-    public void startAiming() {
-        this.active = false;
+        Rotation next = env.matrixSettings().step(from,visible,ready,player.tickCount,
+                controller.smoother().random(),controller.smoother().sensitivityStep());
+        controller.updateTarget(target,from,next,ready ? RotationPriority.FORCE : RotationPriority.DEFAULT);
     }
 }

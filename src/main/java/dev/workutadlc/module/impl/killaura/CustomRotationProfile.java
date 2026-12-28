@@ -58,6 +58,37 @@ public final class CustomRotationProfile {
             {0.12f, 0.28f, 0.42f, 0.24f, 0.08f}
     };
 
+    /** These templates only replace the four control curves. */
+    public enum Template {
+        BALANCED(DEFAULTS),
+        QUICK(new float[][] {
+                {.22f,.55f,.8f,.94f,1f}, {.08f,.18f,.32f,.48f,.62f},
+                {.35f,.56f,.8f,.94f,1f}, {.04f,.18f,.25f,.18f,.05f}
+        }),
+        STEADY(new float[][] {
+                {.09f,.17f,.31f,.48f,.72f}, {.06f,.14f,.21f,.39f,.56f},
+                {.08f,.17f,.39f,.55f,.72f}, {0,0,0,0,0}
+        }),
+        VERTICAL(new float[][] {
+                {.12f,.23f,.42f,.66f,.86f}, {.19f,.38f,.59f,.78f,.92f},
+                {.24f,.36f,.54f,.68f,.83f}, {.02f,.11f,.19f,.11f,.02f}
+        });
+
+        private final float[][] points;
+        Template(float[][] points) { this.points = points; }
+        public float sample(int curve, float x) { return CustomRotationProfile.sample(points[curve],x); }
+    }
+
+    public synchronized boolean matches(Template template) {
+        return java.util.Arrays.deepEquals(curves,template.points);
+    }
+
+    public synchronized void applyTemplate(Template template) {
+        for (int i=0;i<CURVE_COUNT;i++) {
+            System.arraycopy(template.points[i],0,curves[i],0,CURVE_POINTS);
+        }
+    }
+
     private static final String DEFAULT_EASING = "Ease Out";
     private static final float DEFAULT_YAW_ACCEL = 0.55f;
     private static final float DEFAULT_PITCH_ACCEL = 0.50f;
@@ -86,6 +117,13 @@ public final class CustomRotationProfile {
     private float overshootAmount = DEFAULT_OVERSHOOT;
     private boolean wholeHitbox = false;
     private float pointHold = DEFAULT_POINT_HOLD;
+    public static final List<String> POINT_PATHS = List.of("Cycle", "Bounce", "Shuffle", "Glide");
+    private String pointPath = "Cycle";
+    private List<Vec3> localPoints;
+    private int[] shuffled;
+    private AABB previewBox;
+    private List<Vec3> previewPoints;
+    private static final AABB UNIT_BOX = new AABB(0,0,0,1,1,1);
 
     public record StepResult(
             Rotation rotation,
@@ -126,6 +164,8 @@ public final class CustomRotationProfile {
         this.overshootAmount = other.overshootAmount;
         this.wholeHitbox = other.wholeHitbox;
         this.pointHold = other.pointHold;
+        this.pointPath = other.pointPath;
+        this.localPoints = null;
         this.aimZones.clear();
         this.aimZones.addAll(other.aimZones);
     }
@@ -157,6 +197,8 @@ public final class CustomRotationProfile {
         this.overshootAmount = DEFAULT_OVERSHOOT;
         this.wholeHitbox = false;
         this.pointHold = DEFAULT_POINT_HOLD;
+        this.pointPath = "Cycle";
+        this.localPoints = null;
         this.aimZones.clear();
         this.aimZones.addAll(List.of("Head", "Torso", "Arms", "Legs"));
     }
@@ -184,7 +226,7 @@ public final class CustomRotationProfile {
         if (curve < 0 || curve >= CURVE_COUNT || index < 0 || index >= CURVE_POINTS) {
             return;
         }
-        this.curves[curve][index] = Mth.clamp(value, 0.0f, 1.0f);
+        if (Float.isFinite(value)) this.curves[curve][index] = Mth.clamp(value, 0.0f, 1.0f);
     }
 
     public synchronized float evaluate(int curve, float x) {
@@ -296,6 +338,7 @@ public final class CustomRotationProfile {
     }
 
     public synchronized void setWholeHitbox(boolean value) {
+        if (this.wholeHitbox != value) localPoints = null;
         this.wholeHitbox = value;
     }
 
@@ -323,12 +366,14 @@ public final class CustomRotationProfile {
         if (zone == null || !AIM_ZONES.contains(zone)) {
             return;
         }
+        localPoints = null;
         if (!this.aimZones.remove(zone)) {
             this.aimZones.add(zone);
         }
     }
 
     public synchronized void setAimZones(Set<String> zones) {
+        localPoints = null;
         this.aimZones.clear();
         if (zones != null) {
             for (String zone : AIM_ZONES) {
@@ -485,11 +530,15 @@ public final class CustomRotationProfile {
             stepPitch = applyNoStop(stepPitch, dPitch, strength * 1.4f, phase, 0.19f, 1.3f);
         }
 
-        double s = Mth.clamp(sensitivity, 0.05, 2.0) * 0.6 + 0.2;
-        double gcd = s * s * s * 8.0 * 0.15;
+        // The speed curve also caps overshoot and continuous movement.
+        stepYaw = Mth.clamp(stepYaw, -maxYawStep, maxYawStep);
+        stepPitch = Mth.clamp(stepPitch, -maxPitchStep, maxPitchStep);
+        double gcd = RotationSmoother.sensitivityStep(Double.isFinite(sensitivity) ? Math.clamp(sensitivity,0,1) : .5);
         if (gcd > 1.0e-5) {
-            stepYaw = (float) (Math.round(stepYaw / gcd) * gcd);
-            stepPitch = (float) (Math.round(stepPitch / gcd) * gcd);
+            double yawUnits = Math.floor(maxYawStep / gcd);
+            double pitchUnits = Math.floor(maxPitchStep / gcd);
+            stepYaw = (float) (Math.clamp(Math.round(stepYaw / gcd), -yawUnits, yawUnits) * gcd);
+            stepPitch = (float) (Math.clamp(Math.round(stepPitch / gcd), -pitchUnits, pitchUnits) * gcd);
             if (Math.abs(stepYaw) < 1.0e-5 && (Math.abs(dYaw) > gcd * 0.75 || this.noStop)) {
                 stepYaw = Math.copySign((float) gcd, dYaw != 0.0f ? dYaw : 1.0f);
             }
@@ -525,12 +574,58 @@ public final class CustomRotationProfile {
         return points.get(multiPointIndex(points.size(), tick, holdTicks));
     }
 
+    public synchronized String pointPath() { return pointPath; }
+
+    public synchronized void setPointPath(String value) {
+        if (value != null && POINT_PATHS.contains(value)) pointPath = value;
+    }
+
+    private void preparePoints() {
+        if (localPoints != null) return;
+        previewBox = null;
+        localPoints = List.copyOf(multiPoints(UNIT_BOX,aimZones,wholeHitbox));
+        shuffled = new int[localPoints.size()];
+        // One reproducible permutation per cloud. Every point is visited once before a repeat.
+        var rng = new java.util.Random(4269L + shuffled.length);
+        for (int i=0; i<shuffled.length; i++) {
+            int index = rng.nextInt(i+1);
+            shuffled[i] = shuffled[index];
+            shuffled[index] = i;
+        }
+    }
+
+    public synchronized int pointIndex(long tick) {
+        preparePoints();
+        int count = localPoints.size();
+        if (count == 1) return 0;
+        int hold = pointHoldInt();
+        if ("Bounce".equals(pointPath)) {
+            int segment = multiPointIndex(2*count-2,tick,hold);
+            return segment < count ? segment : 2*count-2-segment;
+        }
+        int index = multiPointIndex(count,tick,hold);
+        return "Shuffle".equals(pointPath) ? shuffled[index] : index;
+    }
+
+    /** Only the chosen point needs transforming when the entity moves or crouches. */
+    public synchronized Vec3 aimPoint(AABB box, long tick) {
+        int index = pointIndex(tick);
+        Vec3 point = localPoints.get(index);
+        if ("Glide".equals(pointPath) && localPoints.size() > 1) {
+            int hold = pointHoldInt();
+            double t = Math.floorMod(tick,hold)/(double)hold;
+            point = point.lerp(localPoints.get((index+1)%localPoints.size()), t*t*(3-2*t));
+        }
+        return new Vec3(box.minX + point.x*box.getXsize(),box.minY + point.y*box.getYsize(),
+                box.minZ + point.z*box.getZsize());
+    }
+
     /** Builds the active multi-point aim cloud across the selected hitbox zones. */
     public static List<Vec3> multiPoints(AABB box, Set<String> zones) {
         return multiPoints(box, zones, false);
     }
 
-    /** Full-hitbox mode samples a 3x3x3 grid covering the whole bounding box. */
+    /** Full-hitbox mode samples a 3x4x3 grid covering the whole bounding box. */
     public static List<Vec3> multiPoints(AABB box, Set<String> zones, boolean wholeHitbox) {
         if (box == null) {
             return List.of(Vec3.ZERO);
@@ -600,7 +695,13 @@ public final class CustomRotationProfile {
     }
 
     public synchronized List<Vec3> multiPoints(AABB box) {
-        return multiPoints(box, this.aimZones, this.wholeHitbox);
+        preparePoints();
+        if (box == null) return List.of(Vec3.ZERO);
+        if (!box.equals(previewBox)) {
+            previewBox = box;
+            previewPoints = List.copyOf(multiPoints(box,aimZones,wholeHitbox));
+        }
+        return previewPoints;
     }
 
     private static void add(List<Vec3> points, AABB box, double x, double y, double z) {
@@ -635,6 +736,7 @@ public final class CustomRotationProfile {
         root.addProperty("overshootAmount", this.overshootAmount);
         root.addProperty("wholeHitbox", this.wholeHitbox);
         root.addProperty("pointHold", this.pointHold);
+        root.addProperty("pointPath", pointPath);
         JsonArray zones = new JsonArray();
         for (String zone : AIM_ZONES) {
             if (this.aimZones.contains(zone)) {
@@ -660,7 +762,7 @@ public final class CustomRotationProfile {
                 JsonArray curve = element.getAsJsonArray();
                 for (int j = 0; j < CURVE_POINTS && j < curve.size(); j++) {
                     try {
-                        this.curves[i][j] = Mth.clamp(curve.get(j).getAsFloat(), 0.0f, 1.0f);
+                        setPoint(i, j, curve.get(j).getAsFloat());
                     } catch (Exception ignored) {
                     }
                 }
@@ -699,6 +801,9 @@ public final class CustomRotationProfile {
             }
         }
         if (root.has("pointHold")) setPointHold(readFloat(root, "pointHold", this.pointHold));
+        if (root.has("pointPath") && root.get("pointPath").isJsonPrimitive()) {
+            setPointPath(root.get("pointPath").getAsString());
+        }
         if (root.has("zones") && root.get("zones").isJsonArray()) {
             Set<String> loaded = new LinkedHashSet<>();
             for (JsonElement element : root.getAsJsonArray("zones")) {
@@ -716,7 +821,8 @@ public final class CustomRotationProfile {
 
     private static float readFloat(JsonObject root, String key, float fallback) {
         try {
-            return root.get(key).getAsFloat();
+            float read = root.get(key).getAsFloat();
+            return Float.isFinite(read) ? read : fallback;
         } catch (Exception ignored) {
             return fallback;
         }

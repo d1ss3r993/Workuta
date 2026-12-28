@@ -14,6 +14,10 @@ public interface AimEnvironment {
 
     int reactionTicks();
 
+    NeuroSettings neuroSettings();
+
+    MatrixSettings matrixSettings();
+
     Rotation visibleRotation(LocalPlayer player, LivingEntity target, Rotation desired);
 
     boolean attackThroughWalls();
