@@ -185,7 +185,10 @@ void main() {
         transmission=1.-cloud*.93;
         vec3 edge=mix(primCol,vec3(1.0,.95,.89),.46);
         vec3 shade=mix(secCol,primCol,.28);
-        if(scene==8) { edge=vec3(.87,.94,1.); shade=vec3(.49,.59,.72); }
+        if(scene==8) {
+            edge=mix(primCol,vec3(.95,.97,1.),.55);
+            shade=mix(secCol,primCol,.28);
+        }
         if(scene==9 || scene==12 || night) { edge=primCol*.7; shade=secCol*.66; }
         if (golden) { edge=vec3(1.,.74,.44); shade=vec3(.38,.25,.42); }
         if (alpine) { edge=vec3(1.,1.,.99); shade=vec3(.62,.76,.93); }
@@ -245,6 +248,11 @@ void main() {
         }
         vec3 lit=mix(edge,shade,smoothstep(threshold-.025,threshold+.22,thickness));
         col=mix(col,lit,cloud*(scene==12?.96:scene==8?.72:night?.79:.68));
+        if (scene==8) {
+            // A diffuse winter ceiling. Soften contrast toward the snowy horizon.
+            float veil=.32+.42*exp(-y*5.);
+            col=mix(col,mix(primCol,secCol,elevation*.76),veil*cover);
+        }
         if(scene==12) {
             float flash=exp(-pow(abs(mod(t,11.)-6.)*6.,2.));
             col+=vec3(.24,.30,.43)*flash*cloud*mass;

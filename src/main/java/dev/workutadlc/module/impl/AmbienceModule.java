@@ -17,7 +17,10 @@ import dev.workutadlc.theme.M3ThemeManager;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.state.LightmapRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -36,6 +39,7 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -78,6 +82,16 @@ public final class AmbienceModule extends Module {
             "Покров","Иней на траве, осенняя листва и лепестки сакуры",true),
             ()->atmosphere.is("Снег") || atmosphere.is("Осень") || atmosphere.is("Япония"));
     private final SeasonalGround season=new SeasonalGround();
+    // Own only particles created by this module. Never clear vanilla or other mods' effects.
+    private final List<Particle> seasonalParticles = new ArrayList<>();
+    private WeakReference<ClientLevel> particleLevel = new WeakReference<>(null);
+
+    private void clearSeasonalParticles() {
+        for (Particle particle : seasonalParticles) particle.remove();
+        seasonalParticles.clear();
+        particleLevel.clear();
+    }
+
     private Scene scene() {
         for (Scene p:SCENES) if (p.title.equals(atmosphere.get())) return p;
         return SCENES.getFirst();
@@ -87,6 +101,12 @@ public final class AmbienceModule extends Module {
     private final BooleanSetting fog = addSetting(new BooleanSetting(
             "Туман", "Custom atmosphere fog color and density", true
     ));
+    private final ModeSetting fogPalette = addSetting(new ModeSetting(
+            "Палитра тумана", "Можно выбрать оттенок тумана независимо от неба",
+            List.of("Как небо", "Цвет клиента", "Свой цвет"), "Как небо"), fog::get);
+    private final ColorSetting fogTint = addSetting(new ColorSetting(
+            "Цвет тумана", "Оттенок дымки на горизонте", 0xffb5c5df),
+            () -> fog.get() && fogPalette.is("Свой цвет"));
     private final BooleanSetting time = addSetting(new BooleanSetting(
             "Время", "Override client world time of day", true
     ));
@@ -104,12 +124,18 @@ public final class AmbienceModule extends Module {
             "Режим", "Ambience color source (Theme or Custom colors)",
             List.of("Theme", "Custom"), "Theme"
     ),this::manual);
+    private final ModeSetting scenePalette = addSetting(new ModeSetting(
+            "Палитра неба", "Цвет горизонта и верхней части неба в готовой сцене",
+            List.of("По сцене", "Цвет клиента", "Свои цвета"), "По сцене"), () -> !manual());
+    private boolean customPalette() {
+        return manual() ? mode.is("Custom") : scenePalette.is("Свои цвета");
+    }
     private final ColorSetting firstColor = addSetting(new ColorSetting(
-            "Первый цвет", "Primary custom ambience tint color", 0xFF22E58B
-    ), () -> manual() && mode.is("Custom"));
+            "Первый цвет", "Цвет горизонта", 0xFF22E58B
+    ), this::customPalette);
     private final ColorSetting secondColor = addSetting(new ColorSetting(
-            "Второй цвет", "Secondary custom ambience tint color", 0xFF8B4DFF
-    ), () -> manual() && mode.is("Custom"));
+            "Второй цвет", "Цвет верхней части неба", 0xFF8B4DFF
+    ), this::customPalette);
     private final NumberSetting intensity = addSetting(new NumberSetting(
             "Интенсивность", "Color tint intensity multiplier", 0.2, 3.0, 0.1, 1.5, "x"
     ));
@@ -274,6 +300,7 @@ public final class AmbienceModule extends Module {
     @Override
     protected void onDisable() {
         season.clear();
+        clearSeasonalParticles();
         resetWorldMusicState();
         InterfaceModule iface = ModuleManager.getInstance().getInterfaceModule();
         if (iface == null || !iface.isMediaPlayerActive()) {
@@ -331,6 +358,10 @@ public final class AmbienceModule extends Module {
 
     @Override
     public void onTick(Minecraft mc) {
+        if (scene() != previousScene || (!seasonalParticles.isEmpty()
+                && (mc.level != particleLevel.get() || seasonalDensity.getFloat() <= 0))) {
+            clearSeasonalParticles();
+        }
         updatePalette();
         boolean musicOn = worldMusic.get();
         if (musicOn) {
@@ -348,17 +379,9 @@ public final class AmbienceModule extends Module {
             return;
         }
         Scene p=scene();
-        if (p.particle!=null && mc.player!=null && mc.level.dimension()==net.minecraft.world.level.Level.OVERWORLD) {
-            var rng=ThreadLocalRandom.current();
-            var particle=p.particle.get();
-            float rate=seasonalDensity.getFloat()*(atmosphere.is("Япония")?3:2);
-            int amount=(int)(rate+rng.nextFloat());
-            for(int i=0;i<amount;i++) {
-                double x=mc.player.getX()+rng.nextDouble(-9,9), z=mc.player.getZ()+rng.nextDouble(-9,9);
-                double y=mc.player.getY()+(atmosphere.is("Угли")?rng.nextDouble(.15,2):rng.nextDouble(.3,8));
-                if (mc.level.hasChunkAt(BlockPos.containing(x,y,z)) && mc.level.canSeeSky(BlockPos.containing(x,y,z)))
-                    mc.level.addParticle(particle,x,y,z,.022,particle==ParticleTypes.SMALL_FLAME?.04:-.024,.01);
-            }
+        if (p.particle != null && mc.player != null && seasonalDensity.getFloat() > 0
+                && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+            spawnSeasonalParticles(mc, p);
         }
         // Presets leave the server weather intact. RainCore supplies its own precipitation.
         if (!manual()) return;
@@ -372,6 +395,35 @@ public final class AmbienceModule extends Module {
         } else if ("Thunder".equals(w)) {
             mc.level.setRainLevel(1.0f);
             mc.level.setThunderLevel(1.0f);
+        }
+    }
+
+    private void spawnSeasonalParticles(Minecraft mc, Scene scene) {
+        ParticleStatus quality = mc.options.particles().get();
+        if (quality == ParticleStatus.MINIMAL) {
+            clearSeasonalParticles();
+            return;
+        }
+        if (particleLevel.get() != mc.level) particleLevel = new WeakReference<>(mc.level);
+        Vec3 eye = mc.gameRenderer.mainCamera().position();
+        seasonalParticles.removeIf(p -> !p.isAlive());
+        var rng = ThreadLocalRandom.current();
+        var type = scene.particle.get();
+        boolean sparks = type == ParticleTypes.SMALL_FLAME;
+        float rate = seasonalDensity.getFloat() * (type == ParticleTypes.CHERRY_LEAVES ? 3 : 2);
+        if (quality == ParticleStatus.DECREASED) rate *= .5f;
+        int count = (int) (rate + rng.nextFloat());
+        for (int i = 0; i < count && seasonalParticles.size() < 384; i++) {
+            double x = mc.player.getX() + rng.nextDouble(-9, 9);
+            double z = mc.player.getZ() + rng.nextDouble(-9, 9);
+            double y = mc.player.getY() + (sparks ? rng.nextDouble(.15, 2) : rng.nextDouble(.3, 8));
+            // Keep the large leaf sprites away from the first-person hand and watch.
+            double dist = eye.distanceToSqr(x, y, z);
+            if (dist < 2.25 || dist > 1024) continue;
+            BlockPos pos = BlockPos.containing(x, y, z);
+            if (!mc.level.hasChunkAt(pos) || !mc.level.canSeeSky(pos)) continue;
+            Particle particle = mc.particleEngine.createParticle(type, x, y, z, .022, sparks ? .04 : -.024, .01);
+            if (particle != null) seasonalParticles.add(particle);
         }
     }
 
@@ -393,16 +445,22 @@ public final class AmbienceModule extends Module {
     }
 
     private int activeColor() {
-        if(!manual()) return previousScene == scene() ? ColorUtil.lerp(previousHorizon, scene().horizon, blendProgress) : scene().horizon;
-        if (mode.is("Custom")) {
+        if (!manual() && scenePalette.is("По сцене")) {
+            Scene current = scene();
+            return previousScene == current ? ColorUtil.lerp(previousHorizon, current.horizon, blendProgress) : current.horizon;
+        }
+        if (customPalette()) {
             return firstColor.get();
         }
         return M3ThemeManager.getInstance().getScheme().primary();
     }
 
     private int activeSecondaryColor() {
-        if(!manual()) return previousScene == scene() ? ColorUtil.lerp(previousZenith, scene().zenith, blendProgress) : scene().zenith;
-        if (mode.is("Custom")) {
+        if (!manual() && scenePalette.is("По сцене")) {
+            Scene current = scene();
+            return previousScene == current ? ColorUtil.lerp(previousZenith, current.zenith, blendProgress) : current.zenith;
+        }
+        if (customPalette()) {
             return secondColor.get();
         }
         return M3ThemeManager.getInstance().getScheme().tertiary();
@@ -554,10 +612,8 @@ public final class AmbienceModule extends Module {
             return;
         }
         float cov = Mth.clamp(coverage.getFloat(), 0.0f, 1.0f);
-        float userStart = fogStart.getFloat();
-        float userEnd = Math.max(userStart + 4.0f, fogEnd.getFloat());
-        float startDist = userStart;
-        float endDist = userEnd;
+        float startDist = fogStart.getFloat();
+        float endDist = Math.max(startDist + 4.0f, fogEnd.getFloat());
         // Override atmospheric/weather fog directly so rain never pulls fog closer (-160m vanilla offset)
         data.environmentalStart = startDist;
         data.environmentalEnd = endDist;
@@ -566,7 +622,11 @@ public final class AmbienceModule extends Module {
         data.skyEnd = Math.max(endDist * 1.35f, 48.0f);
         data.cloudEnd = Math.max(endDist * 1.35f, 48.0f);
 
-        int col = sky.get() && shader().equals("Starry Sunset") && !mode.is("Custom") ? 0xffffc1a6 : activeColor();
+        int col = switch (fogPalette.get()) {
+            case "Свой цвет" -> fogTint.get();
+            case "Цвет клиента" -> M3ThemeManager.getInstance().getScheme().primary();
+            default -> sky.get() && shader().equals("Starry Sunset") && !mode.is("Custom") ? 0xffffc1a6 : activeColor();
+        };
         float r = ColorUtil.red(col) / 255.0f;
         float g = ColorUtil.green(col) / 255.0f;
         float b = ColorUtil.blue(col) / 255.0f;
