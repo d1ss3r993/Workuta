@@ -4,6 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.workutadlc.render.Draw3D;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import com.mojang.renderpearl.api.pipeline.*;
@@ -85,6 +87,12 @@ public final class WristWatch {
     private static final ThreadLocal<net.minecraft.util.RandomSource> RANDOM =
             ThreadLocal.withInitial(() -> net.minecraft.util.RandomSource.create(0));
     public static void attach(PoseStack stack, SubmitNodeCollector collector, ModelPart arm, int id) {
+        attach(stack, collector, arm, id, false);
+    }
+
+    private static final float WRIST_INSET = 3.3f;
+
+    public static void attach(PoseStack stack, SubmitNodeCollector collector, ModelPart arm, int id, boolean detail) {
         if (!arm.visible || arm.isEmpty()) return;
         var cube=arm.getRandomCube(RANDOM.get());
         float wide=(cube.maxX-cube.minX+.8f)/16;
@@ -92,16 +100,28 @@ public final class WristWatch {
         stack.pushPose();
         try {
             arm.translateAndRotate(stack);
-            stack.translate((cube.minX+cube.maxX)/32,(cube.maxY-3.3f)/16,0);
+            stack.translate((cube.minX+cube.maxX)/32,(cube.maxY-WRIST_INSET)/16,0);
             stack.rotate(new Quaternionf().rotateY((float)Math.PI).rotateZ(-(float)Math.PI/2));
             stack.scale(1.34f,1.34f,1.44f);
-            collector.submitCustomGeometry(stack,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,0,time,false,wide/1.34f));
+            collector.submitCustomGeometry(stack,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,time,detail,wide/1.34f));
         } finally { stack.popPose(); }
     }
 
-    public static void inspect(PoseStack pose,SubmitNodeCollector collector,int id,int fabric) {
-        LocalTime time=LocalTime.now();
-        collector.submitCustomGeometry(pose,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,fabric,time,true,.207f));
+    public static boolean inspect(PoseStack pose, SubmitNodeCollector collector, AvatarRenderState avatar) {
+        var renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(avatar);
+        var arm = renderer.getModel().rightArm;
+        if (arm.isEmpty()) return false;
+        var cube = arm.getRandomCube(RANDOM.get());
+        var pivot = arm.getInitialPose();
+        // Invert the wrist mount and the vanilla hand pose around the actual skin's wrist.
+        // renderRightHand submits the sleeve and also triggers our single watch attachment.
+        pose.rotate(new Quaternionf().rotateZ((float)Math.PI / 2).rotateY((float)Math.PI));
+        pose.translate(-(cube.minX + cube.maxX) / 32, (WRIST_INSET - cube.maxY) / 16, 0);
+        pose.rotate(new Quaternionf().rotateZ(-.1f));
+        pose.translate(-pivot.x() / 16, -pivot.y() / 16, -pivot.z() / 16);
+        renderer.renderRightHand(pose, collector, avatar.lightCoords, avatar.skin.body().texturePath(),
+                avatar.showRightSleeve);
+        return true;
     }
 
     // The hand pass needs a depth-writing material; sorted translucent quads can put the wrist over the dial.
@@ -209,16 +229,11 @@ public final class WristWatch {
         }
     }
 
-    private static void wrist(PoseStack.Pose p,VertexConsumer v,int style,int fabric,LocalTime now,boolean inspect,float width) {
+    private static void wrist(PoseStack.Pose p,VertexConsumer v,int style,LocalTime now,boolean inspect,float width) {
         String material = strapChoice();
         int band = bandColor(style,material);
         int trim=style==4?0xff7be5ff:style==2?0xff97ffc9:0xffff8762;
         int rim=style==3?0xffffc49c:style==5?0xff737683:0xffe6ecf4;
-        if(inspect) {
-            box(p,v,-.093f,0,0,.32f,.187f,.183f,0xffcf946c);
-            box(p,v,.92f,0,0,1.705f,.202f,.203f,fabric);
-            box(p,v,.09f,0,0,.051f,.211f,.211f,Draw3D.shadeColor(fabric,1.3f));
-        }
         bracelet(p,v,band,width,material);
         var face = p.copy();
         var options = dev.workutadlc.module.ModuleManager.getInstance().getInspect();

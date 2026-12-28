@@ -88,7 +88,7 @@ void main() {
     float yNorm = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
     float effectiveStars = starDensity * sky.a;
     int scene = int(modeIdx+.5);
-    bool night = scene==13 || scene==14 || scene==17;
+    bool night = scene==13 || scene==14 || scene>=17;
 
     if (modeIdx >= 1.5 && modeIdx < 2.5) {
         effectiveStars *= 0.45;
@@ -131,6 +131,7 @@ void main() {
         effectiveStars *= 0.9;
     }
 
+    if(scene==12 || scene==20) col+=vec3(.39,.50,.77)*TextureMat[3].z*(1.-.7*sky.a);
     col += renderStarsFast(dir, t, effectiveStars, primCol, secCol);
     col += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
     col = clamp(col, vec3(0.0), vec3(1.5));

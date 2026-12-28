@@ -50,22 +50,24 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class AmbienceModule extends Module {
     // Retain the old module id and all manual controls when switching scenes.
-    private record Scene(String title, int horizon, int zenith, int ticks, String shader,
-                         java.util.function.Supplier<net.minecraft.core.particles.SimpleParticleType> particle) {}
+    private record Scene(String title, int horizon, int zenith, int ticks, String shader) {}
     private static final List<Scene> SCENES=List.of(
-            new Scene("Вручную",0,0,0,"",null),
-            new Scene("Рассвет",0xffffcd9e,0xff547bbe,23400,"Sunset",null),
-            new Scene("Пыль",0xffedc697,0xff898198,11200,"Sunset",()->ParticleTypes.ASH),
-            new Scene("Снег",0xffd0e4fa,0xff7289aa,8500,"Aurora",null),
-            new Scene("Угли",0xffc45a4d,0xff25182e,13400,"Nebula",()->ParticleTypes.SMALL_FLAME),
-            new Scene("Япония",0xffffb3cc,0xff584299,12600,"Sunset",()->ParticleTypes.CHERRY_LEAVES),
-            new Scene("Осень",0xffffcf86,0xff5795be,10900,"Sunset",()->ParticleTypes.ORANGE_POPLAR_LEAVES),
-            new Scene("Гроза",0xff647792,0xff18223c,13700,"Nebula",null),
-            new Scene("Ночь",0xff384a76,0xff090c27,18000,"Nebula",null),
-            new Scene("Полярное сияние",0xff316080,0xff080c27,18000,"Aurora",null),
-            new Scene("Золотой час",0xffffb471,0xff524776,12100,"Sunset",null),
-            new Scene("Высокогорье",0xffc7e7fa,0xff265faf,5200,"Sunset",null),
-            new Scene("Млечный путь",0xff574976,0xff080922,17700,"Nebula",null));
+            new Scene("Вручную",0,0,0,""),
+            new Scene("Рассвет",0xffffcd9e,0xff547bbe,23400,"Sunset"),
+            new Scene("Пыль",0xffedc697,0xff898198,11200,"Sunset"),
+            new Scene("Снег",0xffd0e4fa,0xff7289aa,8500,"Aurora"),
+            new Scene("Угли",0xffc45a4d,0xff25182e,13400,"Nebula"),
+            new Scene("Япония",0xffffb3cc,0xff584299,12600,"Sunset"),
+            new Scene("Осень",0xffffcf86,0xff5795be,10900,"Sunset"),
+            new Scene("Гроза",0xff647792,0xff18223c,13700,"Nebula"),
+            new Scene("Ночь",0xff384a76,0xff090c27,18000,"Nebula"),
+            new Scene("Полярное сияние",0xff316080,0xff080c27,18000,"Aurora"),
+            new Scene("Золотой час",0xffffb471,0xff524776,12100,"Sunset"),
+            new Scene("Высокогорье",0xffc7e7fa,0xff265faf,5200,"Sunset"),
+            new Scene("Млечный путь",0xff574976,0xff080922,17700,"Nebula"),
+            new Scene("Зима",0xff638dbc,0xff081533,17500,"Aurora"),
+            new Scene("Светлячки",0xff395d7a,0xff080e2a,16900,"Nebula"),
+            new Scene("Хэллоуин",0xff515977,0xff100f22,18600,"Nebula"));
     private final ModeSetting atmosphere=addSetting(new ModeSetting("Atmosphere","Палитра, время и частицы",
             SCENES.stream().map(Scene::title).toList(),"Вручную"));
     private final NumberSetting clouds = addSetting(new NumberSetting(
@@ -75,12 +77,77 @@ public final class AmbienceModule extends Module {
     private final BooleanSetting meteors = addSetting(new BooleanSetting(
             "Метеоры", "Падающие звёзды в ночном небе", true),
             () -> atmosphere.is("Ночь") || atmosphere.is("Полярное сияние")
-                    || atmosphere.is("Млечный путь") || manual() && shader().equals("Starry Sunset"));
+                    || atmosphere.is("Зима") || atmosphere.is("Светлячки") || atmosphere.is("Млечный путь") || manual() && shader().equals("Starry Sunset"));
     private final NumberSetting seasonalDensity=addSetting(new NumberSetting(
-            "Частицы сезона","Снежинки, пыль, лепестки и искры",0,2,.1,1,"x"),()->scene().particle != null || atmosphere.is("Снег"));
+            "Частицы сезона","Снежинки, пыль, лепестки и искры",0,2,.1,1,"x"),()->in("Пыль","Япония","Осень","Угли","Снег","Зима","Светлячки","Хэллоуин","Гроза"));
     private final BooleanSetting groundCover=addSetting(new BooleanSetting(
             "Покров","Иней на траве, осенняя листва и лепестки сакуры",true),
-            ()->atmosphere.is("Снег") || atmosphere.is("Осень") || atmosphere.is("Япония"));
+            ()->in("Снег","Зима","Осень","Япония","Хэллоуин"));
+    private boolean in(String... names) {
+        for (String name : names) if (atmosphere.is(name)) return true;
+        return false;
+    }
+
+    private NumberSetting pct(String name, String description, int value, String... modes) {
+        return addSetting(new NumberSetting(name, description, 0, 100, 1, value, "%"),
+                () -> modes.length == 0 ? !manual() : in(modes));
+    }
+    static float fraction(NumberSetting value) { return value.getFloat() * .01f; }
+
+    private final NumberSetting haze = pct("Дымка", "Плотность воздуха у горизонта", 50);
+    private final NumberSetting tint = pct("Тонировка", "Насыщенность освещения мира", 100);
+    private final NumberSetting vignette = pct("Виньетка", "Затемнение по краям экрана", 40);
+    final NumberSetting wind = pct("Ветер", "Боковое движение осадков", 30, "Зима","Гроза","Снег","Пыль","Осень");
+    final NumberSetting litter = pct("На земле", "Плотность лепестков и листьев", 100,"Осень","Япония","Хэллоуин");
+    final NumberSetting drift = pct("У стен", "Сугробы и скопления листьев у препятствий", 50,"Зима","Осень");
+    final NumberSetting shade = pct("Холодные тени", "Глубина теней у стен и под кронами", 60,"Зима","Хэллоуин");
+    final NumberSetting roof = pct("Под кронами", "Снег под деревьями", 10,"Зима");
+    final NumberSetting thickness = pct("Толщина снега", "Высота слоя на поверхности", 30,"Зима");
+    final NumberSetting texture = pct("Фактура", "Неоднородность снежного покрова", 50,"Зима");
+    final NumberSetting glints = pct("Блёстки", "Мерцание снега в лунном свете", 50,"Зима");
+    final NumberSetting caps = pct("Снег на листьях", "Иней на верхушках деревьев", 100,"Зима");
+    final NumberSetting ice = pct("Лёд", "Ледяная плёнка на стоячей воде", 85,"Зима");
+    final NumberSetting cloudShadow = pct("Тени облаков", "Движение теней по снегу", 100,"Зима");
+    final NumberSetting flakes = addSetting(new NumberSetting("Размер снежинок","Размер кристаллов в воздухе",25,200,5,100,"%"),()->in("Зима","Снег"));
+    final NumberSetting clumps = pct("Хлопья", "Крупные снежинки вблизи", 25,"Зима","Снег");
+    final NumberSetting crystals = pct("Кристаллы", "Доля шестилучевых снежинок", 50,"Зима","Снег");
+    final NumberSetting warm = pct("Огоньки", "Тёплые огни на ветвях", 100,"Зима");
+    final ColorSetting bulb = addSetting(new ColorSetting("Цвет огоньков","Цвет света на ветвях",0xffffa24a),()->atmosphere.is("Зима"));
+    final NumberSetting glow = pct("Свечение", "Радиус ореола вокруг огней", 60,"Зима","Светлячки");
+    final NumberSetting lunar = pct("Лунные тени", "Ночное освещение снега", 70,"Зима");
+    private final NumberSetting moon = pct("Луна", "Яркость диска и ореола", 60,"Зима","Светлячки","Япония","Ночь","Хэллоуин");
+    private final NumberSetting aurora = pct("Сияние", "Световые ленты в небе", 60,"Зима","Полярное сияние","Япония");
+    private final NumberSetting rays = pct("Лучи солнца", "Свет сквозь облака", 75,"Рассвет","Осень","Пыль");
+    private final NumberSetting raySoft = pct("Рассеивание", "Мягкость лучей", 60,"Рассвет","Осень","Пыль");
+    private final ColorSetting rayColor = addSetting(new ColorSetting("Цвет лучей","Тон солнечного света",0xffffad7a),()->in("Рассвет","Осень","Пыль"));
+    private final NumberSetting mist = pct("Приземный туман", "Плотность низкого тумана",35,"Рассвет","Хэллоуин","Япония");
+    private final NumberSetting altitude = addSetting(new NumberSetting("Высота дымки","Уровень рассеивания по Y",-64,320,1,76," м"),()->in("Рассвет","Хэллоуин","Япония"));
+    final ColorSetting flower = addSetting(new ColorSetting("Сакура","Цвет лепестков и крон",0xfff6c3d5),()->atmosphere.is("Япония"));
+    final NumberSetting blossom = pct("Цветение", "Цветы на деревьях",70,"Япония");
+    final NumberSetting flowers = pct("Целые цветы", "Цветки с пятью лепестками",5,"Япония");
+    final NumberSetting gusts = pct("Порывы", "Колебания лепестков на ветру",40,"Япония");
+    final NumberSetting nearTrees = pct("У деревьев", "Больше лепестков под ветвями",60,"Япония");
+    final NumberSetting flies = pct("Светлячки", "Светящиеся точки над травой",50,"Япония","Светлячки");
+    final NumberSetting floating = pct("На воде", "Плавающие лепестки",50,"Япония");
+    final NumberSetting reflection = pct("Лунная дорожка", "Отражение луны на воде",55,"Япония","Светлячки");
+    final NumberSetting variety = pct("Разноцветная листва", "От жёлтого до багряного",70,"Осень");
+    final BooleanSetting evergreen = addSetting(new BooleanSetting("Зелёные ели","Сохранять цвет хвои",true),()->atmosphere.is("Осень"));
+    final NumberSetting bare = pct("Редкая листва", "Пропуски в цвете крон",25,"Осень");
+    final NumberSetting grass = pct("Сухая трава", "Золотистый оттенок травы",40,"Осень");
+    final NumberSetting dew = pct("Роса", "Блики на траве",30,"Осень");
+    final NumberSetting puddles = pct("Лужи", "Отражения на поверхности",20,"Осень");
+    private final BooleanSetting lockNight = addSetting(new BooleanSetting("Вечная ночь","Зафиксировать ночное время",true),()->atmosphere.is("Хэллоуин"));
+    private final NumberSetting blue = pct("Синева", "Оттенок ночного света",60,"Хэллоуин");
+    final NumberSetting wither = pct("Увядание", "Потемнение крон и травы",70,"Хэллоуин");
+    final NumberSetting bats = pct("Летучие мыши", "Силуэты над землёй",45,"Хэллоуин");
+    final NumberSetting darkPuddles = pct("Ночные лужи", "Отражения при свете луны",40,"Хэллоуин");
+    final NumberSetting darkWet = pct("Сырость", "Блеск земли ночью",45,"Хэллоуин");
+    final NumberSetting frequency = pct("Частота молний", "Интервал между разрядами",50,"Гроза","Хэллоуин");
+    final NumberSetting nearby = pct("Близкие разряды", "Вероятность молнии поблизости",35,"Гроза","Хэллоуин");
+    final NumberSetting flashes = pct("Вспышки", "Яркость молний и подсветки неба",60,"Гроза","Хэллоуин");
+    final BooleanSetting rain = addSetting(new BooleanSetting("Дождь","Дождь и круги на земле",true),()->atmosphere.is("Гроза"));
+    final NumberSetting wet = pct("Мокрая земля", "Сила отражений после дождя",60,"Гроза");
+    private final BooleanSetting noFog = addSetting(new BooleanSetting("Убрать туман","Убрать дымку вдали, кроме тумана в воде и лаве",false));
     private final SeasonalGround season=new SeasonalGround();
     // Own only particles created by this module. Never clear vanilla or other mods' effects.
     private final List<Particle> seasonalParticles = new ArrayList<>();
@@ -110,6 +177,7 @@ public final class AmbienceModule extends Module {
     private final BooleanSetting time = addSetting(new BooleanSetting(
             "Время", "Override client world time of day", true
     ));
+    private final BooleanSetting ownTime = addSetting(new BooleanSetting("Своё время","Установить время отдельно от сцены",false),()->!manual() && time.get());
     private final BooleanSetting sky = addSetting(new BooleanSetting(
             "Небо", "Custom volumetric GPU sky dome & horizon", true
     ));
@@ -167,7 +235,7 @@ public final class AmbienceModule extends Module {
     ),this::manual);
     private final NumberSetting timeOfDay = addSetting(new NumberSetting(
             "Время суток", "Client world time in ticks", 0.0, 24000.0, 250.0, 18000.0, "t"
-    ),this::manual);
+    ),()->manual() || ownTime.get());
     private final BooleanSetting worldMusic = addSetting(new BooleanSetting(
             "Музыка в мире", "Spawn monumental 3D song lyrics at random world positions around the player", false
     ));
@@ -314,6 +382,19 @@ public final class AmbienceModule extends Module {
     }
 
     public boolean stormScene() { return isEnabled() && atmosphere.is("Гроза"); }
+    long stormInterval() { return 18000 - frequency.getInt() * 145L; }
+
+    float lightning(long now) {
+        if (!frequency.isVisible() || frequency.getInt() == 0 || flashes.getInt() == 0) return 0;
+        long phase = Math.floorMod(now, stormInterval());
+        if (phase > 490) return 0;
+        // Two brief strokes in one burst. Shared by the sky composite and the world geometry.
+        return fraction(flashes) * Math.max(0, Math.max(1 - phase / 220f, .73f - Math.abs(phase - 236) / 340f));
+    }
+
+    float rainScale() { return rain.get() ? seasonalDensity.getFloat() : 0; }
+    float stormWind() { return fraction(wind); }
+    float wetGround() { return fraction(wet); }
     public int reflectionTint() { return isEnabled()?activeColor():0xffaecae2; }
 
     public boolean isWorldMusicActive() {
@@ -321,11 +402,11 @@ public final class AmbienceModule extends Module {
     }
 
     public boolean isFogEnabled() {
-        return fog.get();
+        return fog.get() || noFog.get();
     }
 
     public boolean isTimeEnabled() {
-        return time.get();
+        return time.get() && (!atmosphere.is("Хэллоуин") || lockNight.get() || ownTime.get());
     }
 
     public boolean isSkyEnabled() {
@@ -341,11 +422,11 @@ public final class AmbienceModule extends Module {
     }
 
     public boolean shouldClearWeather() {
-        return isEnabled() && (manual()?weather.is("Clear"):!atmosphere.is("Гроза"));
+        return isEnabled() && (!manual() || weather.is("Clear"));
     }
 
     public long getTimeTicks() {
-        return manual()?timeOfDay.getInt():scene().ticks;
+        return manual() || ownTime.get() ? timeOfDay.getInt() : scene().ticks;
     }
 
     public ModeSetting getModeSetting() {
@@ -378,10 +459,9 @@ public final class AmbienceModule extends Module {
         if (mc.level == null) {
             return;
         }
-        Scene p=scene();
-        if (p.particle != null && mc.player != null && seasonalDensity.getFloat() > 0
+        if (atmosphere.is("Угли") && mc.player != null && seasonalDensity.getFloat() > 0
                 && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
-            spawnSeasonalParticles(mc, p);
+            spawnEmbers(mc);
         }
         // Presets leave the server weather intact. RainCore supplies its own precipitation.
         if (!manual()) return;
@@ -398,7 +478,7 @@ public final class AmbienceModule extends Module {
         }
     }
 
-    private void spawnSeasonalParticles(Minecraft mc, Scene scene) {
+    private void spawnEmbers(Minecraft mc) {
         ParticleStatus quality = mc.options.particles().get();
         if (quality == ParticleStatus.MINIMAL) {
             clearSeasonalParticles();
@@ -408,21 +488,19 @@ public final class AmbienceModule extends Module {
         Vec3 eye = mc.gameRenderer.mainCamera().position();
         seasonalParticles.removeIf(p -> !p.isAlive());
         var rng = ThreadLocalRandom.current();
-        var type = scene.particle.get();
-        boolean sparks = type == ParticleTypes.SMALL_FLAME;
-        float rate = seasonalDensity.getFloat() * (type == ParticleTypes.CHERRY_LEAVES ? 3 : 2);
+        float rate = seasonalDensity.getFloat() * 2;
         if (quality == ParticleStatus.DECREASED) rate *= .5f;
         int count = (int) (rate + rng.nextFloat());
         for (int i = 0; i < count && seasonalParticles.size() < 384; i++) {
             double x = mc.player.getX() + rng.nextDouble(-9, 9);
             double z = mc.player.getZ() + rng.nextDouble(-9, 9);
-            double y = mc.player.getY() + (sparks ? rng.nextDouble(.15, 2) : rng.nextDouble(.3, 8));
-            // Keep the large leaf sprites away from the first-person hand and watch.
+            double y = mc.player.getY() + rng.nextDouble(.15, 2);
+            // Keep the sparks away from the first-person hand and watch.
             double dist = eye.distanceToSqr(x, y, z);
             if (dist < 2.25 || dist > 1024) continue;
             BlockPos pos = BlockPos.containing(x, y, z);
             if (!mc.level.hasChunkAt(pos) || !mc.level.canSeeSky(pos)) continue;
-            Particle particle = mc.particleEngine.createParticle(type, x, y, z, .022, sparks ? .04 : -.024, .01);
+            Particle particle = mc.particleEngine.createParticle(ParticleTypes.SMALL_FLAME, x, y, z, .022, .04, .01);
             if (particle != null) seasonalParticles.add(particle);
         }
     }
@@ -520,6 +598,11 @@ public final class AmbienceModule extends Module {
         h=31*h+atmosphere.get().hashCode();
         h=31*h+Float.floatToIntBits(clouds.getFloat());
         h=31*h+azimuth.getInt();
+        h=31*h+moon.getInt();
+        h=31*h+aurora.getInt();
+        h=31*h+rays.getInt();
+        h=31*h+raySoft.getInt();
+        h=31*h+rayColor.get();
         h = 31 * h + activeColor();
         h = 31 * h + activeSecondaryColor();
         h = 31 * h + Float.floatToIntBits(intensity.getFloat());
@@ -535,6 +618,10 @@ public final class AmbienceModule extends Module {
         }
         int h = 1;
         h = 31 * h + activeColor();
+        h = 31 * h + activeSecondaryColor();
+        h = 31 * h + tint.getInt();
+        h = 31 * h + blue.getInt();
+        h = 31 * h + shade.getInt();
         h = 31 * h + Float.floatToIntBits(coverage.getFloat());
         h = 31 * h + Float.floatToIntBits(intensity.getFloat());
         h = 31 * h + Float.floatToIntBits(softness.getFloat());
@@ -548,7 +635,7 @@ public final class AmbienceModule extends Module {
         boolean twilight=shader().equals("Starry Sunset") && !mode.is("Custom");
         int prim = twilight ? 0xfff9a4a8 : activeColor();
         int sec = twilight ? 0xff524883 : activeSecondaryColor();
-        int hor = ColorUtil.lerp(prim, sec, 0.5f);
+        int hor = rays.isVisible() ? rayColor.get() : ColorUtil.lerp(prim, sec, 0.5f);
 
         float cov = Mth.clamp(coverage.getFloat(), 0.0f, 1.0f);
         float opacity = Mth.clamp(0.45f + cov * 0.55f, 0.2f, 1.0f);
@@ -598,6 +685,10 @@ public final class AmbienceModule extends Module {
         packedTexMatOut.m22((float)Math.toRadians(azimuth.getFloat()));
         packedTexMatOut.m23(meteors.get() ? 1f : 0f);
         packedTexMatOut.m21(softness.getFloat());
+        packedTexMatOut.m30(moon.isVisible() ? fraction(moon) : .6f);
+        packedTexMatOut.m31(aurora.isVisible() ? fraction(aurora) : .6f);
+        packedTexMatOut.m32(rays.isVisible() ? fraction(rays) : lightning(System.currentTimeMillis()));
+        packedTexMatOut.m33(raySoft.isVisible() ? fraction(raySoft) : .6f);
     }
 
     public void applyFog(FogData data) {
@@ -605,15 +696,28 @@ public final class AmbienceModule extends Module {
     }
 
     public void applyFog(FogData data, Camera camera) {
-        if (!isEnabled() || !fog.get() || data == null) {
+        if (!isEnabled() || !isFogEnabled() || data == null) {
             return;
         }
         if (camera != null && camera.getFluidInCamera() != FogType.NONE) {
             return;
         }
         float cov = Mth.clamp(coverage.getFloat(), 0.0f, 1.0f);
+        if (noFog.get()) {
+            data.environmentalStart = data.renderDistanceStart = 4096f;
+            data.environmentalEnd = data.renderDistanceEnd = data.skyEnd = data.cloudEnd = 8192f;
+            return;
+        }
         float startDist = fogStart.getFloat();
         float endDist = Math.max(startDist + 4.0f, fogEnd.getFloat());
+        if (!manual()) {
+            float density = fraction(haze) - .5f;
+            if (mist.isVisible() && camera != null) {
+                float low = Math.clamp((altitude.getFloat() + 16f - (float)camera.position().y()) / 32f, 0f, 1f);
+                density += low * fraction(mist) * .56f;
+            }
+            endDist = Math.max(startDist + 4f, endDist * (1f - .8f * density));
+        }
         // Override atmospheric/weather fog directly so rain never pulls fog closer (-160m vanilla offset)
         data.environmentalStart = startDist;
         data.environmentalEnd = endDist;
@@ -680,7 +784,12 @@ public final class AmbienceModule extends Module {
 
         // Keep the shadows readable while giving the skylight the colour of the sky dome.
         if (!manual()) {
+            strength *= fraction(tint);
             int light = ColorUtil.lerp(col, activeSecondaryColor(), .30f);
+            if (atmosphere.is("Хэллоуин")) {
+                light = ColorUtil.lerp(light, 0xff4c76d1, fraction(blue));
+                light = ColorUtil.lerp(light, 0xff141e43, fraction(shade) * .68f);
+            }
             tr = ColorUtil.red(light)/255f;
             tg = ColorUtil.green(light)/255f;
             tb = ColorUtil.blue(light)/255f;
@@ -1181,9 +1290,20 @@ public final class AmbienceModule extends Module {
     }
 
     @Override
+    public void onHudRender(dev.workutadlc.render.PulseDrawContext ctx, net.minecraft.client.DeltaTracker delta, float dt) {
+        if (!isEnabled() || manual() || vignette.getInt() == 0) return;
+        float w=ctx.getLogicalWidth(), h=ctx.getLogicalHeight();
+        int col=ColorUtil.scaleAlpha(0x98030a16, fraction(vignette));
+        ctx.fillRoundedRectGradientV(0,0,w,h*.24f,0,col,0);
+        ctx.fillRoundedRectGradientV(0,h*.76f,w,h*.24f,0,0,col);
+        ctx.fillRoundedRectGradientH(0,0,w*.17f,h,0,col,0);
+        ctx.fillRoundedRectGradientH(w*.83f,0,w*.17f,h,0,0,col);
+    }
+
+    @Override
     public void onWorldRender(WorldRender3D.Context ctx) {
         if (ctx!=null && isEnabled() && !manual()) {
-            season.render(ctx,atmosphere.get(),seasonalDensity.getFloat(),groundCover.get());
+            season.render(ctx, this, atmosphere.get(), seasonalDensity.getFloat(), groundCover.get(), speed.getFloat());
         }
         if(stormScene() && ctx!=null) {
             var rain=ModuleManager.getInstance().getRainCore();

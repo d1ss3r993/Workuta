@@ -8,11 +8,11 @@ import dev.workutadlc.module.Category;
 import dev.workutadlc.module.Module;
 import dev.workutadlc.module.setting.*;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import org.joml.Quaternionf;
 
 /** First-person cosmetics only. No interaction with the held item, inventory or world. */
 public final class InspectModule extends Module {
-    private final ColorSetting sleeve=addSetting(new ColorSetting("Рукав","Цвет рукава",0xff29344d));
     private final NumberSetting speed=addSetting(new NumberSetting("Темп","Скорость осмотра",.5,2,.1,1,"x"));
     private final ModeSetting strap = addSetting(new ModeSetting("Ремешок", "Материал браслета на часах",
             java.util.List.of("По модели", "Титан", "Кожа", "Каучук", "Розовое золото"), "По модели"));
@@ -54,17 +54,19 @@ public final class InspectModule extends Module {
                 && progress(System.nanoTime()) > .001f);
     }
 
-    public void submit(PoseStack stack, SubmitNodeCollector collector, int watch) {
+    public boolean submit(PoseStack stack, SubmitNodeCollector collector, AvatarRenderState avatar) {
+        if (avatar.skin == null || avatar.isInvisible) return false;
         long now = System.nanoTime();
         float t = (now-start)*1e-9f*speed.getFloat();
         float rise = progress(now);
         float bob = .005f*(float)Math.sin(t*2.7);
         stack.pushPose();
         try {
-            stack.translate(.018f+.32f*(1-rise), -.085f+bob-.62f*(1-rise), -.62f-.09f*(1-rise));
-            stack.rotate(new Quaternionf().rotateZ(-.13f-.82f*(1-rise)+.024f*(float)Math.sin(t*2))
-                    .rotateY(.12f+.09f*(float)Math.sin(t*1.6)).rotateX(.10f+.36f*(1-rise)));
-            dev.workutadlc.cosmetic.WristWatch.inspect(stack, collector, watch, sleeve.get());
+            // The elbow comes towards the camera, keeping the shoulder outside the frame.
+            stack.translate(.094f+.32f*(1-rise), -.083f+bob-.72f*(1-rise), -.61f-.11f*(1-rise));
+            stack.rotate(new Quaternionf().rotateZ(-.28f-.64f*(1-rise)+.018f*(float)Math.sin(t*2))
+                    .rotateY(-.55f+.045f*(float)Math.sin(t*1.6)).rotateX(.08f+.32f*(1-rise)));
+            return dev.workutadlc.cosmetic.WristWatch.inspect(stack, collector, avatar);
         } finally {
             stack.popPose();
         }

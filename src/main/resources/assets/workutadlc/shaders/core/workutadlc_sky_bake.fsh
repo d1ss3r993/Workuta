@@ -147,13 +147,13 @@ void main() {
 
     float transmission = 1.0;
     if (modeIdx > 5.5) {
-        // Scene IDs 6..17. Project onto a drifting cloud layer in direction space
+        // Scene IDs 6..20. Project onto a drifting cloud layer in direction space
         // so the weather stays continuous across the longitude seam.
         int scene=int(modeIdx+0.5);
         float y=max(dir.y,0.0);
         float cover=TextureMat[2].x;
         float softness=TextureMat[2].y;
-        bool night=scene==13 || scene==14 || scene==17;
+        bool night=scene==13 || scene==14 || scene>=17;
         bool golden=scene==15;
         bool alpine=scene==16;
         float azimuth=TextureMat[2].z;
@@ -178,7 +178,8 @@ void main() {
         float thickness=mass*0.74+detail*0.26;
         float threshold=mix(.75,.35,cover);
         if(scene==12 || scene==8) threshold-=.155;
-        if(night) threshold+=.085;
+        if(night) threshold+=scene==20?-.12:.085;
+        if(scene==18) threshold-=.055;
         float margin=.048+.12*softness;
         float cloud=smoothstep(threshold-margin,threshold+margin,thickness)*smoothstep(.0,.13,y);
         cloud*=smoothstep(.0,.17,cover);
@@ -195,6 +196,13 @@ void main() {
         float light=exp(-4.3*distanceToSun);
         if(scene==6 || scene==7 || scene==11 || scene==10 || golden || alpine) {
             vec3 tint=scene==10?vec3(1.,.72,.87):vec3(1.,.81,.49);
+            if(scene==6 || scene==7 || scene==11) {
+                tint=horCol;
+                vec3 ray=dir-sun*dot(dir,sun);
+                float streak=snoise01(ray/max(.001,length(ray))*mix(18.,5.,TextureMat[3].w)+t*.017);
+                float beam=smoothstep(.35,.8,streak)*exp(-distanceToSun*2.35);
+                col+=tint*beam*TextureMat[3].z*.48*(1.-.84*cloud);
+            }
             float rayNoise=snoise01(normalize(dir-sun+vec3(0.,.0001,0.))*6.+t*.026);
             float halo=.33*light+.095*rayNoise*exp(-1.85*distanceToSun);
             col+=tint*halo*(1.-.53*clamp(col,0.,1.));
@@ -210,7 +218,7 @@ void main() {
             float curtain=fbm3(dir*vec3(4.,.7,4.)+vec3(.05*t,.07*t,0.),octaves);
             col+=vec3(.49,.17,.036)*curtain*exp(-4.*y);
         }
-        if (scene==14 || scene==10 || scene==13) {
+        if (scene==14 || scene==10 || scene==13 || scene==18) {
             // Two moving folds. Use direction vectors to keep the seam behind the camera continuous.
             vec2 arc=dir.xz;
             float wave=.31+.095*sin(arc.x*6.+t*.12)+.056*sin(arc.y*12.-t*.21);
@@ -224,7 +232,8 @@ void main() {
                 ribbon+=glow*(.36+.64*strands)*smoothstep(.08,.36,y)*(1.-.52*float(layer));
             }
             vec3 silk=mix(vec3(.055,.91,.72),vec3(.51,.21,.97),smoothstep(.02,.22,y-wave));
-            col+=ribbon*(scene==10?vec3(.31,.14,.24):silk*(scene==14?.98:.32));
+            if(scene==18) silk=mix(vec3(.18,.67,.91),vec3(.43,.5,1.),smoothstep(.0,.24,y-wave));
+            col+=ribbon*TextureMat[3].y*(scene==10?vec3(.51,.23,.4):silk*(scene==14?1.63:scene==18?1.24:.53));
         }
         if(night) {
             float lane=abs(dot(dir,normalize(vec3(.34,.75,-.58))));
@@ -233,8 +242,9 @@ void main() {
             float galaxy=exp(-lane*6.)*smoothstep(.0,.29,y)*(.4+dust+filaments*.18);
             col+=galaxy*mix(vec3(.055,.11,.31),vec3(.57,.25,.47),smoothstep(.36,.7,dust))
                     *(scene==17?1.12:.23);
-            float moon=1.-smoothstep(.044,.049,distanceToSun);
-            col+=vec3(.48,.66,1.)*(.21*exp(-8.*distanceToSun)+.13*exp(-45.*abs(distanceToSun-.04)));
+            float brightness=TextureMat[3].x;
+            float moon=(1.-smoothstep(.044,.049,distanceToSun))*min(1.,brightness*3.);
+            col+=vec3(.48,.66,1.)*brightness*1.65*(.21*exp(-8.*distanceToSun)+.13*exp(-45.*abs(distanceToSun-.04)));
             if (moon>0.) {
                 // Local coordinates on the lunar sphere keep the terminator fixed as azimuth changes.
                 vec3 east=vec3(cos(azimuth),0.,-sin(azimuth));
@@ -242,7 +252,7 @@ void main() {
                 vec3 normal=vec3(disk,sqrt(max(0.,1.-dot(disk,disk))));
                 float phase=smoothstep(-.075,.09,dot(normal,normalize(vec3(-.72,.23,.63))));
                 float albedo=.72+.25*snoise01(dir*69.)+.045*snoise01(dir*158.);
-                col=mix(col,mix(vec3(.15,.19,.32),vec3(.86,.92,1.)*albedo,phase),moon);
+                col=mix(col,mix(vec3(.15,.19,.32),vec3(.86,.92,1.)*albedo*(.46+.9*brightness),phase),moon);
             }
             transmission*=1.-moon;
         }
@@ -253,9 +263,10 @@ void main() {
             float veil=.32+.42*exp(-y*5.);
             col=mix(col,mix(primCol,secCol,elevation*.76),veil*cover);
         }
-        if(scene==12) {
-            float flash=exp(-pow(abs(mod(t,11.)-6.)*6.,2.));
-            col+=vec3(.24,.30,.43)*flash*cloud*mass;
+        if(scene==10) {
+            vec3 lunar=normalize(vec3(-sun.x,.36,-sun.z));
+            float d=distance(dir,lunar);
+            col+=vec3(.8,.82,1.)*(.46*exp(-d*10.)+1.-smoothstep(.035,.04,d))*TextureMat[3].x;
         }
         col*=clamp(.65+intensity*.23,.6,1.32);
     } else if (modeIdx < 0.5) {

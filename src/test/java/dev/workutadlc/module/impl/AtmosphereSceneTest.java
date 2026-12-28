@@ -71,6 +71,55 @@ class AtmosphereSceneTest {
             sky.populateSkyUniforms(new Vector4f(), offsets, new Matrix4f());
             assertTrue(scenes.add(Math.round(offsets.y)),preset);
         }
-        assertEquals(12, scenes.size());
+        assertEquals(15, scenes.size());
+    }
+
+    @Test void sceneOptionsKeepTheirValuesAndAreOnlyShownWhenApplicable() {
+        var sky = new AmbienceModule();
+        var mode = setting(sky, "Atmosphere", ModeSetting.class);
+        var snow = setting(sky,"Толщина снега",NumberSetting.class);
+        var petals = setting(sky,"Цветение",NumberSetting.class);
+        var ids = new java.util.HashSet<String>();
+        for (Setting<?> s : sky.getSettings()) assertTrue(ids.add(s.getName()),s.getName());
+        mode.setValueQuiet("Зима");
+        snow.setValueQuiet(87d);
+        assertTrue(snow.isVisible());
+        assertFalse(petals.isVisible());
+        mode.setValueQuiet("Япония");
+        assertFalse(snow.isVisible());
+        assertTrue(petals.isVisible());
+        mode.setValueQuiet("Зима");
+        assertEquals(87,snow.getInt());
+    }
+
+    @Test void precipitationAndLightningCanBeDisabledSeparately() {
+        var sky = new AmbienceModule();
+        sky.setEnabledQuiet(true);
+        var mode = setting(sky, "Atmosphere", ModeSetting.class);
+        mode.setValueQuiet("Гроза");
+        assertTrue(sky.stormScene());
+        assertTrue(sky.rainScale()>0);
+        setting(sky,"Дождь",dev.workutadlc.module.setting.BooleanSetting.class).setValueQuiet(false);
+        assertEquals(0f,sky.rainScale());
+        assertTrue(sky.lightning(0)>0);
+        assertEquals(0f,sky.lightning(500));
+        setting(sky,"Частота молний",NumberSetting.class).setValueQuiet(0d);
+        assertEquals(0f,sky.lightning(0));
+        mode.setValueQuiet("Светлячки");
+        assertFalse(sky.stormScene());
+    }
+
+    @Test void skyControlsDoNotLeakIntoOtherScenes() {
+        var sky = new AmbienceModule();
+        var mode = setting(sky, "Atmosphere", ModeSetting.class);
+        mode.setValueQuiet("Зима");
+        setting(sky,"Сияние",NumberSetting.class).setValueQuiet(18d);
+        var matrix = new Matrix4f();
+        sky.populateSkyUniforms(new Vector4f(),new Vector3f(),matrix);
+        assertEquals(.18f,matrix.m31(),.001f);
+        mode.setValueQuiet("Рассвет");
+        sky.populateSkyUniforms(new Vector4f(),new Vector3f(),matrix);
+        assertEquals(.6f,matrix.m31(),.001f);
+        assertEquals(.75f,matrix.m32(),.001f);
     }
 }

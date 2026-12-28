@@ -2407,6 +2407,10 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private void selectModule(Module module) {
+        if (module instanceof dev.workutadlc.module.impl.AmbienceModule atmosphere && minecraft != null) {
+            minecraft.gui.setScreen(new AtmosphereScreen(this, atmosphere));
+            return;
+        }
         if(module==null || !frostLayout()) pinned.clear();
         inspectorScroll=inspectorLimit=0;
         inspectorMotion.snapTo(0);

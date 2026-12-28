@@ -24,9 +24,8 @@ public final class FirstPersonHandsAndItemsRendererMixin {
         var inspect=ModuleManager.getInstance().getInspect();
         if(inspect==null || !inspect.visible() || player.avatarRenderState==null) return;
         int watch=dev.workutadlc.cosmetic.CosmeticCatalog.ownWatch();
-        if (watch < 0) return;
-        inspect.submit(pose,collector,watch);
-        ci.cancel();
+        if (watch < 0 || hands.handRenderSelection == null || hands.isScoping) return;
+        if (inspect.submit(pose, collector, player.avatarRenderState)) ci.cancel();
     }
 
     @Inject(method = "applyItemArmTransform", at = @At("HEAD"), cancellable = true)

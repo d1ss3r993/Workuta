@@ -33,7 +33,9 @@ public final class AvatarRendererMixin {
         int watch=dev.workutadlc.cosmetic.CosmeticCatalog.ownWatch();
         if (watch < 0) return;
         var model=((AvatarRenderer<?>)(Object)this).getModel();
-        dev.workutadlc.cosmetic.WristWatch.attach(pose,collector,model.rightArm,watch);
+        var inspect = ModuleManager.getInstance().getInspect();
+        dev.workutadlc.cosmetic.WristWatch.attach(pose,collector,model.rightArm,watch,
+                inspect != null && inspect.visible());
     }
 
     @Inject(method = "<init>", at = @At("TAIL"))

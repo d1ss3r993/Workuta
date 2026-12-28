@@ -108,10 +108,12 @@ public final class RainCoreModule extends Module {
         sample(ctx,r,storm?0xff7988ae:ambience.reflectionTint());
         Surface[] cells=grid;
         double time=ctx.nowMs()*.001;
-        float slope=wind.getFloat()+(storm?.24f+.065f*(float)Math.sin(time*1.7):0);
-        int count=density.getInt()+(storm?2:0);
-        float wet=puddles.get()?gloss.getFloat():0;
-        boolean ripple=rings.get();
+        boolean standalone = isEnabled();
+        float slope=standalone ? wind.getFloat()+(storm?.24f+.065f*(float)Math.sin(time*1.7):0)
+                : ambience.stormWind() * (.95f+.22f*(float)Math.sin(time*1.7));
+        int count=standalone ? density.getInt()+(storm?2:0) : Math.round(4 * ambience.rainScale());
+        float wet=standalone ? (puddles.get()?gloss.getFloat():0) : ambience.wetGround();
+        boolean ripple=count>0 && (!standalone || rings.get());
         double cx=ctx.camX(),cy=ctx.camY(),cz=ctx.camZ();
         ctx.collector().submitCustomGeometry(ctx.poseStack(),RenderTypes.debugQuads(),(pose,vc)->{
             for(Surface cell:cells) {
