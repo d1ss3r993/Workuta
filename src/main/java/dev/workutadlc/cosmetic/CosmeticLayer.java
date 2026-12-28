@@ -42,7 +42,12 @@ public final class CosmeticLayer extends RenderLayer<AvatarRenderState, PlayerMo
                     : FriendManager.getInstance().isFriend(player) ? Audience.FRIENDS : Audience.OTHERS;
             selection = CosmeticCatalog.selection(who, null);
         }
+        var motion = state.isFallFlying ? CosmeticAnimations.Motion.FLY
+                : state.isVisuallySwimming ? CosmeticAnimations.Motion.SWIM
+                : state.isCrouching ? CosmeticAnimations.Motion.SNEAK
+                : Math.abs(state.walkAnimationSpeed) > .08f ? CosmeticAnimations.Motion.WALK
+                : CosmeticAnimations.Motion.IDLE;
         CosmeticRenderer.submitSelection(stack, collector, light, OverlayTexture.NO_OVERLAY, getParentModel(), selection,
-                !state.headEquipment.isEmpty(), !state.chestEquipment.isEmpty());
+                !state.headEquipment.isEmpty(), !state.chestEquipment.isEmpty(), motion);
     }
 }

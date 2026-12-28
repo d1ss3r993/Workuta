@@ -6,7 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
+import java.util.EnumMap;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import dev.workutadlc.cosmetic.CosmeticDef;
@@ -15,47 +15,40 @@ import dev.workutadlc.cosmetic.geo.GeoModel;
 
 public final class CosmeticAnimations {
     private static final Map<Integer, Map<String, float[]>> INITIAL = new ConcurrentHashMap<Integer, Map<String, float[]>>();
-    private static final Map<Integer, AnimationData> CACHE = new ConcurrentHashMap<Integer, AnimationData>();
-    private static final Set<Integer> NONE = ConcurrentHashMap.newKeySet();
-    private static final Map<Integer, Long> START = new ConcurrentHashMap<Integer, Long>();
-
-    private CosmeticAnimations() {
+    enum Motion {
+        IDLE("idle", "main"), WALK("walking","walk","moving","run"),
+        FLY("elytra","flying","fly"), SWIM("swimming","swimmings","water","water_deep"), SNEAK("sneak");
+        final java.util.List<String> names;
+        Motion(String... names) { this.names = java.util.List.of(names); }
     }
 
+    private static final Map<Integer, Map<Motion, AnimationData>> CACHE = new ConcurrentHashMap<>();
+    static final long START = System.nanoTime();
+
+    private CosmeticAnimations() {}
+
     public static void apply(int index, CosmeticDef def, GeoModel model) {
-        if (model == null) {
-            return;
-        }
-        Map initMap = INITIAL.computeIfAbsent(index, k -> {
-            HashMap<String, float[]> snap = new HashMap<String, float[]>();
-            for (GeoBone bone : model.topLevelBones) {
-                CosmeticAnimations.snapshotBone(bone, snap);
-            }
+        apply(index, def, model, Motion.IDLE, System.nanoTime() - START);
+    }
+
+    static void apply(int index, CosmeticDef def, GeoModel model, Motion motion, long nanos) {
+        if (model == null || def == null || def.animationJson == null) return;
+        var clips = CACHE.computeIfAbsent(index, ignored -> parseClips(def.animationJson));
+        var data = clips.getOrDefault(motion, clips.get(Motion.IDLE));
+        if (data == null) return;
+        var initMap = INITIAL.computeIfAbsent(index, k -> {
+            var snap = new HashMap<String, float[]>();
+            for (GeoBone bone : model.topLevelBones) snapshotBone(bone, snap);
             return snap;
         });
-        for (GeoBone bone : model.topLevelBones) {
-            CosmeticAnimations.resetBone(bone, initMap);
-        }
-        if (def == null || def.animationJson == null || NONE.contains(index)) {
-            return;
-        }
-        AnimationData data = CACHE.get(index);
-        if (data == null) {
-            data = CosmeticAnimations.parseAnimation(def.animationJson);
-            if (data == null) {
-                NONE.add(index);
-                return;
-            }
-            CACHE.put(index, data);
-        }
-        long startNanos = START.computeIfAbsent(index, k -> System.nanoTime());
-        float elapsed = Math.max(0.0f, (float)(System.nanoTime() - startNanos) / 1.0E9f);
-        float time = data.loop && data.length > 0.0f ? elapsed % data.length : Math.min(elapsed, data.length);
+        for (GeoBone bone : model.topLevelBones) resetBone(bone, initMap);
+        double elapsed = Math.max(0, nanos * 1e-9);
+        float time = (float)(data.loop && data.length > 0 ? elapsed % data.length : Math.min(elapsed, data.length));
         for (Map.Entry<String, BoneAnimationData> entry : data.bones.entrySet()) {
             GeoBone bone = model.findBone(entry.getKey());
             if (bone == null) continue;
             BoneAnimationData bad = entry.getValue();
-            float[] base = (float[])initMap.get(entry.getKey());
+            float[] base = initMap.get(entry.getKey());
             if (base == null) {
                 base = new float[]{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f};
             }
@@ -106,91 +99,102 @@ public final class CosmeticAnimations {
         }
     }
 
-    private static AnimationData parseAnimation(JsonObject animRoot) {
-        if (!animRoot.has("animations") || !animRoot.get("animations").isJsonObject()) {
-            return null;
+    // Bedrock packs use both fully qualified names and short clips such as "main.sneak".
+    private static Map<Motion, AnimationData> parseClips(JsonObject root) {
+        var clips = new EnumMap<Motion, AnimationData>(Motion.class);
+        if (!root.has("animations") || !root.get("animations").isJsonObject()) return clips;
+        AnimationData fallback = null;
+        for (var entry : root.getAsJsonObject("animations").entrySet()) {
+            String name = entry.getKey().toLowerCase(java.util.Locale.ROOT);
+            if (!entry.getValue().isJsonObject() || name.contains("gui")) continue;
+            var clip = entry.getValue().getAsJsonObject();
+            if (!clip.has("bones") || !clip.get("bones").isJsonObject()) continue;
+            var data = new AnimationData(clip.has("loop") && clip.get("loop").getAsBoolean(),
+                    clip.has("animation_length") ? clip.get("animation_length").getAsFloat() : 1f);
+            for (var part : clip.getAsJsonObject("bones").entrySet()) {
+                if (!part.getValue().isJsonObject()) continue;
+                var bone = part.getValue().getAsJsonObject();
+                var tracks = new BoneAnimationData();
+                parseKeyframes(bone.get("rotation"), tracks.rotation);
+                parseKeyframes(bone.get("position"), tracks.position);
+                parseKeyframes(bone.get("scale"), tracks.scale);
+                data.bones.put(part.getKey(), tracks);
+            }
+            if (fallback == null) fallback = data;
+            String suffix = name.substring(name.lastIndexOf('.') + 1);
+            for (Motion motion : Motion.values()) {
+                if (motion.names.contains(suffix)) clips.putIfAbsent(motion, data);
+            }
         }
-        JsonObject animations = animRoot.getAsJsonObject("animations");
-        // The icon pose can be listed before the wearable clip and has its own origin.
-        for (var first : animations.entrySet()) {
-            if (!first.getValue().isJsonObject()) continue;
-            String name = first.getKey();
-            if (name.equals("gui") || name.startsWith("gui.") || name.endsWith(".gui")) continue;
-            JsonObject animObj = first.getValue().getAsJsonObject();
-            boolean loop = animObj.has("loop") && animObj.get("loop").isJsonPrimitive() && animObj.get("loop").getAsBoolean();
-            float length = animObj.has("animation_length") && animObj.get("animation_length").isJsonPrimitive() ? animObj.get("animation_length").getAsFloat() : 1.0f;
-            AnimationData data = new AnimationData(loop, length);
-            if (animObj.has("bones") && animObj.get("bones").isJsonObject()) {
-                JsonObject bonesObj = animObj.getAsJsonObject("bones");
-                for (Map.Entry be : bonesObj.entrySet()) {
-                    if (!((JsonElement)be.getValue()).isJsonObject()) continue;
-                    JsonObject bo = ((JsonElement)be.getValue()).getAsJsonObject();
-                    BoneAnimationData bad = new BoneAnimationData();
-                    CosmeticAnimations.parseKeyframes(bo.get("rotation"), bad.rotation);
-                    CosmeticAnimations.parseKeyframes(bo.get("position"), bad.position);
-                    CosmeticAnimations.parseKeyframes(bo.get("scale"), bad.scale);
-                    data.bones.put((String)be.getKey(), bad);
+        if (fallback != null) clips.putIfAbsent(Motion.IDLE, fallback);
+        return clips;
+    }
+
+    record Key(float[] in, float[] out, boolean curved, boolean ease) {}
+
+    static void parseKeyframes(JsonElement channel, TreeMap<Float,Key> out) {
+        if (channel == null) return;
+        if (channel.isJsonArray()) {
+            addKey(out, 0, channel);
+        } else if (channel.isJsonObject()) {
+            for (var entry : channel.getAsJsonObject().entrySet()) {
+                try {
+                    float time = Float.parseFloat(entry.getKey());
+                    if (Float.isFinite(time)) addKey(out, time, entry.getValue());
+                } catch (NumberFormatException ignored) {
+                    // Ignore metadata and unsupported expressions.
                 }
             }
-            return data;
-        }
-        return null;
-    }
-
-    private static void parseKeyframes(JsonElement el, TreeMap<Float, float[]> out) {
-        if (el == null || !el.isJsonObject()) {
-            return;
-        }
-        for (Map.Entry e : el.getAsJsonObject().entrySet()) {
-            float t;
-            try {
-                t = Float.parseFloat((String)e.getKey());
-            }
-            catch (NumberFormatException ignored) {
-                continue;
-            }
-            JsonElement val = (JsonElement)e.getValue();
-            if (val.isJsonArray()) {
-                out.put(Float.valueOf(t), CosmeticAnimations.toVec3(val.getAsJsonArray()));
-                continue;
-            }
-            if (!val.isJsonObject()) continue;
-            JsonObject vo = val.getAsJsonObject();
-            if (vo.has("vector") && vo.get("vector").isJsonArray()) {
-                out.put(Float.valueOf(t), CosmeticAnimations.toVec3(vo.getAsJsonArray("vector")));
-                continue;
-            }
-            out.put(Float.valueOf(t), new float[]{0.0f, 0.0f, 0.0f});
         }
     }
 
-    private static float[] toVec3(JsonArray arr) {
-        if (arr.size() < 3) {
-            return new float[]{0.0f, 0.0f, 0.0f};
+    private static float[] vector(JsonElement el) {
+        if (el == null || !el.isJsonArray() || el.getAsJsonArray().size() < 3) return null;
+        JsonArray a = el.getAsJsonArray();
+        float[] result = new float[3];
+        for (int i=0; i<3; i++) {
+            if (!a.get(i).isJsonPrimitive() || !a.get(i).getAsJsonPrimitive().isNumber()) return null;
+            result[i] = a.get(i).getAsFloat();
+            if (!Float.isFinite(result[i])) return null;
         }
-        return new float[]{arr.get(0).getAsFloat(), arr.get(1).getAsFloat(), arr.get(2).getAsFloat()};
+        return result;
     }
 
-    private static float[] interpolate(TreeMap<Float, float[]> map, float time) {
-        if (map.isEmpty()) {
-            return new float[]{0.0f, 0.0f, 0.0f};
+    private static void addKey(TreeMap<Float,Key> out, float time, JsonElement value) {
+        var obj = value.isJsonObject() ? value.getAsJsonObject() : null;
+        float[] after = obj == null ? vector(value) : vector(obj.get("post"));
+        if (after == null && obj != null) after = vector(obj.get("vector"));
+        float[] before = obj == null ? null : vector(obj.get("pre"));
+        if (after == null) after = before;
+        if (after == null) return;
+        out.put(time, new Key(before == null ? after : before, after,
+                obj != null && obj.has("lerp_mode") && "catmullrom".equals(obj.get("lerp_mode").getAsString()),
+                obj != null && obj.has("easing") && "easeInOutQuad".equals(obj.get("easing").getAsString())));
+    }
+
+    static float[] interpolate(TreeMap<Float,Key> map, float time) {
+        var left = map.floorEntry(time);
+        if (left == null) return map.firstEntry().getValue().in;
+        var right = map.higherEntry(time);
+        Key a = left.getValue();
+        if (right == null || left.getKey() == time) return a.out;
+        Key b = right.getValue();
+        float u = (time - left.getKey()) / (right.getKey() - left.getKey());
+        if (a.ease || b.ease) u = u < .5f ? 2*u*u : 1-2*(1-u)*(1-u);
+        float[] result = new float[3];
+        if (a.curved || b.curved) {
+            var prev = map.lowerEntry(left.getKey());
+            var next = map.higherEntry(right.getKey());
+            for (int i=0; i<3; i++) {
+                float p = a.out[i], q = b.in[i];
+                float l = prev == null ? p : prev.getValue().out[i];
+                float r = next == null ? q : next.getValue().in[i];
+                result[i] = p + .5f*u*((q-l) + u*((2*l-5*p+4*q-r) + u*(3*(p-q)+r-l)));
+            }
+        } else {
+            for (int i=0; i<3; i++) result[i] = a.out[i] + u*(b.in[i]-a.out[i]);
         }
-        Map.Entry<Float, float[]> prev = map.floorEntry(Float.valueOf(time));
-        Map.Entry<Float, float[]> next = map.ceilingEntry(Float.valueOf(time));
-        if (prev == null) {
-            return next.getValue();
-        }
-        if (next == null || prev.getKey().equals(next.getKey())) {
-            return prev.getValue();
-        }
-        float span = next.getKey().floatValue() - prev.getKey().floatValue();
-        if (span <= 1.0E-5f) {
-            return next.getValue();
-        }
-        float alpha = (time - prev.getKey().floatValue()) / span;
-        float[] a = prev.getValue();
-        float[] b = next.getValue();
-        return new float[]{a[0] + alpha * (b[0] - a[0]), a[1] + alpha * (b[1] - a[1]), a[2] + alpha * (b[2] - a[2])};
+        return result;
     }
 
     private static final class AnimationData {
@@ -205,9 +209,9 @@ public final class CosmeticAnimations {
     }
 
     private static final class BoneAnimationData {
-        final TreeMap<Float, float[]> rotation = new TreeMap();
-        final TreeMap<Float, float[]> position = new TreeMap();
-        final TreeMap<Float, float[]> scale = new TreeMap();
+        final TreeMap<Float, Key> rotation = new TreeMap<>();
+        final TreeMap<Float, Key> position = new TreeMap<>();
+        final TreeMap<Float, Key> scale = new TreeMap<>();
 
         private BoneAnimationData() {
         }

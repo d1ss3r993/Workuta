@@ -50,18 +50,30 @@ public final class AmbienceModule extends Module {
                          java.util.function.Supplier<net.minecraft.core.particles.SimpleParticleType> particle) {}
     private static final List<Scene> SCENES=List.of(
             new Scene("Вручную",0,0,0,"",null),
-            new Scene("Рассвет",0xffffc98c,0xff617cbb,23400,"Sunset",null),
+            new Scene("Рассвет",0xffffcd9e,0xff547bbe,23400,"Sunset",null),
             new Scene("Пыль",0xffedc697,0xff898198,11200,"Sunset",()->ParticleTypes.ASH),
             new Scene("Снег",0xffd0e4fa,0xff7289aa,8500,"Aurora",null),
             new Scene("Угли",0xffc45a4d,0xff25182e,13400,"Nebula",()->ParticleTypes.SMALL_FLAME),
-            new Scene("Япония",0xffffafe2,0xff563c97,12600,"Sunset",()->ParticleTypes.CHERRY_LEAVES),
+            new Scene("Япония",0xffffb3cc,0xff584299,12600,"Sunset",()->ParticleTypes.CHERRY_LEAVES),
             new Scene("Осень",0xffffcf86,0xff5795be,10900,"Sunset",()->ParticleTypes.ORANGE_POPLAR_LEAVES),
             new Scene("Гроза",0xff647792,0xff18223c,13700,"Nebula",null),
-            new Scene("Ночь",0xff344976,0xff0a0922,18000,"Nebula",null));
+            new Scene("Ночь",0xff384a76,0xff090c27,18000,"Nebula",null),
+            new Scene("Полярное сияние",0xff316080,0xff080c27,18000,"Aurora",null),
+            new Scene("Золотой час",0xffffb471,0xff524776,12100,"Sunset",null),
+            new Scene("Высокогорье",0xffc7e7fa,0xff265faf,5200,"Sunset",null),
+            new Scene("Млечный путь",0xff574976,0xff080922,17700,"Nebula",null));
     private final ModeSetting atmosphere=addSetting(new ModeSetting("Atmosphere","Палитра, время и частицы",
             SCENES.stream().map(Scene::title).toList(),"Вручную"));
+    private final NumberSetting clouds = addSetting(new NumberSetting(
+            "Облачность", "Количество облаков в готовых сценах", 0, 1, .05, .5, ""), () -> !manual());
+    private final NumberSetting azimuth = addSetting(new NumberSetting(
+            "Направление света", "Положение солнца или луны по горизонту", -180, 180, 5, -25, "°"), () -> !manual());
+    private final BooleanSetting meteors = addSetting(new BooleanSetting(
+            "Метеоры", "Падающие звёзды в ночном небе", true),
+            () -> atmosphere.is("Ночь") || atmosphere.is("Полярное сияние")
+                    || atmosphere.is("Млечный путь") || manual() && shader().equals("Starry Sunset"));
     private final NumberSetting seasonalDensity=addSetting(new NumberSetting(
-            "Частицы сезона","Снежинки, пыль, лепестки и искры",0,2,.1,1,"x"),()->!manual());
+            "Частицы сезона","Снежинки, пыль, лепестки и искры",0,2,.1,1,"x"),()->scene().particle != null || atmosphere.is("Снег"));
     private final BooleanSetting groundCover=addSetting(new BooleanSetting(
             "Покров","Иней на траве, осенняя листва и лепестки сакуры",true),
             ()->atmosphere.is("Снег") || atmosphere.is("Осень") || atmosphere.is("Япония"));
@@ -212,7 +224,30 @@ public final class AmbienceModule extends Module {
     public record SpawnTransform(Vec3 worldPos, float yawDeg, float scaleMul) {
     }
 
-    private long startNanos = System.nanoTime();
+    private long lastSkyStep;
+    private double skySeconds;
+    private Scene previousScene;
+    private long paletteStart;
+    private int previousHorizon, previousZenith;
+    private float blendProgress = 1;
+
+    private void updatePalette() {
+        Scene next = scene();
+        long now = System.nanoTime();
+        if (previousScene != next) {
+            if (previousScene == null || next == SCENES.getFirst() || previousScene == SCENES.getFirst()) {
+                previousHorizon = next.horizon;
+                previousZenith = next.zenith;
+            } else {
+                previousHorizon = ColorUtil.lerp(previousHorizon, previousScene.horizon, blendProgress);
+                previousZenith = ColorUtil.lerp(previousZenith, previousScene.zenith, blendProgress);
+            }
+            paletteStart = now;
+            previousScene = next;
+        }
+        float u = Math.clamp((now - paletteStart) / 650_000_000f, 0f, 1f);
+        blendProgress = u*u*(3-2*u);
+    }
     private final List<WorldLyricInstance> worldLyrics = new ArrayList<>(6);
     private final Vector3f cachedSkyColor = new Vector3f();
     private final Vector4f cachedSunriseColor = new Vector4f();
@@ -227,7 +262,10 @@ public final class AmbienceModule extends Module {
 
     @Override
     protected void onEnable() {
-        startNanos = System.nanoTime();
+        previousScene = null;
+        lastSkyStep = System.nanoTime();
+        skySeconds = 0;
+        updatePalette();
         if (worldMusic.get()) {
             MediaPlayerService.getInstance().ensureStarted();
         }
@@ -293,6 +331,7 @@ public final class AmbienceModule extends Module {
 
     @Override
     public void onTick(Minecraft mc) {
+        updatePalette();
         boolean musicOn = worldMusic.get();
         if (musicOn) {
             MediaPlayerService.getInstance().ensureStarted();
@@ -354,7 +393,7 @@ public final class AmbienceModule extends Module {
     }
 
     private int activeColor() {
-        if(!manual()) return scene().horizon;
+        if(!manual()) return previousScene == scene() ? ColorUtil.lerp(previousHorizon, scene().horizon, blendProgress) : scene().horizon;
         if (mode.is("Custom")) {
             return firstColor.get();
         }
@@ -362,7 +401,7 @@ public final class AmbienceModule extends Module {
     }
 
     private int activeSecondaryColor() {
-        if(!manual()) return scene().zenith;
+        if(!manual()) return previousScene == scene() ? ColorUtil.lerp(previousZenith, scene().zenith, blendProgress) : scene().zenith;
         if (mode.is("Custom")) {
             return secondColor.get();
         }
@@ -421,6 +460,8 @@ public final class AmbienceModule extends Module {
         int h = 31*shader().hashCode()+Float.floatToIntBits(softness.getFloat());
         h=31*h+mode.get().hashCode();
         h=31*h+atmosphere.get().hashCode();
+        h=31*h+Float.floatToIntBits(clouds.getFloat());
+        h=31*h+azimuth.getInt();
         h = 31 * h + activeColor();
         h = 31 * h + activeSecondaryColor();
         h = 31 * h + Float.floatToIntBits(intensity.getFloat());
@@ -462,7 +503,11 @@ public final class AmbienceModule extends Module {
                 opacity
         );
 
-        float elapsedSec = (float) ((System.nanoTime() - startNanos) / 1_000_000_000.0) * speed.getFloat();
+        // Integrate speed so dragging the slider never jumps to a different sky.
+        long now = System.nanoTime();
+        skySeconds += Math.clamp((now - lastSkyStep) * 1e-9, 0.0, .25) * speed.getFloat();
+        lastSkyStep = now;
+        float elapsedSec = (float)skySeconds;
         float modeIdx = switch (shader()) {
             case "Aurora" -> 1.0f;
             case "Caustic" -> 2.0f;
@@ -491,7 +536,9 @@ public final class AmbienceModule extends Module {
         packedTexMatOut.m11(ColorUtil.green(hor) / 255.0f);
         packedTexMatOut.m12(ColorUtil.blue(hor) / 255.0f);
         packedTexMatOut.m13(octaves);
-        packedTexMatOut.m20(cov);
+        packedTexMatOut.m20(manual() ? cov : clouds.getFloat());
+        packedTexMatOut.m22((float)Math.toRadians(azimuth.getFloat()));
+        packedTexMatOut.m23(meteors.get() ? 1f : 0f);
         packedTexMatOut.m21(softness.getFloat());
     }
 
@@ -509,20 +556,8 @@ public final class AmbienceModule extends Module {
         float cov = Mth.clamp(coverage.getFloat(), 0.0f, 1.0f);
         float userStart = fogStart.getFloat();
         float userEnd = Math.max(userStart + 4.0f, fogEnd.getFloat());
-        float covStart = Mth.lerp(cov, 24.0f, 0.0f);
-        float covEnd = Mth.lerp(cov, 160.0f, 36.0f);
-        float startDist = Math.min(userStart, covStart);
-        float endDist = Math.max(startDist + 4.0f, Math.min(userEnd, covEnd));
-
-        if (!manual()) {
-            float reach=switch(atmosphere.get()) {
-                case "Пыль" -> .56f;
-                case "Снег", "Гроза" -> .71f;
-                case "Япония", "Угли" -> .87f;
-                default -> 1f;
-            };
-            endDist=Math.max(startDist+4,endDist*reach);
-        }
+        float startDist = userStart;
+        float endDist = userEnd;
         // Override atmospheric/weather fog directly so rain never pulls fog closer (-160m vanilla offset)
         data.environmentalStart = startDist;
         data.environmentalEnd = endDist;
@@ -537,7 +572,7 @@ public final class AmbienceModule extends Module {
         float b = ColorUtil.blue(col) / 255.0f;
         float blend = Mth.clamp((0.35f + (1.0f - softness.getFloat()) * 0.40f) * (intensity.getFloat() / 1.5f), 0.10f, 0.96f);
 
-        if (!manual()) blend=.94f;
+        if (!manual()) blend = .68f + cov * .25f;
         if (data.color == null) {
             data.color = new Vector4f(r, g, b, 1.0f);
         } else {
@@ -583,9 +618,16 @@ public final class AmbienceModule extends Module {
         float strength = Mth.clamp((0.25f + coverage.getFloat() * 0.40f) * (intensity.getFloat() / 1.5f)
                 * (1.0f - softness.getFloat() * 0.35f), 0.08f, 0.85f);
 
+        // Keep the shadows readable while giving the skylight the colour of the sky dome.
+        if (!manual()) {
+            int light = ColorUtil.lerp(col, activeSecondaryColor(), .30f);
+            tr = ColorUtil.red(light)/255f;
+            tg = ColorUtil.green(light)/255f;
+            tb = ColorUtil.blue(light)/255f;
+        }
         state.skyLightColor = blendVec(state.skyLightColor, tr, tg, tb, strength);
         state.ambientColor = blendVec(state.ambientColor, tr, tg, tb, strength * 0.75f);
-        state.blockLightTint = blendVec(state.blockLightTint, tr, tg, tb, strength * 0.45f);
+        state.blockLightTint = blendVec(state.blockLightTint, tr, tg, tb, strength * 0.18f);
     }
 
     private static Vector3fc blendVec(Vector3fc src, float tr, float tg, float tb, float t) {

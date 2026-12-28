@@ -8,9 +8,9 @@ import java.util.*;
 
 public final class CosmeticCatalog {
     public enum Audience { SELF, FRIENDS, OTHERS }
-    // A face mask has its own slot alongside the five existing wearables.
+    // Masks and watches never displace a garment, regardless of load order.
     private static final int STANDARD_SLOTS = 5;
-    public static final int LIMIT = STANDARD_SLOTS + 1;
+    public static final int LIMIT = STANDARD_SLOTS + 2;
     private static final Map<Integer, CosmeticDef> items = new LinkedHashMap<>();
     private static final Map<Integer, CosmeticRenderer.PreviewBounds> bounds = new HashMap<>();
     private static final Map<Integer, GeoModel> models = new HashMap<>();
@@ -121,8 +121,9 @@ public final class CosmeticCatalog {
     }
 
     private static boolean fits(Map<String, Integer> outfit, CosmeticDef item) {
-        if (CosmeticDef.MASK.equals(item.type) || outfit.containsKey(item.type)) return true;
+        if ("watch".equals(item.type) || CosmeticDef.MASK.equals(item.type) || outfit.containsKey(item.type)) return true;
         int standard = outfit.size() - (outfit.containsKey(CosmeticDef.MASK) ? 1 : 0);
+        if (outfit.containsKey("watch")) standard--;
         return standard < STANDARD_SLOTS;
     }
 

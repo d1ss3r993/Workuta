@@ -32,10 +32,11 @@ public final class CosmeticRenderer {
     }
 
     public static void submitSelection(PoseStack poseStack, SubmitNodeCollector collector, int light, int overlay, PlayerModel playerModel, List<Integer> selected,
-                                       boolean helmet, boolean chestplate) {
+                                       boolean helmet, boolean chestplate, CosmeticAnimations.Motion motion) {
         if (selected == null || selected.isEmpty()) {
             return;
         }
+        long frame = System.nanoTime() - CosmeticAnimations.START;
         boolean masked = CosmeticCatalog.hasMask(selected);
         for (int idx : selected) {
             CosmeticDef def = CosmeticCatalog.get(idx);
@@ -47,7 +48,6 @@ public final class CosmeticRenderer {
             if (def.texture == null) continue;
             GeoModel model = CosmeticCatalog.model(idx);
             if (model == null || model.topLevelBones.isEmpty()) continue;
-            CosmeticAnimations.apply(idx, def, model);
             poseStack.pushPose();
             try {
                 transformToPosition(def, playerModel, poseStack);
@@ -66,6 +66,9 @@ public final class CosmeticRenderer {
                 float scale = def.modelScale(helmet);
                 if (scale != 1f) poseStack.scale(scale, scale, scale);
                 collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(def.texture, false), (pose, vc) -> {
+                    // The collector defers rendering. Apply this avatar's pose just before reading
+                    // the shared bones so a moving player cannot change the wardrobe pose.
+                    CosmeticAnimations.apply(idx, def, model, motion, frame);
                     Matrix4f mat = new Matrix4f((Matrix4fc)pose.pose());
                     Matrix3f norm = new Matrix3f((Matrix3fc)pose.normal());
                     CubeVisitor draw = (cube, transform, normals) ->
@@ -89,20 +92,7 @@ public final class CosmeticRenderer {
             case LEFT_LEG -> model.leftLeg;
             case FREE, ABOVE_HEAD -> null;
         };
-        if (anchor != null) transformToModelPart(anchor, ps);
-    }
-
-    private static void transformToModelPart(ModelPart p, PoseStack ps) {
-        ps.translate(p.x * 0.0625f, p.y * 0.0625f, p.z * 0.0625f);
-        if (p.zRot != 0.0f) {
-            ps.rotate((Quaternionfc)Axis.ZP.rotationDegrees(p.zRot * 57.295776f));
-        }
-        if (p.yRot != 0.0f) {
-            ps.rotate((Quaternionfc)Axis.YP.rotationDegrees(p.yRot * 57.295776f));
-        }
-        if (p.xRot != 0.0f) {
-            ps.rotate((Quaternionfc)Axis.XP.rotationDegrees(p.xRot * 57.295776f));
-        }
+        if (anchor != null) anchor.translateAndRotate(ps);
     }
 
     private interface CubeVisitor {

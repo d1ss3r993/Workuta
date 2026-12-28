@@ -22,7 +22,7 @@ public final class FirstPersonHandsAndItemsRendererMixin {
             net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState hands,CallbackInfo ci) {
         if(VisualStealth.isWorldVisualSuppressed()) return;
         var inspect=ModuleManager.getInstance().getInspect();
-        if(inspect==null || !inspect.isEnabled() || player.avatarRenderState==null) return;
+        if(inspect==null || !inspect.visible() || player.avatarRenderState==null) return;
         int watch=dev.workutadlc.cosmetic.CosmeticCatalog.ownWatch();
         if (watch < 0) return;
         inspect.submit(pose,collector,watch);

@@ -37,9 +37,24 @@ public final class WristWatch {
         };
     }
 
+    private static String strapChoice() {
+        var inspect = dev.workutadlc.module.ModuleManager.getInstance().getInspect();
+        return inspect == null ? "По модели" : inspect.strap();
+    }
+
+    private static int bandColor(int style, String material) {
+        return switch (material) {
+            case "Титан" -> 0xff8191a6;
+            case "Кожа" -> 0xff66382b;
+            case "Каучук" -> 0xff252833;
+            case "Розовое золото" -> 0xffd69a7f;
+            default -> strap(style);
+        };
+    }
+
     public static void icon(PulseDrawContext ctx,int id,float x,float y,float size,float alpha) {
         int style=id-FIRST;
-        int band=ColorUtil.scaleAlpha(strap(style),alpha);
+        int band=ColorUtil.scaleAlpha(bandColor(style,strapChoice()),alpha);
         int white=ColorUtil.scaleAlpha(style==3?0xffffc49c:0xffedf5ff,alpha);
         float r=size*.283f;
         ctx.fillRoundedRect(x-r*.56f,y-size*.47f,r*1.12f,size*.94f,r*.22f,band);
@@ -51,9 +66,18 @@ public final class WristWatch {
             float a=angle(i,12);
             ctx.fillCircle(x+r*.71f*(float)Math.sin(a),y+r*.71f*(float)Math.cos(a),r*(i%3==0?.07f:.036f),white);
         }
-        ctx.drawLine(x,y,x-r*.4f,y-r*.22f,1.35f,white);
-        ctx.drawLine(x,y,x+r*.49f,y-r*.36f,1.12f,white);
-        ctx.drawLine(x,y,x+r*.20f,y+r*.59f,.69f,ColorUtil.scaleAlpha(0xffff8266,alpha));
+        var now = LocalTime.now();
+        float seconds = now.getSecond() + now.getNano()*1e-9f;
+        for (int i=0; i<3; i++) {
+            float a = switch(i) {
+                case 0 -> angle(now.getHour()+now.getMinute()/60f,12);
+                case 1 -> angle(now.getMinute()+seconds/60,60);
+                default -> angle(seconds,60);
+            };
+            float len = r*(i==0?.42f:.65f);
+            ctx.drawLine(x,y,x-len*(float)Math.sin(a),y-len*(float)Math.cos(a),
+                    i==2?.72f:1.26f,i==2?ColorUtil.scaleAlpha(0xffff8266,alpha):white);
+        }
         ctx.fillCircle(x,y,r*.087f,white);
     }
 
@@ -70,14 +94,14 @@ public final class WristWatch {
             arm.translateAndRotate(stack);
             stack.translate((cube.minX+cube.maxX)/32,(cube.maxY-3.3f)/16,0);
             stack.rotate(new Quaternionf().rotateY((float)Math.PI).rotateZ(-(float)Math.PI/2));
-            stack.scale(1.33f,wide/.207f,1.44f);
-            collector.submitCustomGeometry(stack,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,0,time,false));
+            stack.scale(1.34f,1.34f,1.44f);
+            collector.submitCustomGeometry(stack,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,0,time,false,wide/1.34f));
         } finally { stack.popPose(); }
     }
 
     public static void inspect(PoseStack pose,SubmitNodeCollector collector,int id,int fabric) {
         LocalTime time=LocalTime.now();
-        collector.submitCustomGeometry(pose,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,fabric,time,true));
+        collector.submitCustomGeometry(pose,Material.SOLID,(p,v)->wrist(p,v,id-FIRST,fabric,time,true,.207f));
     }
 
     // The hand pass needs a depth-writing material; sorted translucent quads can put the wrist over the dial.
@@ -136,7 +160,8 @@ public final class WristWatch {
         profile(p,v,shape,r,.116f,side,r*.964f,.120f,rim);
         profile(p,v,shape,r*.964f,.120f,rim,r*.90f,.120f,bevel);
         profile(p,v,shape,r*.90f,.120f,0xff121824,r*.86f,.121f,0xff303949);
-        profile(p,v,shape,r*.86f,.121f,dial,0,.121f,Draw3D.shadeColor(dial,1.22f));
+        profile(p,v,shape,r*.86f,.121f,side,r*.84f,.121f,bevel);
+        profile(p,v,shape,r*.84f,.121f,dial,0,.121f,Draw3D.shadeColor(dial,1.55f));
         var crown = p.copy();
         crown.pose().translate(r-.002f,0,.110f).rotateY((float)Math.PI/2);
         profile(crown,v,CONTOURS[0],.009f,0,side,.009f,.011f,rim);
@@ -144,24 +169,77 @@ public final class WristWatch {
         profile(crown,v,CONTOURS[0],.007f,.013f,bevel,0,.013f,rim);
     }
     public static float angle(float units,float period) {return (float)(-Math.PI*2*units/period);}
-    private static void wrist(PoseStack.Pose p,VertexConsumer v,int style,int fabric,LocalTime now,boolean inspect) {
-        int band=strap(style);
+    private static void bracelet(PoseStack.Pose p, VertexConsumer v, int band, float width, String material) {
+        boolean leather = material.equals("Кожа");
+        boolean rubber = material.equals("Каучук");
+        box(p,v,0,0,0,.108f,width,.212f,Draw3D.shadeColor(band,.69f));
+        for (int side : new int[]{-1,1}) {
+            float y = side * width * .5f;
+            if (leather || rubber) {
+                box(p,v,0,y,0,.108f,.008f,.212f,band);
+                for (int i=-4; i<=4; i++) {
+                    if (leather) {
+                        for (int edge : new int[]{-1,1})
+                            box(p,v,edge*.045f,y+side*.004f,i*.022f,.002f,.002f,.012f,0xffddb18c);
+                    } else {
+                        box(p,v,0,y+side*.004f,i*.022f,.093f,.004f,.007f,0xff161821);
+                    }
+                }
+            } else {
+                for (int i=-4;i<=4;i++) {
+                    float z = i*.023f;
+                    int steel = Draw3D.shadeColor(band,1f+.14f*(float)Math.cos(i*.8));
+                    box(p,v,0,y,z,.110f,.010f,.0215f,steel);
+                    box(p,v,0,y+.004f*side,z,.048f,.009f,.020f,Draw3D.shadeColor(steel,1.24f));
+                }
+            }
+            for (int i=-1;i<=1;i+=2)
+                box(p,v,.045f*i,y*.74f,.108f,.017f,width*.25f,.014f,band);
+        }
+    }
+
+    private static final int[] DIGITS = {63,6,91,79,102,109,125,7,127,111};
+    private static void digit(PoseStack.Pose p,VertexConsumer v,int digit,float x,int color) {
+        for(int i=0;i<7;i++) {
+            if ((DIGITS[digit] & (1<<i)) == 0) continue;
+            boolean horizontal = i==0 || i==3 || i==6;
+            float dx = horizontal ? 0 : (i<=2 ? .003f : -.003f);
+            float dy = switch(i) {case 0 -> .006f; case 1,5 -> .003f; case 2,4 -> -.003f; case 3 -> -.006f; default -> 0;};
+            box(p,v,x+dx,dy-.028f,.122f,horizontal?.0057f:.0012f,horizontal?.0012f:.0057f,.0006f,color);
+        }
+    }
+
+    private static void wrist(PoseStack.Pose p,VertexConsumer v,int style,int fabric,LocalTime now,boolean inspect,float width) {
+        String material = strapChoice();
+        int band = bandColor(style,material);
         int trim=style==4?0xff7be5ff:style==2?0xff97ffc9:0xffff8762;
         int rim=style==3?0xffffc49c:style==5?0xff737683:0xffe6ecf4;
         if(inspect) {
             box(p,v,-.093f,0,0,.32f,.187f,.183f,0xffcf946c);
-            box(p,v,.456f,0,0,.777f,.202f,.203f,fabric);
+            box(p,v,.92f,0,0,1.705f,.202f,.203f,fabric);
             box(p,v,.09f,0,0,.051f,.211f,.211f,Draw3D.shadeColor(fabric,1.3f));
         }
-        box(p,v,0,0,0,.112f,.207f,.21f,band);
-        // Keep the bracelet below the dial and taper its links at the case.
-        for(int i=-4;i<=4;i++) {
-            float y=i*.022f;
-            int metal=Draw3D.shadeColor(band,i%2==0?1.13f:.97f);
-            box(p,v,0,y,.106f,.110f,.020f,.008f,metal);
-        }
-        var face=p.copy();
+        bracelet(p,v,band,width,material);
+        var face = p.copy();
+        var options = dev.workutadlc.module.ModuleManager.getInstance().getInspect();
+        float size = options == null ? 1f : options.caseScale();
+        face.pose().scale(size,size,1);
         caseAndDial(face,v,style,rim);
+        if (inspect) {
+            box(face,v,0,-.028f,.1214f,.048f,.018f,.0005f,0xff0a101d);
+            digit(face,v,now.getHour()/10,-.016f,trim);
+            digit(face,v,now.getHour()%10,-.0065f,trim);
+            digit(face,v,now.getMinute()/10,.0065f,trim);
+            digit(face,v,now.getMinute()%10,.016f,trim);
+            for (int side=-1;side<=1;side+=2)
+                box(face,v,0,-.028f+.0026f*side,.122f,.0016f,.0016f,.0006f,rim);
+            // Applied chevron emblem below twelve o'clock.
+            for (int i=0;i<4;i++) {
+                var stroke = face.copy();
+                stroke.pose().translate((i-1.5f)*.005f,.031f,.122f).rotateZ(i%2==0?.59f:-.59f);
+                box(stroke,v,0,0,0,.0019f,.010f,.0009f,rim);
+            }
+        }
         var hand=p.copy();
         if(inspect) for(int i=1;i<60;i++) {
             if(i%5==0) continue;
@@ -179,11 +257,17 @@ public final class WristWatch {
                 default->angle(i,12);
             };
             hand.pose().rotateZ(a);
-            if(i<12) box(hand,v,0,.057f,.123f,.003f,i%3==0?.012f:.006f,.002f,rim);
+            if (i<12) {
+                float len=i%3==0?.012f:.007f;
+                box(hand,v,0,.057f,.123f,.004f,len,.002f,rim);
+                if (inspect) box(hand,v,0,.057f,.1242f,.0023f,len*.73f,.0006f,0xffcefff1);
+            }
             else {
-                float len=i==12?.034f:.054f;
+                float len=i==12?.035f:i==13?.052f:.061f;
                 box(hand,v,0,len*.43f,.125f+(i-12)*.002f,i==14?.002f:.005f,len,.001f,
                         i==14?trim:0xfffaffff);
+                if (i==14) box(hand,v,0,-.009f,.129f,.002f,.014f,.001f,trim);
+                else box(hand,v,0,len*.51f,.1258f+(i-12)*.002f,.002f,len*.62f,.0005f,0xff92d8d1);
             }
         }
         profile(face,v,CONTOURS[0],.005f,.129f,rim,.0038f,.131f,rim);

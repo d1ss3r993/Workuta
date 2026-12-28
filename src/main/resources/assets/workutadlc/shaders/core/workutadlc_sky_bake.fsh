@@ -145,53 +145,106 @@ void main() {
     float yNorm = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
     float horBand = exp(-abs(dir.y) * 4.8);
 
+    float transmission = 1.0;
     if (modeIdx > 5.5) {
-        // Scene IDs 6..13. Project onto a drifting cloud layer in direction space
+        // Scene IDs 6..17. Project onto a drifting cloud layer in direction space
         // so the weather stays continuous across the longitude seam.
         int scene=int(modeIdx+0.5);
         float y=max(dir.y,0.0);
         float cover=TextureMat[2].x;
         float softness=TextureMat[2].y;
-        vec3 sun=normalize(vec3(-0.43,scene==11?0.34:0.14,0.88));
+        bool night=scene==13 || scene==14 || scene==17;
+        bool golden=scene==15;
+        bool alpine=scene==16;
+        float azimuth=TextureMat[2].z;
+        float altitude=alpine?.63:(night?.32:(scene==11?.34:(golden?.085:.14)));
+        vec3 sun=normalize(vec3(sin(azimuth),altitude,cos(azimuth)));
         float distanceToSun=length(dir-sun);
         float elevation=1.0-exp(-y*(scene==10?3.8:3.0));
         col=mix(primCol,secCol,elevation);
+        // Long, pale cloud streets at the horizon, smaller wisps high overhead.
+        float facing=max(0.,dot(dir,sun));
+        float haze=exp(-y*7.)*smoothstep(.0,.055,y);
+        if (!night && scene!=9 && scene!=12) {
+            vec3 scatter=golden ? vec3(1.,.34,.12) : vec3(.96,.75,.55);
+            col+=scatter*haze*(.08+.19*pow(facing,4.));
+            if(golden) col=mix(col,vec3(.85,.35,.36),.37*exp(-abs(y-.24)*6.));
+        }
         vec3 air=vec3(dir.x,0.38,dir.z)/max(0.13,y+0.1);
         air+=vec3(t*0.022,0.0,t*0.012);
+        air.z*=.72;
         float mass=fbm3(air*0.79,octaves);
         float detail=fbm3(air*2.35+vec3(3.2,t*0.015,0.0),max(2,octaves-1));
         float thickness=mass*0.74+detail*0.26;
         float threshold=mix(.75,.35,cover);
         if(scene==12 || scene==8) threshold-=.155;
-        if(scene==13) threshold+=.1;
+        if(night) threshold+=.085;
         float margin=.048+.12*softness;
         float cloud=smoothstep(threshold-margin,threshold+margin,thickness)*smoothstep(.0,.13,y);
+        cloud*=smoothstep(.0,.17,cover);
+        transmission=1.-cloud*.93;
         vec3 edge=mix(primCol,vec3(1.0,.95,.89),.46);
         vec3 shade=mix(secCol,primCol,.28);
         if(scene==8) { edge=vec3(.87,.94,1.); shade=vec3(.49,.59,.72); }
-        if(scene==9 || scene==12 || scene==13) { edge=primCol*.7; shade=secCol*.66; }
+        if(scene==9 || scene==12 || night) { edge=primCol*.7; shade=secCol*.66; }
+        if (golden) { edge=vec3(1.,.74,.44); shade=vec3(.38,.25,.42); }
+        if (alpine) { edge=vec3(1.,1.,.99); shade=vec3(.62,.76,.93); }
         float light=exp(-4.3*distanceToSun);
-        if(scene==6 || scene==7 || scene==11 || scene==10) {
+        if(scene==6 || scene==7 || scene==11 || scene==10 || golden || alpine) {
             vec3 tint=scene==10?vec3(1.,.72,.87):vec3(1.,.81,.49);
             float rayNoise=snoise01(normalize(dir-sun+vec3(0.,.0001,0.))*6.+t*.026);
-            col+=tint*(.48*light+.13*rayNoise*exp(-1.85*distanceToSun));
-            col+=vec3(1.,.94,.76)*(.77*(1.-smoothstep(.038,.048,distanceToSun))+.35*exp(-16.*distanceToSun));
+            float halo=.33*light+.095*rayNoise*exp(-1.85*distanceToSun);
+            col+=tint*halo*(1.-.53*clamp(col,0.,1.));
+            col=mix(col,vec3(1.,.87,.57),.48*exp(-14.*distanceToSun));
+            col=mix(col,vec3(1.,.97,.83),1.-smoothstep(.038,.047,distanceToSun));
             edge+=tint*.38*light;
+            float rim=exp(-abs(thickness-threshold)*18.);
+            edge+=tint*rim*(.12+.6*facing*facing*facing);
+            float cirrus=fbm3(air*vec3(1.1,1.9,5.2)+vec3(-t*.012,2.,0.),2);
+            col=mix(col,edge,.24*smoothstep(.47,.76,cirrus)*smoothstep(.08,.38,y)*cover);
         }
         if(scene==7 || scene==9) {
             float curtain=fbm3(dir*vec3(4.,.7,4.)+vec3(.05*t,.07*t,0.),octaves);
             col+=vec3(.49,.17,.036)*curtain*exp(-4.*y);
         }
-        if(scene==13 || scene==10) {
-            float wave=.32+.105*sin(dir.x*6.+t*.12)+.058*sin(dir.z*12.-t*.21);
-            float band=max(0.,y-wave);
-            float silk=fbm3(dir*vec3(8.,1.,8.)+vec3(t*.09,0.,0.),octaves);
-            float veil=smoothstep(wave-.035,wave+.055,y)*exp(-band*5.)*silk;
-            col+=veil*(scene==13?mix(vec3(.09,.69,.68),vec3(.47,.18,.72),smoothstep(.01,.27,band)):vec3(.49,.21,.38));
-            if(scene==13) col+=vec3(.77,.85,1.)*(.92*(1.-smoothstep(.034,.042,distanceToSun))+.28*exp(-10.*distanceToSun));
+        if (scene==14 || scene==10 || scene==13) {
+            // Two moving folds. Use direction vectors to keep the seam behind the camera continuous.
+            vec2 arc=dir.xz;
+            float wave=.31+.095*sin(arc.x*6.+t*.12)+.056*sin(arc.y*12.-t*.21);
+            float ribbon=0.;
+            for (int layer=0;layer<2;layer++) {
+                float offset=float(layer)*.135;
+                float base=wave+offset+.026*sin(arc.x*17.+t*.35+offset*42.);
+                float height=max(y-base,0.);
+                float strands=snoise01(vec3(arc*vec2(57.,41.),t*.14+offset*70.));
+                float glow=smoothstep(base-.042,base+.008,y)*exp(-height*7.);
+                ribbon+=glow*(.36+.64*strands)*smoothstep(.08,.36,y)*(1.-.52*float(layer));
+            }
+            vec3 silk=mix(vec3(.055,.91,.72),vec3(.51,.21,.97),smoothstep(.02,.22,y-wave));
+            col+=ribbon*(scene==10?vec3(.31,.14,.24):silk*(scene==14?.98:.32));
+        }
+        if(night) {
+            float lane=abs(dot(dir,normalize(vec3(.34,.75,-.58))));
+            float dust=fbm3(dir*6.2+vec3(3.,1.,0.),octaves);
+            float filaments=snoise01(dir*29.);
+            float galaxy=exp(-lane*6.)*smoothstep(.0,.29,y)*(.4+dust+filaments*.18);
+            col+=galaxy*mix(vec3(.055,.11,.31),vec3(.57,.25,.47),smoothstep(.36,.7,dust))
+                    *(scene==17?1.12:.23);
+            float moon=1.-smoothstep(.044,.049,distanceToSun);
+            col+=vec3(.48,.66,1.)*(.21*exp(-8.*distanceToSun)+.13*exp(-45.*abs(distanceToSun-.04)));
+            if (moon>0.) {
+                // Local coordinates on the lunar sphere keep the terminator fixed as azimuth changes.
+                vec3 east=vec3(cos(azimuth),0.,-sin(azimuth));
+                vec2 disk=vec2(dot(dir,east),dot(dir,cross(sun,east)))/.048;
+                vec3 normal=vec3(disk,sqrt(max(0.,1.-dot(disk,disk))));
+                float phase=smoothstep(-.075,.09,dot(normal,normalize(vec3(-.72,.23,.63))));
+                float albedo=.72+.25*snoise01(dir*69.)+.045*snoise01(dir*158.);
+                col=mix(col,mix(vec3(.15,.19,.32),vec3(.86,.92,1.)*albedo,phase),moon);
+            }
+            transmission*=1.-moon;
         }
         vec3 lit=mix(edge,shade,smoothstep(threshold-.025,threshold+.22,thickness));
-        col=mix(col,lit,cloud*(scene==12?.96:scene==8?.66:.52));
+        col=mix(col,lit,cloud*(scene==12?.96:scene==8?.72:night?.79:.68));
         if(scene==12) {
             float flash=exp(-pow(abs(mod(t,11.)-6.)*6.,2.));
             col+=vec3(.24,.30,.43)*flash*cloud*mass;
@@ -315,5 +368,5 @@ void main() {
     }
 
     // HDR pack 0.0..1.5 -> 0.0..1.0 for RGBA8_UNORM sky cache
-    fragColor = vec4(clamp(col / 1.5, vec3(0.0), vec3(1.0)), 1.0);
+    fragColor = vec4(clamp(col / 1.5, vec3(0.0), vec3(1.0)), transmission);
 }

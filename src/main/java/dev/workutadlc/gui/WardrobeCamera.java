@@ -7,7 +7,7 @@ import net.minecraft.util.Mth;
 /** Orientation, framing and manual zoom are independent, so browsing never undoes a user's zoom. */
 final class WardrobeCamera {
     enum View {
-        FRONT(-20, 1), BACK(166, 1), WINGS(178, .71f);
+        FRONT(-20, 1), BACK(166, 1), WINGS(178, .71f), WRIST(-46, 1);
 
         final float yaw, fit;
         View(float yaw, float fit) {
@@ -19,6 +19,7 @@ final class WardrobeCamera {
             return switch (item.type) {
                 case "wings" -> WINGS;
                 case "cape" -> BACK;
+                case "watch" -> WRIST;
                 default -> FRONT;
             };
         }

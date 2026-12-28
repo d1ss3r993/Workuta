@@ -82,21 +82,23 @@ void main() {
     // Sample HDR-packed cached atmosphere texture
     float u = atan(dir.z, dir.x) * 0.15915494309 + 0.5;
     float v = asin(clamp(dir.y, -1.0, 1.0)) * 0.31830988618 + 0.5;
-    vec3 col = texture(Sampler0, vec2(u, v)).rgb * 1.5;
+    vec4 sky = texture(Sampler0, vec2(u, v));
+    vec3 col = sky.rgb * 1.5;
 
     float yNorm = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-    float effectiveStars = starDensity;
+    float effectiveStars = starDensity * sky.a;
+    int scene = int(modeIdx+.5);
+    bool night = scene==13 || scene==14 || scene==17;
 
     if (modeIdx >= 1.5 && modeIdx < 2.5) {
         effectiveStars *= 0.45;
     } else if (modeIdx >= 2.5 && modeIdx < 3.5) {
         effectiveStars *= smoothstep(0.30, 0.85, dir.y) * 0.8;
-    } else if (modeIdx>5.5 && modeIdx<12.5) {
-        int scene=int(modeIdx+.5);
+    } else if (modeIdx>5.5 && !night) {
         effectiveStars*=scene==10?1.9:(scene==9?.56:0.);
     } else if (modeIdx > 4.5) {
-        effectiveStars*=2.6;
-        if(dir.y>0.065 && starDensity>0.01) {
+        effectiveStars*=scene==17?3.5:2.6;
+        if(dir.y>0.065 && effectiveStars>0.01) {
             vec3 grid=dir*31.0;
             vec3 seed=hash33(floor(grid));
             vec3 delta=fract(grid)-vec3(0.5);
@@ -104,14 +106,16 @@ void main() {
             float sparkle=smoothstep(0.86,1.0,seed.x)*(1.0-smoothstep(0.13,0.47,d));
             float rays=exp(-35.0*abs(delta.y))+exp(-40.0*abs(dot(delta,vec3(-dir.z,0.0,dir.x))));
             col+=vec3(0.87,0.9,1.0)*sparkle*(exp(-10.0*d)+rays*0.49)
-                *(0.78+0.22*sin(t*2.0+seed.y*63.0))*starDensity;
+                *(0.78+0.22*sin(t*2.0+seed.y*63.0))*starDensity*sky.a;
+            if (TextureMat[2].w > .5) {
             float phase=fract(t*0.087);
             vec3 head=normalize(vec3(0.9-phase*1.6,0.65-phase*0.58,-1.0));
             vec3 axis=normalize(cross(head,vec3(-1.6,-0.58,0.0)));
             float trail=dot(dir,cross(head,axis));
             float glow=exp(-abs(dot(dir,axis))*630.0)*exp(-abs(trail)*16.0);
             col+=vec3(1.0,0.88,0.76)*glow*smoothstep(-0.005,0.0,trail)
-                *smoothstep(0.85,0.99,dot(dir,head))*sin(phase*3.14159265);
+                *smoothstep(0.85,0.99,dot(dir,head))*sin(phase*3.14159265)*sky.a;
+            }
         }
     } else if (modeIdx >= 3.5) {
         // Cyber Void native-resolution AA geodesic grid overlay

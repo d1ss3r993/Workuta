@@ -50,15 +50,19 @@ class CosmeticCatalogTest {
             var unique = new java.util.LinkedHashMap<String,CosmeticDef>();
             for (var item : entries()) unique.putIfAbsent(item.type,item);
             var samples = java.util.List.copyOf(unique.values());
-            assertTrue(samples.size() > LIMIT);
+            assertEquals(LIMIT, samples.size());
             var who = Audience.SELF;
-            apply(who, samples.stream().limit(LIMIT).map(item -> item.index).toList());
+            apply(who, samples.stream().filter(item -> !item.type.equals("watch")).map(item -> item.index).toList());
             var full = selection(who, null);
-            assertEquals(LIMIT,full.size());
-            assertSame(full, selection(who, samples.get(LIMIT)));
-            assertFalse(toggle(who, samples.get(LIMIT)));
-            assertTrue(canEquip(who, samples.getFirst()));
+            assertEquals(LIMIT - 1, full.size());
+            var preview = selection(who, get(200));
+            assertEquals(LIMIT, preview.size());
             assertEquals(full, selection(who, null));
+            assertTrue(toggle(who, get(200)));
+            assertEquals(preview, selection(who, null));
+            assertTrue(toggle(who, get(205)));
+            assertTrue(selection(who, null).containsAll(full));
+            assertEquals(205, ownWatch());
         } finally { load(previous); }
     }
 
@@ -123,11 +127,13 @@ class CosmeticCatalogTest {
     @Test void masksHaveTheirOwnSlotInPreviewsPresetsAndSavedOutfits() {
         var before = save();
         try {
-            var five = java.util.List.of(83, 102, 42, 27, 200);
+            var five = java.util.List.of(83, 102, 42, 27, 69);
             for (var who : Audience.values()) {
                 apply(who, five);
-                assertEquals(five, selection(who, null));
-                assertFalse(canEquip(who, get(69)), "Only the mask slot is free");
+                assertTrue(toggle(who, get(200)));
+                var withWatch = selection(who, null);
+                assertTrue(withWatch.containsAll(five));
+                assertEquals(6, withWatch.size());
                 for (int id : new int[]{63, 66, 65, 64}) {
                     var mask = get(id);
                     assertEquals("mask", mask.type);
@@ -138,7 +144,7 @@ class CosmeticCatalogTest {
                     assertFalse(equipped(who, mask));
                     assertTrue(toggle(who, mask));
                     assertEquals(preview, selection(who, null));
-                    assertFalse(toggle(who, get(69)));
+                    assertTrue(equipped(who, get(69)));
                 }
                 savePreset(who, 0);
                 var stored = save();
@@ -147,8 +153,8 @@ class CosmeticCatalogTest {
                 assertEquals(preset(who, 0), selection(who, null));
                 assertTrue(equipped(who, get(64)));
                 assertTrue(toggle(who, get(64)));
-                assertEquals(five, selection(who, null));
-                apply(who, java.util.List.of(63, 83, 102, 42, 27, 200));
+                assertEquals(withWatch, selection(who, null));
+                apply(who, java.util.List.of(63, 83, 102, 42, 27, 200, 69));
                 assertEquals(LIMIT, selection(who, null).size());
             }
         } finally { load(before); }
@@ -236,6 +242,42 @@ class CosmeticCatalogTest {
             assertTrue(equipped(me, get(15)));
         } finally {
             load(previous);
+        }
+    }
+
+    @Test void postKeyframesDriveActualWingsAndDoNotLeakBetweenClips() {
+        var wings = model(19);
+        var bone = wings.findBone("left_wing_el_1");
+        CosmeticAnimations.apply(19, get(19), wings, CosmeticAnimations.Motion.IDLE, 0);
+        float start = bone.getRotationZ();
+        CosmeticAnimations.apply(19, get(19), wings, CosmeticAnimations.Motion.IDLE, 1_000_000_000L);
+        assertEquals(Math.toRadians(25), bone.getRotationZ() - start, .0001);
+        CosmeticAnimations.apply(19, get(19), wings, CosmeticAnimations.Motion.FLY, 250_000_000L);
+        CosmeticAnimations.apply(19, get(19), wings, CosmeticAnimations.Motion.IDLE, 0);
+        assertEquals(start, bone.getRotationZ(), .0001);
+    }
+
+    @Test void incomingAndOutgoingKeysRemainDistinct() {
+        var track = new java.util.TreeMap<Float,CosmeticAnimations.Key>();
+        CosmeticAnimations.parseKeyframes(com.google.gson.JsonParser.parseString("""
+                {"0":[1,1,1],"1":{"pre":[3,3,3],"post":[8,8,8]},"2":{"invalid":true}}
+                """), track);
+        assertEquals(2, track.size());
+        assertEquals(2f,CosmeticAnimations.interpolate(track,.5f)[0]);
+        assertEquals(8f,CosmeticAnimations.interpolate(track,1f)[0]);
+        assertEquals(8f,CosmeticAnimations.interpolate(track,2f)[0]);
+    }
+
+    @Test void allMotionVariantsLoadForEveryModel() {
+        for (var item : entries()) {
+            if (item.animationJson == null) continue;
+            for (var motion : CosmeticAnimations.Motion.values()) {
+                CosmeticAnimations.apply(item.index, item, model(item.index), motion, 537_000_000L);
+                for (var bone : model(item.index).topLevelBones) {
+                    assertTrue(Float.isFinite(bone.getRotationZ()),item.name);
+                    assertTrue(Float.isFinite(bone.getScaleX()),item.name);
+                }
+            }
         }
     }
 }
