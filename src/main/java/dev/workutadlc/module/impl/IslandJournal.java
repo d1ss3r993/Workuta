@@ -8,6 +8,8 @@ import dev.workutadlc.render.ModuleIcons;
 import dev.workutadlc.render.PulseDrawContext;
 import dev.workutadlc.render.PulseIcon;
 import dev.workutadlc.render.anim.SpringAnimation;
+import dev.workutadlc.render.anim.HoverAnimations;
+import dev.workutadlc.render.anim.Motion;
 import dev.workutadlc.theme.M3ColorScheme;
 
 import java.time.Instant;
@@ -21,6 +23,7 @@ final class IslandJournal {
     private static final float ROW = 26;
     private final SpringAnimation reveal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
     private final SpringAnimation scroll = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private final HoverAnimations hover = new HoverAnimations();
     private List<IslandEvents.Event> entries = List.of();
     private List<String> times = List.of();
     private boolean open, controls;
@@ -45,6 +48,9 @@ final class IslandJournal {
         open = false;
         controls = false;
         player.snapTo(0);
+        scroll.snapTo(0);
+        hover.beginFrame();
+        width = height = 0;
         islandW = 0;
         reveal.snapTo(0);
         entries = List.of();
@@ -91,9 +97,10 @@ final class IslandJournal {
     }
 
     void draw(PulseDrawContext ctx, M3ColorScheme scheme, float mx, float my, float dt, float alpha, boolean mediaEnabled) {
+        hover.beginFrame();
         reveal.setTarget(open ? 1 : 0);
         float t = reveal.update(dt);
-        if (islandW <= 0 || t < .01f) return;
+        if (islandW <= 0 || t < .01f || ctx.getLogicalWidth() < 72) return;
         alpha *= t;
         width = Math.min(230, ctx.getLogicalWidth() - 12);
         x = (ctx.getLogicalWidth() - width) / 2;
@@ -119,7 +126,9 @@ final class IslandJournal {
         ctx.fillRoundedRect(x,y,width,height,12,ColorUtil.scaleAlpha(0xff0c0e13,.96f*alpha));
         ctx.strokeRoundedRect(x,y,width,height,12,.7f,ColorUtil.scaleAlpha(accent,.3f*alpha));
         ctx.drawBoldText(PulseLocalization.ui("События", "Events") + "  ·  " + entries.size(),x+11,y+6,9,ink);
-        ctx.drawIcon(PulseIcon.CLOSE,x+width-14,y+12,9,mx>x+width-26 && my<y+24 ? ink:muted);
+        float close = hover.sample("close",contains(mx,my) && mx>x+width-26 && my<y+24,dt);
+        if (close>.01f) ctx.fillCircle(x+width-14,y+12,8*close,ColorUtil.scaleAlpha(accent,.2f*alpha*close));
+        ctx.drawIcon(PulseIcon.CLOSE,x+width-14,y+12,9+close,ColorUtil.lerp(muted,ink,close));
         ctx.fillRect(x+8,y+23,width-16,.6f,ColorUtil.scaleAlpha(0xffffffff,.14f*alpha));
         if (active && music > .05f) {
             float fade = alpha * music;
@@ -128,10 +137,11 @@ final class IslandJournal {
             ctx.drawBoldText(ctx.truncateText(snap.title(),available,9,true),x+11,y+26,9,ColorUtil.scaleAlpha(ink,music));
             ctx.drawText(ctx.truncateText(snap.artist(),available,8,false),x+11,y+38,8,ColorUtil.scaleAlpha(muted,music));
             if (service.supportsPlayback()) {
-                int hover = buttonAt(x+width,y,mx,my);
+                int button = buttonAt(x+width,y,mx,my);
                 for (int i=0;i<3;i++) {
-                    float cx = x+width-68+24*i, cy = y+38;
-                    ctx.fillCircle(cx,cy,10,ColorUtil.scaleAlpha(accent,fade*(hover==i?.4f:.15f)));
+                    float focus = hover.sample(i,controls && open && button==i,dt);
+                    float cx = x+width-68+24*i, cy = y+38-focus;
+                    ctx.fillCircle(cx,cy,9+focus,ColorUtil.scaleAlpha(accent,fade*(.15f+.25f*focus)));
                     int color = ColorUtil.scaleAlpha(0xffffffff,fade);
                     if (i==1 && snap.playing()) {
                         ctx.fillPill(cx-3,cy-4,2,8,color);
@@ -156,13 +166,17 @@ final class IslandJournal {
         }
         for (int i = (int)pos; i < Math.min(entries.size(), (int)pos + rows + 1); i++) {
             var e = entries.get(i);
-            float cy = top + (i-pos+.5f)*ROW;
-            int color = ColorUtil.scaleAlpha(e.positive() ? accent : 0xffff9199,alpha);
-            ModuleIcons.draw(ctx,e.icon(),x+15,cy,12,color);
+            float show = Motion.stagger(t,.34f*(i-(int)pos)/rows);
+            float cy = top + (i-pos+.5f)*ROW + 4*(1-show);
+            float focus = hover.sample(i+3,contains(mx,my) && my>=top && my<top+rows*ROW && Math.abs(my-cy)<ROW/2,dt);
+            int color = ColorUtil.scaleAlpha(e.positive() ? accent : 0xffff9199,alpha*show);
+            if (focus>.01f) ctx.fillRoundedRect(x+5,cy-12,width-10,24,6,ColorUtil.scaleAlpha(color,.095f*focus));
+            ModuleIcons.draw(ctx,e.icon(),x+15,cy,11+show+focus,color);
             float available = Math.max(1,width-80);
-            ctx.drawBoldText(ctx.truncateText(e.title(),available,9,true),x+28,cy-11,9,ink);
-            ctx.drawText(ctx.truncateText(e.detail(),available,8,false),x+28,cy+1,8,color);
-            ctx.drawCenteredText(times.get(i), x+width-28, cy, 7.5f, muted, false);
+            float left = x+28+focus;
+            ctx.drawBoldText(ctx.truncateText(e.title(),available,9,true),left,cy-11,9,ColorUtil.scaleAlpha(ink,show));
+            ctx.drawText(ctx.truncateText(e.detail(),available,8,false),left,cy+1,8,color);
+            ctx.drawCenteredText(times.get(i),x+width-28,cy,7.5f,ColorUtil.scaleAlpha(muted,show),false);
         }
         ctx.popScissor();
         if (max > 0) {

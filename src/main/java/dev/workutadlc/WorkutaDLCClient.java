@@ -40,6 +40,7 @@ public final class WorkutaDLCClient implements ClientModInitializer {
 
     private static long lastFrameUpdateNanos;
     private long lastHudFrameNanos;
+    private final PulseDrawContext.Buffers drawBuffers = new PulseDrawContext.Buffers();
     private boolean backendLogged;
 
     public static void tickFrame() {
@@ -118,8 +119,11 @@ public final class WorkutaDLCClient implements ClientModInitializer {
                 return;
             }
             M3ThemeManager theme = M3ThemeManager.getInstance();
-            theme.update(dt);
-            PulseDrawContext ctx = new PulseDrawContext(extractor, theme.getEffectiveDpiScale());
+            // A screen drawn above the HUD owns its own theme transition.
+            if (!(mc.gui.screen() instanceof PulseClickGuiScreen) && !ChatHudEditor.isActive()) {
+                theme.update(theme.animationDelta(dt));
+            }
+            PulseDrawContext ctx = new PulseDrawContext(extractor, theme.getEffectiveDpiScale(), drawBuffers);
             ModuleManager.getInstance().renderHud(ctx, deltaTracker, dt);
         });
 

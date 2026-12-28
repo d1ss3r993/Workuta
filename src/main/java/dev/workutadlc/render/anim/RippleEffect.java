@@ -19,6 +19,7 @@ public final class RippleEffect {
     private final int baseColor;
     private final boolean clipToContent;
 
+    private float elapsed;
     private float radius;
     private float alpha = 0.22f;
 
@@ -51,12 +52,10 @@ public final class RippleEffect {
     }
 
     public boolean update(float dt) {
-        float expandSpeed = maxRadius * 3.4f;
-        radius = Math.min(maxRadius, radius + expandSpeed * dt);
-        if (radius >= maxRadius * 0.42f) {
-            alpha -= 0.56f * dt;
-        }
-        return alpha <= 0.004f;
+        if (Float.isFinite(dt) && dt > 0) elapsed += dt;
+        radius = 4 + (maxRadius - 4) * Motion.easeOut(elapsed / .36f);
+        alpha = .22f * (1 - Motion.smooth((elapsed - .035f) / .36f));
+        return alpha <= .004f;
     }
 
     public void render(PulseDrawContext ctx) {

@@ -29,6 +29,8 @@ import dev.workutadlc.cosmetic.CosmeticCatalog.Audience;
 import dev.workutadlc.cosmetic.CosmeticDef;
 import dev.workutadlc.render.anim.RippleEffect;
 import dev.workutadlc.render.anim.SpringAnimation;
+import dev.workutadlc.render.anim.Motion;
+import dev.workutadlc.render.anim.HoverAnimations;
 import dev.workutadlc.theme.AnimeMascot;
 import dev.workutadlc.theme.M3ColorScheme;
 import dev.workutadlc.theme.M3ThemeManager;
@@ -118,6 +120,7 @@ public final class PulseClickGuiScreen extends Screen {
     private final SpringAnimation scrollAnim = new SpringAnimation(0, GLIDE);
     private final SpringAnimation inspectorMotion = new SpringAnimation(0, GLIDE);
     private final NightBackdrop sky = new NightBackdrop();
+    private final PulseDrawContext.Buffers drawBuffers = new PulseDrawContext.Buffers();
     private static float lightness(M3ColorScheme scheme) {
         return Mth.clamp((ColorUtil.green(scheme.surface()) - 25f) / 218f, 0, 1);
     }
@@ -126,14 +129,16 @@ public final class PulseClickGuiScreen extends Screen {
     private final SpringAnimation layoutEnter = new SpringAnimation(1, GLIDE);
     private final SpringAnimation profileMenuEnter = new SpringAnimation(0, GLIDE);
     private final SpringAnimation splitEnter = new SpringAnimation(0, GLIDE);
+    private final SpringAnimation searchResultsEnter = new SpringAnimation(1, SpringAnimation.EFFECTS_DEFAULT);
+    private final SpringAnimation railVisible = new SpringAnimation(1, SpringAnimation.EFFECTS_DEFAULT);
+    private final SpringAnimation profileScroll = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private int layoutDirection = 1;
     private M3ThemeManager.ClickLayout renderedLayout;
     private int tabDirection = 1;
 
     // Delay by visible row, never by absolute list index after scrolling.
     static float stagger(float progress, float delay) {
-        float start = Math.clamp(delay, 0f, .5f);
-        float t = Math.clamp((progress - start) / (1 - start), 0f, 1f);
-        return t * t * (3f - 2f * t);
+        return Motion.stagger(progress, delay);
     }
 
     private final SpringAnimation searchFocusAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
@@ -143,7 +148,8 @@ public final class PulseClickGuiScreen extends Screen {
     private final Map<String, SpringAnimation> multiSelectCheckAnims = new HashMap<>();
     private final Map<String, SpringAnimation> multiSelectHoverAnims = new HashMap<>();
     private final Map<String, SpringAnimation> booleanAnims = new HashMap<>();
-    private final Map<String, SpringAnimation> uiHoverAnims = new HashMap<>();
+    private final HoverAnimations uiHoverAnims = new HoverAnimations();
+    private final HoverAnimations switchHover = new HoverAnimations();
     private final Map<String, SpringAnimation> uiActiveAnims = new HashMap<>();
     private final Map<Object, SpringAnimation> sliderAnims = new IdentityHashMap<>();
     private final List<RippleEffect> ripples = new ArrayList<>();
@@ -383,6 +389,8 @@ public final class PulseClickGuiScreen extends Screen {
         lastFrameNanos = now;
         dt=M3ThemeManager.getInstance().animationDelta(dt);
 
+        uiHoverAnims.beginFrame();
+        switchHover.beginFrame();
         float open = Mth.clamp(openAnim.update(dt), 0.0f, 1.08f);
         if (closing && open <= 0.06f) {
             if (this.minecraft != null && this.minecraft.gui != null) {
@@ -404,7 +412,7 @@ public final class PulseClickGuiScreen extends Screen {
         M3ColorScheme scheme = theme.getScheme();
 
         float dpiScale = theme.getEffectiveDpiScale();
-        PulseDrawContext ctx = new PulseDrawContext(extractor, dpiScale);
+        PulseDrawContext ctx = new PulseDrawContext(extractor, dpiScale, drawBuffers);
 
         float alpha = Mth.clamp(open, 0.0f, 1.0f);
         hitRects.clear();
@@ -424,6 +432,7 @@ public final class PulseClickGuiScreen extends Screen {
             float offY = dialog == null ? menuOffsetY : 0.0f;
             if (dialog == null) {
                 if (renderedLayout != null && renderedLayout != theme.clickLayout()) {
+                    layoutDirection = theme.clickLayout().ordinal() > renderedLayout.ordinal() ? 1 : -1;
                     layoutEnter.snapTo(0);
                     layoutEnter.setTarget(1);
                     tabEnterAnim.snapTo(0);
@@ -437,9 +446,9 @@ public final class PulseClickGuiScreen extends Screen {
                 }
                 renderedLayout = theme.clickLayout();
                 float reveal = layoutEnter.update(dt);
-                animation *= .965f + .035f * reveal;
-                slide += 8 * (1 - reveal);
-                alpha *= .52f + .48f * reveal;
+                animation *= .978f + .022f * reveal;
+                slide += 5 * (1 - reveal);
+                alpha *= .60f + .40f * reveal;
                 updateExpansion(dt);
             }
             boolean panels=columnsVisible();
@@ -459,6 +468,7 @@ public final class PulseClickGuiScreen extends Screen {
                     offX=menuOffsetX=Mth.clamp(offX,-reachX,reachX);
                     offY=menuOffsetY=Mth.clamp(offY,-reachY,reachY);
                 }
+                offX += layoutDirection * 12 * (1-layoutEnter.getValue());
                 var frame=windowTransform(panels,lw,lh,span,scale,animation,slide,offX,offY);
                 transform=new MenuFrame.Transform(frame.cx(),frame.cy(),frame.scale(),frame.slideY(),
                         frame.offsetX()+panX,frame.offsetY()+panY);
@@ -475,6 +485,11 @@ public final class PulseClickGuiScreen extends Screen {
                     transform = new MenuFrame.Transform(lw/2, lh/2, scale * (.96f + .04f * open), lift * scale);
                 }
             }
+            // Each timeline advances exactly once, including nested layout and wardrobe renders.
+            tabEnterAnim.update(dt);
+            profileMenuEnter.setTarget(profilesOpen ? 1 : 0);
+            profileMenuEnter.update(dt);
+            searchResultsEnter.update(dt);
             float mx = transform.localX(mouseX);
             float my = transform.localY(mouseY);
             hoveredModule = null;
@@ -487,7 +502,7 @@ public final class PulseClickGuiScreen extends Screen {
             }
             if (themeWaveProgress < 1.0f) {
                 themeWaveProgress = Math.min(1.0f, themeWaveProgress + dt * 2.2f);
-                float eased = 1.0f - (float) Math.pow(1.0f - themeWaveProgress, 3.0);
+                float eased = Motion.easeOut(themeWaveProgress);
                 float maxR = (float) Math.hypot(ctx.getLogicalWidth(), ctx.getLogicalHeight());
                 float r = eased * maxR;
                 float waveAlpha = (1.0f - eased) * 0.42f * alpha;
@@ -721,10 +736,10 @@ public final class PulseClickGuiScreen extends Screen {
             hitRects.add(new HitRect(x+span-42,y,42,42,()->switchTab(lastActiveTab),null));
             renderWardrobe(ctx,s,x+12,y+42,span-24,h-54,hx,hy,a,dt);
         }
-        float panelProgress = wardrobe ? 1 : tabEnterAnim.update(dt);
+        float panelProgress = wardrobe ? 1 : tabEnterAnim.getValue();
         float initialY = y, initialAlpha = a;
         for(int i=0;!wardrobe && i<5;i++) {
-            float reveal = stagger(panelProgress, i * .055f);
+            float reveal = stagger(panelProgress, (layoutDirection>0 ? i : 4-i) * .06f);
             y = initialY + (1 - reveal) * 14;
             a = initialAlpha * reveal;
             ink = ColorUtil.scaleAlpha(s.onSurface(),a);
@@ -752,8 +767,11 @@ public final class PulseClickGuiScreen extends Screen {
             if(themes) {
                 for(int b=0;b<2;b++) {
                     float bx=left+7+b*79;
-                    ctx.fillRoundedRect(bx,top,75,24,6,ColorUtil.scaleAlpha(s.primary(),(b==0?.18f:.09f)*a));
-                    ctx.drawCenteredText(b==0?PulseLocalization.ui("Цвета","Colors"):"ESP",bx+37.5f,top+12,10,ink,false);
+                    float hover = updateUiHover(b==0?"panel:color":"panel:preview",
+                            hx>=bx && hx<bx+75 && hy>=top && hy<top+24,dt);
+                    ctx.fillRoundedRect(bx,top-hover,75,24,6+2*hover,ColorUtil.scaleAlpha(s.primary(),((b==0?.18f:.09f)+.12f*hover)*a));
+                    ctx.drawCenteredText(b==0?PulseLocalization.ui("Цвета","Colors"):"ESP",bx+37.5f,top+12-hover,10,
+                            ColorUtil.lerp(ink,accent,hover),false);
                     hitRects.add(new HitRect(bx,top,75,24,b==0 ? ()->minecraft.gui.setScreen(profile(this)) : ()->preview=true,null));
                 }
                 top+=31;
@@ -775,10 +793,14 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.pushScissor(left,top,COL,visible);
             ctx.beginRowBatch();
             for(int j=0;j<count;j++) {
-                float ry=top+j*30-scroll+(expanded>=0 && j>expanded?extra:0);
-                if(ry+25+(j==expanded?extra:0)<=top) continue;
-                if(ry>=bottom) break;
-                float rx=left+7,rw=COL-14;
+                float baseY=top+j*30-scroll+(expanded>=0 && j>expanded?extra:0);
+                if(baseY+30+(j==expanded?extra:0)<=top) continue;
+                if(baseY>=bottom) break;
+                float rowReveal = themes ? 1 : stagger(searchResultsEnter.getValue(),
+                        .27f*Math.clamp((baseY-top)/visible,0f,1f));
+                float ry=baseY+4*(1-rowReveal);
+                float rx=left+7+3*(1-rowReveal),rw=COL-14;
+                if (a < .08f || ry >= bottom) continue;
                 boolean hover=hx>=rx && hx<=rx+rw && hy>=Math.max(top,ry) && hy<=Math.min(bottom,ry+25);
                 Module m=themes?null:groups.get(i).get(j);
                 M3ThemeManager theme=M3ThemeManager.getInstance();
@@ -812,10 +834,15 @@ public final class PulseClickGuiScreen extends Screen {
                     key=ctx.truncateText(key,45,9,false);
                     float kw=key.isEmpty()?0:ctx.measureText(key,9)+7;
                     MenuFrame.label(ctx,ctx.truncateText(m.getName(),rw-46-kw,10.6f,false),rx+24+focus,ry+12.5f,10.6f,
-                            ColorUtil.scaleAlpha(ink,hover||on?1:.72f));
+                            ColorUtil.scaleAlpha(ink,(.77f+.23f*Math.max(focus,enabled))*(.58f+.42f*rowReveal)));
                     if(kw>0) MenuFrame.label(ctx,key,rx+rw-20-kw,ry+12.5f,9,accent);
-                    if(j==expanded) ctx.drawIcon(PulseIcon.CHEVRON_UP,rx+rw-13,ry+12.5f,9,accent);
-                    else for(int d=0;d<3;d++) ctx.fillCircle(rx+rw-16+3*d,ry+12.5f,.85f,ColorUtil.scaleAlpha(ink,.55f));
+                    float opened = disclosure(m);
+                    if (opened>.01f) chevron(ctx,rx+rw-13,ry+12.5f,9,ColorUtil.scaleAlpha(accent,opened),opened);
+                    if (opened<.99f) for (int dot=-1;dot<=1;dot++) {
+                        float gap=(3+.7f*focus)*(1-opened);
+                        ctx.fillCircle(rx+rw-13+dot*gap,ry+12.5f,.85f+.16f*focus,
+                                ColorUtil.scaleAlpha(ink,(.55f+.35f*focus)*(1-opened)));
+                    }
                     Runnable settings=()->{ selectModule(selectedModule==m?null:m); playUiClick(); };
                     hitRects.add(new HitRect(rx,ry,rw,25,m::toggle,settings,()->listenForBind(m)));
                     hitRects.add(new HitRect(rx+rw-22,ry,22,25,settings,settings));
@@ -905,7 +932,10 @@ public final class PulseClickGuiScreen extends Screen {
         if(wardrobe) {
             renderWardrobe(ctx,scheme,x+168,y+55,width-180,386,hx,hy,alpha,dt);
         } else {
-            MenuFrame.label(ctx,listTitle(),x+174,y+67,10.5f,muted);
+            String title = listTitle();
+            float titleEnter = tabEnterAnim.getValue();
+            float titleY = y+67+4*(1-titleEnter)*tabDirection;
+            MenuFrame.label(ctx,title,x+174,titleY,10.5f,ColorUtil.scaleAlpha(muted,titleEnter));
             if(activeTab==NavTab.RENDER && searchQuery.isBlank() && !favoritesOnly) {
                 float hover=updateUiHover("preview",hx>=right-123 && hx<right-12 && Math.abs(hy-y-67)<12,dt);
                 int tone=ColorUtil.lerp(muted,ColorUtil.scaleAlpha(scheme.primary(),alpha),preview?1:hover);
@@ -927,8 +957,8 @@ public final class PulseClickGuiScreen extends Screen {
             int enabled=0;
             for(Module m:visibleModules) if(m.isEnabled()) enabled++;
             String count=PulseLocalization.ui("Включено  ","Enabled  ")+enabled+" / "+visibleModules.size();
-            MenuFrame.label(ctx,count,x+184+ctx.measureText(listTitle(),10.5f),y+67,8.5f,
-                    ColorUtil.scaleAlpha(scheme.primary(),alpha));
+            MenuFrame.label(ctx,count,x+184+ctx.measureText(title,10.5f),titleY,8.5f,
+                    ColorUtil.scaleAlpha(scheme.primary(),alpha*titleEnter));
             if(split) {
                 float insetY = 169.5f * (1 - reveal);
                 ctx.fillRect(divider,y+92+insetY,.6f,339*reveal,ColorUtil.scaleAlpha(edge,reveal));
@@ -955,10 +985,9 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void renderProfileMenu(PulseDrawContext ctx, M3ColorScheme scheme, float x, float y,
                                    float available, float mx, float my, float alpha, float dt) {
-        profileMenuEnter.setTarget(profilesOpen ? 1 : 0);
-        float t = profileMenuEnter.update(dt);
-        if (t <= .01f) return;
+        float t = profileMenuEnter.getValue();
         if (profilesOpen) hitRects.clear();
+        if (t <= .01f) return;
         int before = hitRects.size();
         float offset = 7 * (1 - t);
         if (columnsVisible()) {
@@ -966,8 +995,8 @@ public final class PulseClickGuiScreen extends Screen {
             y -= profileHeight(rows) - offset;
         } else y -= offset;
         renderProfiles(ctx, scheme, x, y, 234, available,
-                profilesOpen ? mx : -10000, profilesOpen ? my : -10000, alpha * t);
-        if (!profilesOpen) hitRects.subList(before, hitRects.size()).clear();
+                profilesOpen ? mx : -10000, profilesOpen ? my : -10000, alpha * t,dt);
+        if (!profilesOpen || t < .18f) hitRects.subList(before, hitRects.size()).clear();
     }
 
     static float profileHeight(int rows) { return 46 + 32 * rows; }
@@ -975,7 +1004,7 @@ public final class PulseClickGuiScreen extends Screen {
     private int profileOffset;
 
     private void renderProfiles(PulseDrawContext ctx, M3ColorScheme scheme, float x, float y,
-                                float w, float available, float mx, float my, float alpha) {
+                                float w, float available, float mx, float my, float alpha, float dt) {
         ConfigManager cm = ConfigManager.getInstance();
         var entries = cm.getCachedConfigs();
         int rows = ClickGuiStyle.visibleProfiles(available, entries.size());
@@ -988,8 +1017,12 @@ public final class PulseClickGuiScreen extends Screen {
                     break;
                 }
             }
+            profileScroll.snapTo(profileOffset);
         }
-        profileOffset = Mth.clamp(profileOffset, 0, entries.size() - rows);
+        int limit = entries.size()-rows;
+        profileOffset = Mth.clamp(profileOffset, 0, limit);
+        profileScroll.setTarget(profileOffset);
+        float offset = Math.clamp(profileScroll.update(dt), 0f, (float)limit);
         float h = profileHeight(rows);
         int muted = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha);
         int accent = ColorUtil.scaleAlpha(scheme.primary(), alpha);
@@ -1004,9 +1037,12 @@ public final class PulseClickGuiScreen extends Screen {
         }
         MenuFrame.label(ctx, PulseLocalization.ui("Конфиги", "Configs"), x + 35, y + 20, 11.5f, accent);
         boolean overHeader = my >= y && my < y + 38;
-        if (overHeader && mx >= x + w - 65 && mx < x + w) {
-            ctx.fillRoundedRect(x + w - (mx < x + w - 35 ? 62 : 32), y + 8, 24, 24, 5,
-                    ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(), alpha));
+        for (int b=0;b<2;b++) {
+            float start = x+w-65+30*b;
+            float focus = updateUiHover(b==0?"profiles:folder":"profiles:new",
+                    overHeader && mx>=start && mx<(b==0?start+30:x+w),dt);
+            if (focus>.01f) ctx.fillRoundedRect(start+3,y+8,24,24,5,
+                    ColorUtil.scaleAlpha(scheme.primary(),alpha*.16f*focus));
         }
         ctx.strokeRoundedRect(x + w - 56, y + 16, 12, 9, 1, 1, muted);
         ctx.fillRoundedRect(x + w - 56, y + 14, 6, 3, 1, muted);
@@ -1016,29 +1052,44 @@ public final class PulseClickGuiScreen extends Screen {
         hitRects.add(new HitRect(x, y, w - 65, 38, () -> openConfigManager(false), null));
         hitRects.add(new HitRect(x + w - 65, y, 30, 38, () -> cm.openConfigsFolder(), null));
         hitRects.add(new HitRect(x + w - 35, y, 35, 38, () -> openConfigManager(true), null));
-        for (int i = 0; i < rows; i++) {
-            String name = entries.get(profileOffset + i).name();
-            float top = y + 43 + i * 32;
+        if (rows == 0) return;
+        int start = hitRects.size();
+        float topY = y+42, bottomY = topY + rows*32;
+        ctx.pushScissor(x,topY,w,rows*32);
+        for (int i=(int)offset; i<Math.min(entries.size(),(int)offset+rows+1); i++) {
+            String name = entries.get(i).name();
+            float top = y+43+(i-offset)*32;
+            float enter = stagger(profileMenuEnter.getValue(),.32f*(i-(int)offset)/rows);
             boolean selected = name.equalsIgnoreCase(current);
-            boolean hover = mx >= x && mx < x + w && my >= top && my < top + 30;
-            if (selected || hover) {
-                ctx.fillRoundedRect(x + 5, top, w - 10, 28, 6,
-                        ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(), alpha * (selected ? 1 : .64f)));
+            boolean hover = mx>=x+5 && mx<x+w-5 && my>=Math.max(top,topY) && my<Math.min(top+30,bottomY);
+            float focus = updateUiHover("profile:"+name,hover,dt);
+            float a = alpha*enter;
+            float labelX = x+14+focus*2+5*(1-enter);
+            int rowInk = ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.onSurface(),selected?1:focus),a);
+            if (selected || focus>.01f) {
+                ctx.fillRoundedRect(x+5,top,w-10,28,6,ColorUtil.scaleAlpha(scheme.primary(),a*(selected?.15f:.08f*focus)));
             }
-            MenuFrame.label(ctx, ctx.truncateText(name, w - 52, 11.5f, false), x + 14, top + 14, 11.5f,
-                    selected || hover ? ColorUtil.scaleAlpha(scheme.onSurface(), alpha) : muted);
-            if (!selected) {
-                float cx = x + w - 22, cy = top + 14;
-                ctx.strokeCircle(cx, cy, 5.4f, 1, muted);
-                ctx.drawLine(cx - 1, cy - 2, cx + 1.5f, cy, 1, muted);
-                ctx.drawLine(cx - 1, cy + 2, cx + 1.5f, cy, 1, muted);
+            MenuFrame.label(ctx,ctx.truncateText(name,w-55,11.5f,false),labelX,top+14,11.5f,rowInk);
+            float cx=x+w-22+focus,cy=top+14;
+            if (selected) {
+                ctx.drawIcon(PulseIcon.CHECK,cx,cy,12,ColorUtil.scaleAlpha(scheme.primary(),a));
+            } else {
+                ctx.strokeCircle(cx,cy,5.4f+focus,1,rowInk);
+                ctx.drawLine(cx-1,cy-2,cx+1.5f,cy,1,rowInk);
+                ctx.drawLine(cx-1,cy+2,cx+1.5f,cy,1,rowInk);
             }
-            hitRects.add(new HitRect(x + 5, top, w - 10, 30, () -> {
+            if (a > .12f) hitRects.add(new HitRect(x+5,top,w-10,30,()->{
                 cm.queueLoadConfig(name, ok -> {
                     if (ok) setConfigFeedback(PulseLocalization.ui("Загружен: ", "Loaded: ") + name);
                 });
                 playUiClick();
-            }, null));
+            },null));
+        }
+        ctx.popScissor();
+        clipHitRects(start,x,topY,x+w,bottomY);
+        if (limit>0) {
+            float thumb = (bottomY-topY)*rows/entries.size();
+            ctx.fillPill(x+w-4,topY+offset/limit*(bottomY-topY-thumb),1.6f,thumb,ColorUtil.scaleAlpha(accent,.55f));
         }
     }
 
@@ -1093,7 +1144,8 @@ public final class PulseClickGuiScreen extends Screen {
             playUiClick();
         },null));
         float hot=updateUiHover("rail:fav",Math.abs(mx-x-134)<12 && Math.abs(my-y-66)<12,dt);
-        star(ctx,x+134,y+66-hot,ColorUtil.lerp(muted,accent,fav?1:hot),fav);
+        float marked=updateUiActive("rail:marked",fav,dt);
+        star(ctx,x+134,y+66-hot,ColorUtil.lerp(muted,accent,Math.max(marked,hot)),marked);
         hitRects.add(new HitRect(x+122,y+54,24,24,()->{
             switchTab(activeTab==NavTab.COSMETICS?lastActiveTab:activeTab);
             favoritesOnly=!fav;
@@ -1104,9 +1156,13 @@ public final class PulseClickGuiScreen extends Screen {
         if(!railReady) { railSlide.snapTo(activeTab.ordinal()); railReady=true; }
         railSlide.setTarget(activeTab.ordinal());
         float pos=y+98+32*railSlide.update(dt);
-        if(!fav && searchQuery.isBlank()) {
-            ctx.fillRoundedRect(x+9,pos-14,138,28,8,ColorUtil.scaleAlpha(s.primary(),.16f*a));
-            ctx.fillPill(x+9,pos-7,2.4f,14,accent);
+        railVisible.setTarget(!fav && searchQuery.isBlank() ? 1 : 0);
+        float railAlpha = railVisible.update(dt);
+        if (railAlpha>.01f) {
+            float stretch = Math.min(5, Math.abs(railSlide.getTarget()-railSlide.getValue())*3);
+            ctx.fillRoundedRect(x+9,pos-14,138,28,8,ColorUtil.scaleAlpha(s.primary(),.16f*a*railAlpha));
+            float half = (7+stretch)*railAlpha;
+            ctx.fillPill(x+9,pos-half,2.4f,2*half,ColorUtil.scaleAlpha(accent,railAlpha));
         }
         for(var tab:RAIL_TABS) {
             float cy=y+98+32*tab.ordinal();
@@ -1129,16 +1185,44 @@ public final class PulseClickGuiScreen extends Screen {
         hitRects.add(new HitRect(x+9,y+399,138,45,()->minecraft.gui.setScreen(profile(this)),null));
     }
 
-    private static void star(PulseDrawContext ctx,float x,float y,int color,boolean filled) {
-        float px=x, py=y-6;
-        for(int i=1;i<=10;i++) {
-            double angle=i*Math.PI/5;
-            float r=i%2==0?6:3.1f;
-            float nx=x+r*(float)Math.sin(angle), ny=y-r*(float)Math.cos(angle);
-            if(filled) ctx.fillTriangle(x,y,color,px,py,color,nx,ny,color);
-            else ctx.drawLine(px,py,nx,ny,.85f,color);
-            px=nx; py=ny;
+    private static final float[] STAR_X = new float[11], STAR_Y = new float[11];
+    static {
+        for (int i=0; i<=10; i++) {
+            float radius = i%2 == 0 ? 6 : 3.1f;
+            STAR_X[i] = radius * (float)Math.sin(i*Math.PI/5);
+            STAR_Y[i] = -radius * (float)Math.cos(i*Math.PI/5);
         }
+    }
+
+    private static void star(PulseDrawContext ctx, float x, float y, int color, float value) {
+        if (ColorUtil.alpha(color) == 0) return;
+        float scale = 1 + .18f * 4*value*(1-value);
+        int line = ColorUtil.scaleAlpha(color, 1-value);
+        int fill = ColorUtil.scaleAlpha(color, value);
+        ctx.beginMeshBatch();
+        for (int i=1; i<=10; i++) {
+            float px=x+STAR_X[i-1]*scale, py=y+STAR_Y[i-1]*scale;
+            float nx=x+STAR_X[i]*scale, ny=y+STAR_Y[i]*scale;
+            if (value>.01f) ctx.fillTriangle(x,y,fill,px,py,fill,nx,ny,fill);
+            if (value<.99f) ctx.drawLine(px,py,nx,ny,1,line);
+        }
+        ctx.endMeshBatch();
+    }
+
+    private static void chevron(PulseDrawContext ctx, float x, float y, float size, int color, float progress) {
+        if (progress <= .005f || progress >= .995f) {
+            ctx.drawIcon(progress > .5f ? PulseIcon.CHEVRON_UP : PulseIcon.CHEVRON_DOWN, x,y,size,color);
+            return;
+        }
+        ctx.pushTransform();
+        ctx.rotateAround(x, y, (float)Math.PI * progress);
+        ctx.drawIcon(PulseIcon.CHEVRON_DOWN, x, y, size, color);
+        ctx.popTransform();
+    }
+
+    private float disclosure(Module module) {
+        if (pinned.contains(module)) return 1;
+        return expandedModule == module ? Math.clamp(expansion.getValue(),0f,1f) : 0;
     }
 
     static List<String> wrapDescription(String text, float width, java.util.function.ToDoubleFunction<String> measure) {
@@ -1219,6 +1303,32 @@ public final class PulseClickGuiScreen extends Screen {
         return setting instanceof ColorSetting?39:36;
     }
 
+    // In cell coordinates: scrolling, resizing or moving the dialog must not
+    // leave an indicator chasing its parent in screen space.
+    private final Map<ModeSetting, ChoiceMarker> markers = new java.util.IdentityHashMap<>();
+    static final class ChoiceMarker {
+        private final SpringAnimation column = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+        private final SpringAnimation row = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+        private int columns;
+
+        void advance(int selected, int across, float dt) {
+            int col = selected % across;
+            int line = selected / across;
+            if (columns != across) {
+                columns = across;
+                column.snapTo(col);
+                row.snapTo(line);
+            }
+            column.setTarget(col);
+            row.setTarget(line);
+            column.update(dt);
+            row.update(dt);
+        }
+
+        float x() { return column.getValue(); }
+        float y() { return row.getValue(); }
+    }
+
     private void renderChoices(PulseDrawContext ctx,M3ColorScheme s,Setting<?> setting,
                                float x,float y,float w,float mx,float my,float a,float dt) {
         List<String> choices=optionsOf(setting);
@@ -1237,6 +1347,18 @@ public final class PulseClickGuiScreen extends Screen {
         }
         ctx.fillRoundedRect(x,y+20,w,22*Math.ceilDiv(choices.size(),n)-2,6,
                 ColorUtil.scaleAlpha(s.shadow(),a*(.17f-.125f*lightness(s))));
+        int tint=ColorUtil.lerp(s.onSurface(),s.primary(),.57f);
+        if (setting instanceof ModeSetting mode) {
+            int index = choices.indexOf(mode.get());
+            if (index >= 0) {
+                ChoiceMarker marker = markers.computeIfAbsent(mode, _ -> new ChoiceMarker());
+                marker.advance(index,n,dt);
+                float left=x+marker.x()*pitch, top=y+20+marker.y()*22;
+                ctx.fillRoundedRectGradientV(left,top,pitch-3,20,6,
+                        ColorUtil.scaleAlpha(tint,.23f*a),ColorUtil.scaleAlpha(tint,.135f*a));
+                ctx.strokeRoundedRect(left,top,pitch-3,20,6,.65f,ColorUtil.scaleAlpha(tint,.36f*a));
+            }
+        }
         for(int i=0;i<choices.size();i++) {
             String opt=choices.get(i);
             boolean on=setting instanceof ModeSetting mode ? mode.is(opt) : ((MultiSelectSetting)setting).isSelected(opt);
@@ -1244,11 +1366,15 @@ public final class PulseClickGuiScreen extends Screen {
             boolean over=mx>=left && mx<left+cell && my>=top && my<top+20;
             String id="cell:"+System.identityHashCode(setting)+":"+i;
             float selected=updateUiActive(id,on,dt), focus=updateUiHover(id,over,dt);
-            int tint=ColorUtil.lerp(s.onSurface(),s.primary(),.57f);
-            ctx.fillRoundedRectGradientV(left,top,cell,20,6,
-                    ColorUtil.scaleAlpha(tint,(.23f*selected+.09f*focus)*a),
-                    ColorUtil.scaleAlpha(tint,(.135f*selected+.045f*focus)*a));
-            ctx.strokeRoundedRect(left,top,cell,20,6,.65f,ColorUtil.scaleAlpha(tint,(.32f*selected+.14f*focus)*a));
+            float fill = multi ? selected : 0;
+            if (focus + fill > .01f) {
+                float inset = multi ? 1.6f * (1 - selected) * (1 - focus) : 0;
+                ctx.fillRoundedRectGradientV(left+inset,top+inset,cell-2*inset,20-2*inset,6,
+                        ColorUtil.scaleAlpha(tint,(.23f*fill+.09f*focus)*a),
+                        ColorUtil.scaleAlpha(tint,(.135f*fill+.045f*focus)*a));
+                ctx.strokeRoundedRect(left+inset,top+inset,cell-2*inset,20-2*inset,6,.65f,
+                        ColorUtil.scaleAlpha(tint,(.32f*fill+.14f*focus)*a));
+            }
             String label=optionLabel(setting,opt);
             ctx.drawCenteredText(ctx.truncateText(label,cell-6,8.6f,false),left+cell/2,top+10-.7f*focus,8.6f,
                     ColorUtil.scaleAlpha(ColorUtil.lerp(s.onSurfaceVariant(),s.onSurface(),Math.max(selected,focus)),a),false);
@@ -1320,9 +1446,11 @@ public final class PulseClickGuiScreen extends Screen {
             playUiClick();
         }));
         boolean pinned=PulseConfig.getInstance().isFavorite(m.getId());
-        star(ctx,x+101,cy,pinned?accent:muted,pinned);
+        float mark = updateUiActive("detail:fav:"+m.getId(),pinned,dt);
+        float starHover = updateUiHover("detail:star",Math.abs(mx-x-101)<12 && Math.abs(my-cy)<11,dt);
+        star(ctx,x+101,cy-starHover,ColorUtil.lerp(muted,accent,Math.max(mark,starHover)),mark);
         hitRects.add(new HitRect(x+89,cy-11,24,22,()->toggleFavorite(m),null));
-        renderM3Switch(ctx,s,x+w-33,cy-7,27,14,Mth.clamp(m.getToggleAnim().getValue(),0,1),mx,my,a);
+        renderM3Switch("inspector", dt, ctx,s,x+w-33,cy-7,27,14,Mth.clamp(m.getToggleAnim().getValue(),0,1),mx,my,a);
         hitRects.add(new HitRect(x+w-41,cy-13,41,26,m::toggle,null));
         ctx.fillRect(x+5,cy+21,w-10,.7f,rule);
         float top=cy+27,view=bottom-top,left=x+5,contentW=w-16;
@@ -1357,7 +1485,7 @@ public final class PulseClickGuiScreen extends Screen {
                     MenuFrame.label(ctx,ctx.truncateText(PulseLocalization.settingLabel(flag.getName()),contentW-34,9.7f,false),
                             left,sy+14,9.7f,ink);
                     float value=updateUiActive(m.getId()+":flag:"+flag.getName(),flag.get(),dt);
-                    renderM3Switch(ctx,s,left+contentW-24,sy+7.5f,24,13,value,mx,my,a);
+                    renderM3Switch(flag, dt, ctx,s,left+contentW-24,sy+7.5f,24,13,value,mx,my,a);
                     hitRects.add(new HitRect(left,sy,contentW,height,()->{flag.toggle();playUiClick();},null));
                 } else if(!(setting instanceof ModeSetting || setting instanceof MultiSelectSetting)) {
                     renderSettingRow(ctx,s,m.getId(),setting,left,sy,contentW,mx,my,a,dt,top,bottom);
@@ -1478,20 +1606,23 @@ public final class PulseClickGuiScreen extends Screen {
         float profileX = x + pad;
         ConfigManager cm = ConfigManager.getInstance();
         String name = cm.getActiveConfigName();
-        ctx.fillRoundedRect(profileX, cy - 14, profileW, 28, 6, ColorUtil.scaleAlpha(profilesOpen ? scheme.surfaceContainerHigh() : ClickGuiStyle.selection(scheme), alpha));
+        float open=profileMenuEnter.getValue();
+        float focus=updateUiHover("profiles:header",mx>=profileX && mx<profileX+profileW && Math.abs(my-cy)<14,dt);
+        int base=ColorUtil.lerp(ClickGuiStyle.selection(scheme),scheme.surfaceContainerHigh(),open);
+        ctx.fillRoundedRect(profileX,cy-14,profileW,28,6,ColorUtil.scaleAlpha(ColorUtil.stateLayer(base,scheme.primary(),focus*.09f),alpha));
         int muted = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha);
         ctx.fillRoundedRect(profileX, cy - 14, 32, 28, 6, 0, 0, 6, ColorUtil.scaleAlpha(scheme.surfaceContainerLow(), .6f * alpha));
         ctx.drawIcon(PulseIcon.SAVE, profileX+16, cy, 15, muted);
         if (profileW > 66) {
             String label = name.isBlank() ? PulseLocalization.ui("Конфиги", "Configs") : name;
             MenuFrame.label(ctx, ctx.truncateText(label, profileW - 65, 11.5f, false), profileX + 43, cy, 11.5f, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
-            ctx.drawIcon(profilesOpen ? PulseIcon.CHEVRON_UP : PulseIcon.CHEVRON_DOWN,
-                    profileX + profileW - 13, cy, 9, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
+            chevron(ctx,profileX+profileW-13,cy,9+focus,ColorUtil.scaleAlpha(scheme.onSurface(),alpha),open);
         }
         hitRects.add(new HitRect(profileX, cy - 14, profileW, 28, () -> {
             cm.refreshCache();
             profilesOpen = true;
             profileOffset = -1;
+            hitRects.clear();
             searchFocused = configInputFocused = false;
             playUiClick();
         }, null));
@@ -1568,9 +1699,8 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.drawIcon(PulseIcon.CLOSE, clrX + clrSize * 0.5f, cy, 8.0f,
                     ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(), scheme.onSurface(), clrHovT), alpha));
             hitRects.add(new HitRect(clrX, clrY, clrSize, clrSize, () -> {
-                searchQuery = "";
+                updateSearch("");
                 selectModule(null);
-                scrollAnim.snapTo(targetScroll=0);
                 playUiClick();
             }, null));
         }
@@ -1738,7 +1868,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void renderWardrobe(PulseDrawContext ctx, M3ColorScheme s, float x, float y, float w, float h,
                                 float mx, float my, float alpha, float dt) {
-        float enter = Mth.clamp(tabEnterAnim.update(dt), 0, 1);
+        float enter = Mth.clamp(tabEnterAnim.getValue(), 0, 1);
         alpha *= enter;
         float gridEnter = collectionEnter.update(dt);
         y += 8 * (1-enter);
@@ -1819,7 +1949,7 @@ public final class PulseClickGuiScreen extends Screen {
                 ctx.drawIcon(PulseIcon.CHECK,tx+cw-9,ty+9,7*selected,ColorUtil.scaleAlpha(s.onPrimary(),itemAlpha*selected));
             }
             if (starred+emphasis > .02f) star(ctx,tx+10,ty+10,
-                    ColorUtil.scaleAlpha(ColorUtil.lerp(ink,accent,starred),show*Math.max(starred,emphasis)),saved);
+                    ColorUtil.scaleAlpha(ColorUtil.lerp(ink,accent,starred),show*Math.max(starred,emphasis)),starred);
             ctx.drawCenteredText(ctx.truncateText(item.displayName,cw-6,8.5f,false),tx+cw/2,ty+ch-8,8.5f,
                     ColorUtil.scaleAlpha(ColorUtil.lerp(ink,accent,selected),show),false);
             Runnable favorite = () -> {
@@ -1988,9 +2118,9 @@ public final class PulseClickGuiScreen extends Screen {
     ) {
         ctx.pushScissor(x, y, w, h);
 
-        float tabT = Mth.clamp(tabEnterAnim.update(dt), 0.0f, 1.0f);
+        float tabT = Mth.clamp(tabEnterAnim.getValue(), 0.0f, 1.0f);
         float contentAlpha = alpha * tabT;
-        float cascadeSlide = (1.0f - tabT) * 9.0f * tabDirection;
+        float cascadeSlide = (1.0f-tabT) * (frostLayout()?4:9) * tabDirection;
         float scroll = Math.max(0,scrollAnim.update(dt));
         float startY = y + cascadeSlide - scroll;
         float endY;
@@ -2045,6 +2175,7 @@ public final class PulseClickGuiScreen extends Screen {
             }
             // A collapsing dropdown can shrink faster than the scroll spring.
             if (scroll > limit) {
+                scroll = limit;
                 scrollAnim.snapTo(limit);
                 scrollAnim.setTarget(Math.min(limit, targetScroll));
                 startY = y + cascadeSlide - limit;
@@ -2127,13 +2258,19 @@ public final class PulseClickGuiScreen extends Screen {
         float cardWidth=MenuFrame.columnWidth(w,columns);
         ctx.beginRowBatch();
         for(int index=0;index<modules.size();index++) {
-            float entrance=Mth.clamp(tabEnterAnim.getValue(),0,1);
-            float delay=.30f*Mth.clamp((y+grid.top(index)-viewTop)/(viewBottom-viewTop),0,1);
-            float shown=stagger(entrance, delay + (index % columns) * .055f);
-            float top=y+grid.top(index)+(1-shown)*delay*23*tabDirection;
+            float base=y+grid.top(index);
+            if(columns!=3 && base>viewBottom+12) break;
+            float delay=.30f*Mth.clamp((base-viewTop)/(viewBottom-viewTop),0,1);
+            int column=index%columns;
+            float shown=stagger(tabEnterAnim.getValue(),delay+column*.055f);
+            if (shown*alpha < .035f) continue;
+            float search = stagger(searchResultsEnter.getValue(),delay);
+            float top=base+(1-shown)*(columns==3?10:delay*23)*tabDirection+3*(1-search);
             boolean inline=columns==3 && grid.drawer(index)>0;
             if(top>=viewBottom || top+(columns==3?38:30)+(inline?grid.drawer(index):0)<=viewTop) continue;
-            float left=x+index%columns*(cardWidth+9)+(1-shown)*5;
+            float direction = columns==3 ? column-1 : tabDirection;
+            float left=x+column*(cardWidth+9)+(1-shown)*direction*6+3*(1-search);
+            shown *= .66f+.34f*search;
             if(columns==3) {
                 if(top+38>viewTop) renderFrostCard(ctx,scheme,modules.get(index),left,top,cardWidth,mx,
                         my>=viewTop && my<viewBottom?my:-10000,alpha*shown,dt);
@@ -2168,14 +2305,16 @@ public final class PulseClickGuiScreen extends Screen {
         ModuleIcons.draw(ctx,m.getId(),x+11,cy,11+focus,accent);
         ctx.drawBoldText(ctx.truncateText(m.getName(),w-95,9.5f,true),x+21,cy-6,9.5f,ink);
         MenuFrame.label(ctx,ctx.truncateText(PulseLocalization.moduleSummary(m),w-14,8.35f,false),x+8,y+27,8.35f,muted);
-        ctx.drawIcon(selected?PulseIcon.CHEVRON_UP:PulseIcon.CHEVRON_DOWN,x+w-69,cy,9,muted);
+        chevron(ctx,x+w-69,cy,9,muted,disclosure(m));
         boolean saved=PulseConfig.getInstance().isFavorite(m.getId());
-        star(ctx,x+w-35,cy,saved?accent:muted,saved);
+        float marked=updateUiActive("fav:"+m.getId(),saved,dt);
+        float hot=updateUiHover("star:"+m.getId(),Math.abs(mx-x-w+35)<8 && Math.abs(my-cy)<11,dt);
+        star(ctx,x+w-35,cy-hot,ColorUtil.lerp(muted,ColorUtil.scaleAlpha(s.primary(),a),Math.max(marked,hot)),marked);
         if(listeningModule==m || m.getBind().isBound()) {
             String key=listeningModule==m?"...":m.getBind().getCompactLabel();
             ctx.drawCenteredText(ctx.truncateText(key,19,7,false),x+w-52,cy,7,accent,true);
         } else ctx.drawIcon(PulseIcon.KEYBINDS,x+w-52,cy,10,muted);
-        renderM3Switch(ctx,s,x+w-24,cy-5.8f,19,11.6f,Mth.clamp(m.getToggleAnim().getValue(),0,1),mx,my,a);
+        renderM3Switch(m, dt, ctx,s,x+w-24,cy-5.8f,19,11.6f,Mth.clamp(m.getToggleAnim().getValue(),0,1),mx,my,a);
         Runnable open=()->{
             if(selectedModule!=null && selectedModule!=m) pinned.add(selectedModule);
             pinned.remove(m);
@@ -2223,8 +2362,8 @@ public final class PulseClickGuiScreen extends Screen {
         float fav=updateUiActive("fav:"+module.getId(),saved,dt);
         float hot=updateUiHover("star:"+module.getId(),Math.abs(mx-sx)<9 && hover,dt);
         star(ctx,sx,cy-hot,ColorUtil.scaleAlpha(ColorUtil.lerp(muted,accent,Math.max(hot,fav)),
-                Math.max(fav,focus)),saved);
-        ctx.drawIcon(selected?PulseIcon.CHEVRON_UP:PulseIcon.CHEVRON_DOWN,x+w-76,cy,9+focus,accent);
+                Math.max(fav,focus)),fav);
+        chevron(ctx,x+w-76,cy,9+focus,accent,disclosure(module));
         boolean listening=listeningModule==module;
         if(listening || module.getBind().isBound()) {
             String key=listening?formatListeningLabel("..."):module.getBind().getCompactLabel();
@@ -2232,7 +2371,7 @@ public final class PulseClickGuiScreen extends Screen {
         } else if(focus>.01f) {
             ctx.drawIcon(PulseIcon.KEYBINDS,bx+14,cy,11,ColorUtil.scaleAlpha(muted,focus));
         }
-        renderM3Switch(ctx,s,x+w-31,cy-8,24,16,Mth.clamp(module.getToggleAnim().getValue(),0,1),mx,my,alpha);
+        renderM3Switch(module, dt, ctx,s,x+w-31,cy-8,24,16,Mth.clamp(module.getToggleAnim().getValue(),0,1),mx,my,alpha);
         Runnable settings=()->{
             selectModule(selected?null:module);
             playUiClick();
@@ -2334,7 +2473,7 @@ public final class PulseClickGuiScreen extends Screen {
             sy=renderSettingRow(ctx,s,module.getId(),setting,x+8,sy,w-16,mx,my,alpha,dt,top,bottom);
         }
         ctx.popScissor();
-        if(!interactive) hitRects.subList(start,hitRects.size()).clear();
+        if(!interactive || alpha < .16f) hitRects.subList(start,hitRects.size()).clear();
         else clipHitRects(start,x,top,x+w,bottom);
     }
 
@@ -2380,15 +2519,15 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private static void drawChoice(PulseDrawContext ctx, M3ColorScheme s, float x, float y,
-                                   float w, float alpha, String label, String value, boolean open) {
+                                   float w, float alpha, String label, String value, float open) {
         float boxW = Math.min(120, w * .5f);
         float left = x + w - boxW;
         int text = ColorUtil.scaleAlpha(s.onSurface(), alpha);
         MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.settingLabel(label), w - boxW - 7, 11.5f, false), x, y + 18, 11.5f, text);
         ctx.strokeRoundedRect(left, y + 8, boxW, 20, 4, .65f,
-                ColorUtil.scaleAlpha(open ? s.primary() : s.outlineVariant(), alpha * (open ? .65f : .24f)));
+                ColorUtil.scaleAlpha(ColorUtil.lerp(s.outlineVariant(),s.primary(),open),alpha*(.24f+.41f*open)));
         MenuFrame.label(ctx, ctx.truncateText(value, boxW - 24, 11, false), left + 5, y + 18, 11, text);
-        ctx.drawIcon(open ? PulseIcon.CHEVRON_UP : PulseIcon.CHEVRON_DOWN, x + w - 10, y + 18, 8, text);
+        chevron(ctx,x+w-10,y+18,8,text,open);
     }
 
     private float renderSettingRow(
@@ -2396,6 +2535,12 @@ public final class PulseClickGuiScreen extends Screen {
             float x, float y, float w, float mx, float my, float alpha, float dt,
             float viewTop, float viewBottom
     ) {
+        if (y + 39 <= viewTop) {
+            float height = setting instanceof ColorSetting ? 39 : 36;
+            if (setting instanceof ModeSetting mode) height += dropdownHeight(mode.getModes().size()*24f,dropdownProgress(mode));
+            if (setting instanceof MultiSelectSetting multi) height += dropdownHeight(multi.getOptions().size()*21f,dropdownProgress(multi));
+            if (y+height <= viewTop) return y+height;
+        }
         boolean inView = my >= viewTop && my <= viewBottom;
         if (y + 36 >= viewTop) {
             boolean hover = inView && mx >= x-4 && mx <= x+w+4 && my >= y && my < y+36;
@@ -2422,7 +2567,7 @@ public final class PulseClickGuiScreen extends Screen {
                 float sh = 19.0f;
                 float sx = x + w - sw;
                 float sy = y + 8.5f;
-                renderM3Switch(ctx, scheme, sx, sy, sw, sh, t, mx, my, alpha);
+                renderM3Switch(bs, dt, ctx, scheme, sx, sy, sw, sh, t, mx, my, alpha);
                 hitRects.add(new HitRect(x, y, w, 36, () -> {
                     bs.toggle();
                     playUiClick();
@@ -2442,12 +2587,12 @@ public final class PulseClickGuiScreen extends Screen {
             case ModeSetting ms -> {
                 String id = moduleId + ":" + ms.getName();
                 boolean open = id.equals(openMode);
-                drawChoice(ctx, scheme, x, y, w, alpha, ms.getName(), optionLabel(ms, ms.get()), open);
+                float progress = dropdownProgress(ms);
+                drawChoice(ctx, scheme, x, y, w, alpha, ms.getName(), optionLabel(ms, ms.get()), progress);
                 hitRects.add(new HitRect(x, y, w, 36, () -> {
                     openMode = open ? null : id;
                     playUiClick();
                 }, null));
-                float progress = dropdownProgress(ms);
                 float rows = ms.getModes().size() * 24f;
                 float top = y + 36;
                 float visible = rows * progress;
@@ -2462,16 +2607,21 @@ public final class PulseClickGuiScreen extends Screen {
                         boolean selected = ms.is(option);
                         boolean hover = open && inView && my >= top && my < top + visible
                                 && my >= next && my < next + 24 && mx >= x && mx < x + w;
-                        if (selected || hover) {
+                        if (next >= viewBottom) break;
+                        if (next+24 <= viewTop) { next += 24; continue; }
+                        float focus = updateUiHover("dropdown:"+id+":"+option,hover,dt);
+                        float row = stagger(progress,.32f*(next-top+6)/rows);
+                        float fade = opacity*(.48f+.52f*row);
+                        if (selected || focus>.01f) {
                             ctx.fillRoundedRect(x + 3, next + 2, w - 6, 20, 5,
                                     ColorUtil.scaleAlpha(selected ? scheme.primary() : scheme.onSurface(),
-                                            (selected ? .15f : .08f) * opacity));
+                                            (selected ? .15f : .08f*focus) * fade));
                         }
-                        int ink = ColorUtil.scaleAlpha(selected ? scheme.primary() : scheme.onSurface(), opacity);
+                        int ink = ColorUtil.scaleAlpha(selected ? scheme.primary() : scheme.onSurface(), fade);
                         MenuFrame.label(ctx, ctx.truncateText(optionLabel(ms, option), w - 34, 10.5f, false),
-                                x + 10, next + 12, 10.5f, ink);
-                        if (selected) ctx.drawIcon(PulseIcon.CHECK, x + w - 14, next + 12, 9, ink);
-                        if (open) hitRects.add(new HitRect(x, next, w, 24, () -> {
+                                x+10+3*(1-row)+focus*1.5f, next + 12, 10.5f, ink);
+                        if (selected) ctx.drawIcon(PulseIcon.CHECK, x + w - 14, next + 12, 7+2*row, ink);
+                        if (open && progress > .22f) hitRects.add(new HitRect(x, next, w, 24, () -> {
                             ms.setValue(option);
                             openMode = null;
                             playUiClick();
@@ -2495,7 +2645,7 @@ public final class PulseClickGuiScreen extends Screen {
                     summary.append(PulseLocalization.optionLabel(opt));
                 }
                 drawChoice(ctx, scheme, x, y, w, alpha, mss.getName(),
-                        summary.isEmpty() ? PulseLocalization.ui("Нет", "None") : summary.toString(), msOpen);
+                        summary.isEmpty() ? PulseLocalization.ui("Нет", "None") : summary.toString(), openT);
                 hitRects.add(new HitRect(x, y, w, 36, () -> {
                     expandedMultiSelects.put(msKey, !msOpen);
                     playUiClick();
@@ -2515,6 +2665,9 @@ public final class PulseClickGuiScreen extends Screen {
                     int msHitStart = hitRects.size();
                     boolean msInView = inView && my >= boxY && my <= boxY + visH;
                     for (int i = 0; i < opts.size(); i++) {
+                        float rowTop = boxY + i * rowH + slideOffset;
+                        if (rowTop >= viewBottom || rowTop >= boxY+visH) break;
+                        if (rowTop + rowH <= viewTop) continue;
                         String opt = opts.get(i);
                         boolean checked = mss.isSelected(opt);
                         SpringAnimation chkAnim = multiSelectCheckAnims.computeIfAbsent(msKey + ":" + opt,
@@ -2526,7 +2679,7 @@ public final class PulseClickGuiScreen extends Screen {
                         float rowSlide = (1.0f - rowReveal) * -5.0f;
                         float rowAlpha = listAlpha * rowReveal;
 
-                        float ry = boxY + i * rowH + slideOffset;
+                        float ry = rowTop;
                         boolean rowHov = msOpen && msInView && mx >= x && mx <= x + w && my >= ry && my <= ry + rowH;
                         SpringAnimation rHovAnim = multiSelectHoverAnims.computeIfAbsent(msKey + ":" + opt,
                                 _ -> new SpringAnimation(0.0f, SpringAnimation.EFFECTS_FAST));
@@ -3041,7 +3194,7 @@ public final class PulseClickGuiScreen extends Screen {
                 _ -> new SpringAnimation(value ? 1.0f : 0.0f, SpringAnimation.SPATIAL_FAST));
         anim.setTarget(value ? 1.0f : 0.0f);
         float t = Mth.clamp(anim.update(dt), 0.0f, 1.0f);
-        renderM3Switch(ctx, s, x + w - 35.0f, y + (h - 14.0f) * 0.5f, 25.0f, 14.0f, t, mx, my, alpha);
+        renderM3Switch(key, dt, ctx, s, x + w - 35.0f, y + (h - 14.0f) * 0.5f, 25.0f, 14.0f, t, mx, my, alpha);
         hitRects.add(new HitRect(x, y, w, h, () -> {
             onChange.accept(!value);
             PulseConfig.getInstance().markDirty();
@@ -3284,16 +3437,18 @@ public final class PulseClickGuiScreen extends Screen {
             float left = x + style.ordinal() * (styleWidth + 4);
             boolean selected = theme.style() == style;
             boolean hover = inView && mx >= left && mx < left + styleWidth && my >= styleY && my < styleY + 27;
-            int base = selected ? scheme.primaryContainer() : scheme.surfaceContainerHigh();
-            ctx.fillRoundedRect(left, styleY, styleWidth, 27, 7,
-                    ColorUtil.scaleAlpha(ColorUtil.stateLayer(base, scheme.onSurface(), hover ? .08f : 0), alpha));
+            float selectedT=updateUiActive("style:"+style.name(),selected,dt);
+            float focus=updateUiHover("style:"+style.name(),hover,dt);
+            int base = ColorUtil.lerp(scheme.surfaceContainerHigh(),scheme.primaryContainer(),selectedT);
+            ctx.fillRoundedRect(left, styleY-focus, styleWidth, 27, 7+3*selectedT,
+                    ColorUtil.scaleAlpha(ColorUtil.stateLayer(base, scheme.onSurface(), .08f*focus), alpha));
             String label = switch (style) {
                 case NORMAL -> PulseLocalization.ui("Обычный", "Normal");
                 case BLUR -> PulseLocalization.ui("Блюр", "Blur");
                 case LIQUID_GLASS -> "Liquid Glass";
             };
-            ctx.drawCenteredText(label, left + styleWidth / 2, styleY + 13.5f, 10,
-                    ColorUtil.scaleAlpha(selected ? scheme.onPrimaryContainer() : scheme.onSurfaceVariant(), alpha), false);
+            ctx.drawCenteredText(label, left + styleWidth / 2, styleY + 13.5f-focus, 10,
+                    ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.onPrimaryContainer(),selectedT),alpha),false);
             hitRects.add(new HitRect(left, styleY, styleWidth, 27, () -> {
                 theme.setStyle(style);
                 PulseConfig.getInstance().markDirty();
@@ -3542,18 +3697,7 @@ public final class PulseClickGuiScreen extends Screen {
                 ctx.fillCircle(tx + tileW - 8.0f, ty + 8.0f, 4.5f * actT, ColorUtil.scaleAlpha(m.getAccentArgb(), alpha * actT));
                 ctx.drawIcon(PulseIcon.CHECK, tx + tileW - 8.0f, ty + 8.0f, 5.2f * actT, ColorUtil.scaleAlpha(scheme.surface(), alpha * actT));
             }
-            if (doScale) {
-                if (themeWaveProgress < 1.0f) {
-                themeWaveProgress = Math.min(1.0f, themeWaveProgress + dt * 2.2f);
-                float eased = 1.0f - (float) Math.pow(1.0f - themeWaveProgress, 3.0);
-                float maxR = (float) Math.hypot(ctx.getLogicalWidth(), ctx.getLogicalHeight());
-                float r = eased * maxR;
-                float waveAlpha = (1.0f - eased) * 0.42f * alpha;
-                ctx.fillCircle(themeWaveX, themeWaveY, r, ColorUtil.scaleAlpha(themeWaveColor, waveAlpha));
-                ctx.strokeCircle(themeWaveX, themeWaveY, r, 2.5f, ColorUtil.scaleAlpha(scheme.primary(), (1.0f - eased) * 0.65f * alpha));
-            }
-            ctx.popTransform();
-            }
+            if (doScale) ctx.popTransform();
 
             hitRects.add(new HitRect(tx, ty, tileW, tileH, () -> {
                 theme.setClickGuiMascot(m);
@@ -3896,26 +4040,24 @@ public final class PulseClickGuiScreen extends Screen {
         this.configFeedbackUntilMs = System.currentTimeMillis() + 2500L;
     }
 
-    private void renderM3Switch(
-            PulseDrawContext ctx, M3ColorScheme scheme,
-            float x, float y, float w, float h, float t,
-            float mx, float my, float alpha
-    ) {
-        int trackBg = ColorUtil.lerp(ColorUtil.lerp(scheme.surfaceContainerHigh(),scheme.onSurface(),.065f),
-                scheme.primary(),t);
-        ctx.fillPill(x, y, w, h, ColorUtil.scaleAlpha(trackBg, alpha));
-        boolean hovered = mx >= x && mx <= x + w && my >= y && my <= y + h;
-        float thumbSize = h * (.70f + .055f*t);
-        float thumbCx = x + h * .485f + (w - h * .97f) * t;
-        float thumbCy = y + h * 0.5f;
-
-        if (hovered) {
-            ctx.fillCircle(thumbCx, thumbCy, h * 0.60f,
-                    ColorUtil.scaleAlpha(t > 0.5f ? scheme.primary() : scheme.onSurface(), 0.12f * alpha));
+    private void renderM3Switch(Object key, float dt, PulseDrawContext ctx, M3ColorScheme scheme,
+                                float x, float y, float w, float h, float t, float mx, float my, float alpha) {
+        float focus = switchHover.sample(key, mx >= x && mx <= x+w && my >= y && my <= y+h, dt);
+        int off = ColorUtil.lerp(scheme.surfaceContainerHigh(),scheme.onSurface(),.08f+.045f*focus);
+        int track = ColorUtil.lerp(off, scheme.primary(), t);
+        float cy = y + h*.5f;
+        float cx = x + h*.5f + (w-h)*t;
+        float stretch = Math.min(h*.19f, (w-h)*.32f) * (4*t*(1-t));
+        float size = h*(.68f+.06f*t+.055f*focus);
+        if (focus > .01f) {
+            ctx.fillPill(x-2*focus,y-2*focus,w+4*focus,h+4*focus,
+                    ColorUtil.scaleAlpha(scheme.primary(),.14f*focus*alpha));
         }
-        int thumbCol = ColorUtil.lerp(scheme.outline(), 0xFFFFFFFF, t);
-        if(t>.02f) ctx.fillCircle(thumbCx,thumbCy,h*.49f,ColorUtil.scaleAlpha(scheme.primary(),.15f*t*alpha));
-        ctx.fillCircle(thumbCx, thumbCy, thumbSize * 0.5f, ColorUtil.scaleAlpha(thumbCol, alpha));
+        ctx.fillPill(x,y,w,h,ColorUtil.scaleAlpha(track,alpha));
+        // A short stretch through the midpoint, round and centred at both ends.
+        int thumb = ColorUtil.lerp(ColorUtil.lerp(scheme.outline(),scheme.onSurface(),.13f*focus),
+                scheme.onPrimary(),t);
+        ctx.fillPill(cx-(size+stretch)*.5f,cy-size*.5f,size+stretch,size,ColorUtil.scaleAlpha(thumb,alpha));
     }
 
     private void renderExpressiveSlider(
@@ -3993,15 +4135,15 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private float updateUiHover(String key, boolean hovered, float dt) {
-        SpringAnimation anim = uiHoverAnims.computeIfAbsent(key,
-                _ -> new SpringAnimation(0.0f, SpringAnimation.EFFECTS_FAST));
-        anim.setTarget(hovered ? 1.0f : 0.0f);
-        return Mth.clamp(anim.update(dt), 0.0f, 1.0f);
+        return uiHoverAnims.sample(key, hovered, dt);
     }
 
     private float updateUiActive(String key, boolean active, float dt) {
-        SpringAnimation anim = uiActiveAnims.computeIfAbsent(key,
-                _ -> new SpringAnimation(active ? 1.0f : 0.0f, SpringAnimation.SPATIAL_FAST));
+        SpringAnimation anim = uiActiveAnims.get(key);
+        if (anim == null) {
+            anim = new SpringAnimation(active ? 1 : 0, SpringAnimation.SPATIAL_FAST);
+            uiActiveAnims.put(key, anim);
+        }
         anim.setTarget(active ? 1.0f : 0.0f);
         return Mth.clamp(anim.update(dt), 0.0f, 1.0f);
     }
@@ -4031,6 +4173,7 @@ public final class PulseClickGuiScreen extends Screen {
             int color,
             boolean clipToContent
     ) {
+        if (ripples.size() >= 16) ripples.removeFirst();
         ripples.add(new RippleEffect(cx, cy, bx, by, bw, bh, rLeft, rRight, color, clipToContent));
     }
 
@@ -4180,6 +4323,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (closing) return true;
         if (profilesOpen) {
             profileOffset = Math.max(0, profileOffset - (int)Math.signum(verticalAmount));
             return true;
@@ -4220,6 +4364,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private boolean handleKeyPressed(KeyEvent event) {
+        if (closing) return true;
         if (profilesOpen) {
             profilesOpen = false;
             hitRects.clear();
@@ -4423,19 +4568,15 @@ public final class PulseClickGuiScreen extends Screen {
         searchQuery = text;
         scrollAnim.snapTo(targetScroll = 0);
         if (activeTab != NavTab.COSMETICS && dialog == null) {
-            tabEnterAnim.snapTo(.65f);
-            tabEnterAnim.setTarget(1);
+            searchResultsEnter.snapTo(.28f);
+            searchResultsEnter.setTarget(1);
         }
     }
 
     // When editing, keep the caret and the last typed code point visible.
     private static String fieldText(PulseDrawContext ctx, String value, float width, boolean focused) {
         if (!focused) return ctx.truncateText(value,width,9,false);
-        int start = 0;
-        while (start < value.length() && ctx.measureText(value.substring(start),9) > width) {
-            start = value.offsetByCodePoints(start,1);
-        }
-        return value.substring(start);
+        return MenuSearch.visibleSuffix(value, width, candidate -> ctx.measureText(candidate,9));
     }
 
     private String appendClipboardText(String current, int maxLen, boolean strictNameChars) {

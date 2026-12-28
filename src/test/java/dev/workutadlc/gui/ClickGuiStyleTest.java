@@ -12,6 +12,21 @@ class ClickGuiStyleTest {
     private static final M3ColorScheme VIOLET = M3ThemePreset.VIOLET_EXPRESSIVE.getScheme(true);
 
     @Test
+    void modeSelectorRetargetsInPlaceAndResetsWhenGridWraps() {
+        var marker = new PulseClickGuiScreen.ChoiceMarker();
+        marker.advance(0, 3, .016f);
+        marker.advance(5, 3, .016f);
+        assertTrue(marker.x() > 0 && marker.x() < 2);
+        assertTrue(marker.y() > 0 && marker.y() < 1);
+        float x = marker.x();
+        marker.advance(1, 3, 0);
+        assertEquals(x, marker.x());
+        marker.advance(4, 2, .016f);
+        assertEquals(0, marker.x());
+        assertEquals(2, marker.y());
+    }
+
+    @Test
     void dropdownSpaceFollowsAnimatedRows() {
         assertEquals(0f, PulseClickGuiScreen.dropdownHeight(0, 1));
         for (float rows : new float[]{3 * 24f, 5 * 21f}) {

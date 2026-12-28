@@ -13,17 +13,72 @@ import dev.workutadlc.module.setting.MultiSelectSetting;
 import dev.workutadlc.theme.M3ThemeManager;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
 
 public final class UiCheck implements FabricClientGameTest {
+    // Measure screen extraction only. Allocation and timings are diagnostics, never
+    // FPS assertions: background load, JVM warm-up and the graphics backend vary.
+    private static final class FrameProbe {
+        private final com.sun.management.ThreadMXBean bean =
+                java.lang.management.ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
+        private final long[] elapsed = new long[1024], bytes = new long[1024];
+        private boolean recording;
+        private long start, allocated;
+        private int count;
+
+        void install() {
+            ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
+                if (!(screen instanceof PulseClickGuiScreen || screen instanceof WorkutaDLCMainMenuScreen)) return;
+                ScreenEvents.beforeExtract(screen).register((s, g, x, y, partialTick) -> {
+                    if (!recording || count == elapsed.length) return;
+                    allocated = allocation();
+                    start = System.nanoTime();
+                });
+                ScreenEvents.afterExtract(screen).register((s, g, x, y, partialTick) -> {
+                    if (!recording || count == elapsed.length) return;
+                    elapsed[count] = System.nanoTime() - start;
+                    bytes[count++] = allocation() - allocated;
+                });
+            });
+        }
+
+        long allocation() {
+            return bean != null && bean.isThreadAllocatedMemorySupported() && bean.isThreadAllocatedMemoryEnabled()
+                    ? bean.getCurrentThreadAllocatedBytes() : 0;
+        }
+
+        void start() {
+            count = 0;
+            recording = true;
+        }
+
+        void stop(String name) {
+            recording = false;
+            if (count == 0) return;
+            java.util.Arrays.sort(elapsed, 0, count);
+            java.util.Arrays.sort(bytes, 0, count);
+            System.out.printf(java.util.Locale.ROOT,
+                    "UI PROBE %s samples=%d median=%.1f us p95=%.1f us medianBytes=%d%n",
+                    name, count, elapsed[count/2] / 1000.0, elapsed[count*95/100] / 1000.0, bytes[count/2]);
+        }
+    }
+
+    private static final FrameProbe PROBE = new FrameProbe();
+
     private static void shot(ClientGameTestContext ctx, String name) {
-        ctx.waitTicks(20);
+        ctx.waitTicks(12);
+        ctx.runOnClient(mc -> PROBE.start());
+        ctx.waitTicks(8);
+        ctx.runOnClient(mc -> PROBE.stop(name));
         System.out.println("UI CHECK " + name + " " + ctx.takeScreenshot(name));
     }
 
@@ -137,6 +192,7 @@ public final class UiCheck implements FabricClientGameTest {
         var input = ctx.getInput();
         input.resizeWindow(1440, 900);
         ctx.runOnClient(mc -> {
+            PROBE.install();
             var expected = java.nio.file.Path.of("build", "ui-test", "game");
             if (!mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith(expected)
                     || !net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize().endsWith(expected)) {
@@ -162,6 +218,19 @@ public final class UiCheck implements FabricClientGameTest {
         });
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);
         shot(ctx, "main-menu");
+        // Catch overlays that hide instantly or leave active controls behind during dismissal.
+        input.setCursorPos(720,680);
+        ctx.waitTicks(4);
+        input.holdMouseFor(MOUSE_BUTTON_LEFT, 1);
+        ctx.waitTicks(1);
+        System.out.println("UI CHECK alt-enter " + ctx.takeScreenshot("alt-enter"));
+        ctx.waitTicks(6);
+        input.pressKey(InputConstants.KEY_ESCAPE);
+        ctx.waitTicks(1);
+        System.out.println("UI CHECK alt-exit " + ctx.takeScreenshot("alt-exit"));
+        ctx.waitTicks(8);
+        if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof WorkutaDLCMainMenuScreen))
+            throw new AssertionError("Closing the dialog must leave the menu active");
         try (var socks = new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
             socks.setSoTimeout(5000);
             String original = ctx.computeOnClient(mc -> mc.getUser().getName());
@@ -216,7 +285,22 @@ public final class UiCheck implements FabricClientGameTest {
             for (var layout : M3ThemeManager.ClickLayout.values()) {
                 ctx.runOnClient(mc -> M3ThemeManager.getInstance().setClickLayout(layout));
                 ctx.setScreen(PulseClickGuiScreen::new);
-                shot(ctx, layout.name().toLowerCase(java.util.Locale.ROOT));
+                String label = layout.name().toLowerCase(java.util.Locale.ROOT);
+                shot(ctx, label);
+                boolean panels = layout == M3ThemeManager.ClickLayout.PANELS;
+                boolean frost = layout == M3ThemeManager.ClickLayout.FROST;
+                if (!panels) click(ctx, frost ? 190 : 247, 346, MOUSE_BUTTON_LEFT);
+                input.setCursorPos(panels ? 740 : frost ? 434 : 525, panels ? 199 : 250);
+                ctx.waitTicks(3);
+                input.holdMouseFor(MOUSE_BUTTON_RIGHT, 1);
+                ctx.waitTicks(1);
+                System.out.println("UI CHECK opening " + ctx.takeScreenshot(label + "-opening"));
+                shot(ctx, label + "-settings");
+                input.pressKey(InputConstants.KEY_ESCAPE);
+                ctx.waitTicks(9);
+                if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof PulseClickGuiScreen))
+                    throw new AssertionError("Esc should close only the settings panel in " + label);
+                if (!panels) click(ctx, frost ? 190 : 247, 241, MOUSE_BUTTON_LEFT);
             }
             ctx.runOnClient(mc -> {
                 M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.CLASSIC);
@@ -322,6 +406,37 @@ public final class UiCheck implements FabricClientGameTest {
                 throw new AssertionError("Unlock HUD");
             ctx.setScreen(() -> null);
             shot(ctx, "island");
+            ctx.runOnClient(mc -> ModuleManager.getInstance().getInterfaceModule().pushInfoNotice("Workuta", "HUD", true));
+            ctx.waitTicks(7);
+            System.out.println("UI CHECK single " + ctx.takeScreenshot("island-single"));
+            ctx.runOnClient(mc -> ModuleManager.getInstance().getInterfaceModule().pushInfoNotice("Профиль", "Сохранён", true));
+            ctx.waitTicks(2);
+            System.out.println("UI CHECK transition " + ctx.takeScreenshot("island-transition"));
+            ctx.waitTicks(7);
+            System.out.println("UI CHECK double " + ctx.takeScreenshot("island-double"));
+            ctx.runOnClient(mc -> {
+                var server = mc.getSingleplayerServer();
+                var id = mc.player.getUUID();
+                server.execute(() -> {
+                    var player = server.getPlayerList().getPlayer(id);
+                    player.addEffect(new MobEffectInstance(MobEffects.SPEED, 1200, 1));
+                    player.addEffect(new MobEffectInstance(MobEffects.STRENGTH, 800));
+                    player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600));
+                });
+            });
+            ctx.waitFor(mc -> mc.player.hasEffect(MobEffects.SPEED)
+                    && mc.player.hasEffect(MobEffects.STRENGTH) && mc.player.hasEffect(MobEffects.WEAKNESS), 80);
+            ctx.waitTicks(24);
+            shot(ctx,"effects");
+            ctx.runOnClient(mc -> {
+                var server = mc.getSingleplayerServer();
+                var id = mc.player.getUUID();
+                server.execute(() -> server.getPlayerList().getPlayer(id).removeEffect(MobEffects.STRENGTH));
+            });
+            ctx.waitFor(mc -> !mc.player.hasEffect(MobEffects.STRENGTH), 80);
+            ctx.waitTicks(1);
+            System.out.println("UI CHECK effect exit " + ctx.takeScreenshot("effect-exit"));
+            shot(ctx,"effects-after");
         }
     }
 }

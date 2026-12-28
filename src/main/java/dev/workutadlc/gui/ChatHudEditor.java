@@ -46,10 +46,14 @@ public final class ChatHudEditor {
     private final Map<String, SpringAnimation> toolbarHoverAnims = new HashMap<>();
 
     private final SpringAnimation toolsReveal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private final SpringAnimation guides = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
+    private final SpringAnimation grid = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private final Map<String, SpringAnimation> toolbarSelection = new HashMap<>();
     private boolean toolsOpen;
     private long resetDeadline;
     private boolean registered;
     private long lastFrameNanos;
+    private final PulseDrawContext.Buffers drawBuffers = new PulseDrawContext.Buffers();
     private float frameDt = 0.016f;
     private float frameAlpha = 1.0f;
     private float lastDpiScale = 1.0f;
@@ -97,6 +101,11 @@ public final class ChatHudEditor {
         toolbarButtons.clear();
         toolsOpen = false;
         toolsReveal.snapTo(0);
+        guides.snapTo(0);
+        grid.snapTo(0);
+        toolbarHoverAnims.clear();
+        widgetHoverAnims.clear();
+        toolbarSelection.clear();
         resetDeadline = 0;
         HudDragManager.getInstance().clearRenderedBounds();
         openAnim.snapTo(0.0f);
@@ -129,6 +138,7 @@ public final class ChatHudEditor {
         lastFrameNanos = now;
 
         M3ThemeManager theme = M3ThemeManager.getInstance();
+        frameDt = theme.animationDelta(frameDt);
         theme.update(frameDt);
         M3ColorScheme scheme = theme.getScheme();
 
@@ -138,23 +148,23 @@ public final class ChatHudEditor {
             return;
         }
 
-        PulseDrawContext ctx = new PulseDrawContext(extractor, lastDpiScale);
+        PulseDrawContext ctx = new PulseDrawContext(extractor, lastDpiScale, drawBuffers);
         float lw = ctx.getLogicalWidth();
         float lh = ctx.getLogicalHeight();
         InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
-        if (ui != null && ui.isHudLocked()) return;
-        boolean gridOn = ui != null && ui.isSnapGrid();
+        boolean locked = ui != null && ui.isHudLocked();
+        boolean dragging = !locked && draggingHudId != null;
         float gridStep = Math.max(4.0f, ui != null ? ui.getGridSize() : 8.0f);
-        boolean dragging = draggingHudId != null;
-
+        guides.setTarget(dragging ? 1 : 0);
+        grid.setTarget(!locked && ui != null && ui.isSnapGrid() && (dragging || toolsOpen) ? 1 : 0);
+        float dragAlpha = guides.update(frameDt), gridAlpha = grid.update(frameDt);
+        float axes = Math.max(dragAlpha,locked ? 0 : toolsReveal.getValue()*.57f);
+        if (Math.max(axes,gridAlpha) <= .005f) return;
         ctx.beginSdfBatch();
-        if (dragging) {
-            ctx.fillRect(0.0f, 0.0f, lw, lh, ColorUtil.scaleAlpha(scheme.scrim(), 0.10f * frameAlpha));
-        }
-
-        if (gridOn && (dragging || toolsOpen)) {
-            int minorLine = ColorUtil.scaleAlpha(scheme.outlineVariant(), (dragging ? 0.24f : 0.13f) * frameAlpha);
-            int majorLine = ColorUtil.scaleAlpha(scheme.outline(), (dragging ? 0.32f : 0.20f) * frameAlpha);
+        if (dragAlpha>.01f) ctx.fillRect(0,0,lw,lh,ColorUtil.scaleAlpha(scheme.scrim(),.10f*dragAlpha*frameAlpha));
+        if (gridAlpha>.01f) {
+            int minorLine = ColorUtil.scaleAlpha(scheme.outlineVariant(), (.13f+.11f*dragAlpha)*gridAlpha*frameAlpha);
+            int majorLine = ColorUtil.scaleAlpha(scheme.outline(), (.2f+.12f*dragAlpha)*gridAlpha*frameAlpha);
             int stepIdx = 0;
             for (float gx = gridStep; gx < lw; gx += gridStep, stepIdx++) {
                 ctx.fillRect(gx, 0.0f, 0.5f, lh, (stepIdx % 4 == 3) ? majorLine : minorLine);
@@ -165,7 +175,7 @@ public final class ChatHudEditor {
             }
         }
 
-        int axisCol = ColorUtil.scaleAlpha(scheme.primary(), (dragging ? 0.28f : toolsOpen ? 0.16f : 0f) * frameAlpha);
+        int axisCol = ColorUtil.scaleAlpha(scheme.primary(), .28f * axes * frameAlpha);
         ctx.fillRect(lw * 0.5f - 0.5f, 0.0f, 1.0f, lh, axisCol);
         ctx.fillRect(0.0f, lh * 0.5f - 0.5f, lw, 1.0f, axisCol);
         ctx.endSdfBatch();
@@ -180,7 +190,7 @@ public final class ChatHudEditor {
 
         M3ThemeManager theme = M3ThemeManager.getInstance();
         M3ColorScheme scheme = theme.getScheme();
-        PulseDrawContext ctx = new PulseDrawContext(extractor, lastDpiScale);
+        PulseDrawContext ctx = new PulseDrawContext(extractor, lastDpiScale, drawBuffers);
         float lw = ctx.getLogicalWidth();
         float lh = ctx.getLogicalHeight();
         float mx = toLogicalX(mouseX);
@@ -245,9 +255,8 @@ public final class ChatHudEditor {
         }
 
         if (ui != null && ui.isEnabled()) {
-            float motionDt = theme.animationDelta(frameDt);
-            if (draggingHudId == null) renderToolbar(ctx, scheme, ui, mx, my, motionDt);
-            ui.drawIslandJournal(ctx, scheme, mx, my, motionDt, frameAlpha);
+            if (draggingHudId == null) renderToolbar(ctx, scheme, ui, mx, my, frameDt);
+            ui.drawIslandJournal(ctx, scheme, mx, my, frameDt, frameAlpha);
         }
     }
 
@@ -321,12 +330,16 @@ public final class ChatHudEditor {
                       float x, float y, float w, float mx, float my, float a, boolean active,
                       boolean enabled, Runnable action) {
         float hover = updateToolbarHover(key, enabled && mx>=x && mx<x+w && my>=y && my<y+20);
-        int ink = active ? s.onPrimary() : s.onSurface();
-        int base = active ? s.primary() : s.surfaceContainerHighest();
+        SpringAnimation selection = toolbarSelection.computeIfAbsent(key,
+                _ -> new SpringAnimation(active ? 1 : 0,SpringAnimation.EFFECTS_FAST));
+        selection.setTarget(active ? 1 : 0);
+        float t = selection.update(frameDt);
+        int ink = ColorUtil.lerp(s.onSurface(),s.onPrimary(),t);
+        int base = ColorUtil.lerp(s.surfaceContainerHighest(),s.primary(),t);
         ctx.fillRoundedRect(x,y-hover,w,20,6,ColorUtil.scaleAlpha(ColorUtil.stateLayer(base,ink,.1f*hover),a));
         ctx.drawCenteredText(ctx.truncateText(label,w-5,8.6f,true),x+w/2,y+10-hover,8.6f,
                 ColorUtil.scaleAlpha(ink,enabled ? a : .38f*a),true);
-        if (enabled && (toolsOpen || key.equals("hud"))) {
+        if (enabled && a > .12f && (toolsOpen || key.equals("hud"))) {
             toolbarButtons.add(new ToolbarButton(x,y,w,20,()->{
                 if (!key.equals("reset")) resetDeadline = 0;
                 action.run();
@@ -462,6 +475,7 @@ public final class ChatHudEditor {
         toolbarButtons.clear();
         widgetHoverAnims.clear();
         toolbarHoverAnims.clear();
+        toolbarSelection.clear();
     }
 
     private void resetDragState(boolean saveIfDragging) {

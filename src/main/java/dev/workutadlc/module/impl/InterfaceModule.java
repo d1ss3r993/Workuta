@@ -102,17 +102,16 @@ public final class InterfaceModule extends Module {
     private final IslandJournal journal = new IslandJournal();
     private final SpringAnimation pingReveal = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation meter = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
-    private final SpringAnimation secondSlot = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
+    private final IslandTransition islandTransition = new IslandTransition();
+    private final SpringAnimation clockReveal = new SpringAnimation(1, SpringAnimation.EFFECTS_DEFAULT);
+    private final SpringAnimation equalizerReveal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
+    private String lastClockLabel = "";
     private final SpringAnimation islandFocus = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
-    private String meterKind = "";
     private Item wornItem;
     private int wearLevel;
     private long wornUntil;
     private String islandArtist = "";
-    private final SpringAnimation islandPulse = new SpringAnimation(1, SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation islandSignal = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
-    private IslandEvents.Event previousEvent;
-    private IslandEvents.Event fadingEvent;
     private int previousLevel = -1;
     private Object lastIslandWorld;
     private String signalLabel = "—";
@@ -188,6 +187,7 @@ public final class InterfaceModule extends Module {
     private final List<ArrayRow> arrayRowBuf = new ArrayList<>(32);
     private final Set<String> activeArrayIdsScratch = new HashSet<>(32);
     private float[] arrayYOffsetsScratch = new float[32];
+    private final float[] eqVals = new float[3];
     private final Map<String, SpringAnimation> arrayRowYAnims = new HashMap<>(32);
     private final SpringAnimation arrayListVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
     private final SpringAnimation targetVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_DEFAULT);
@@ -205,11 +205,17 @@ public final class InterfaceModule extends Module {
     private final SpringAnimation potionVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
     private final SpringAnimation potionHeightAnim = new SpringAnimation(48.0f, SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation potionWidthAnim = new SpringAnimation(96.0f, SpringAnimation.SPATIAL_DEFAULT);
-    private final Map<Holder<MobEffect>, SpringAnimation> potionRowAnims = new HashMap<>(16);
+    private final HudRows<PotionRow,Holder<MobEffect>> posRows = new HudRows<>(PotionRow::effect);
+    private final HudRows<PotionRow,Holder<MobEffect>> negRows = new HudRows<>(PotionRow::effect);
+    private boolean effectsDirty = true, effectsPreview;
+    private float effectsDpi;
+    private int effectCount;
     private final SpringAnimation keybindsVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
     private final SpringAnimation keybindsHeightAnim = new SpringAnimation(40.0f, SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation keybindsWidthAnim = new SpringAnimation(96.0f, SpringAnimation.SPATIAL_DEFAULT);
-    private final Map<String, SpringAnimation> bindRowAnims = new HashMap<>(16);
+    private final HudRows<BindRow,String> bindRows = new HudRows<>(BindRow::name);
+    private record BindLabel(Bind bind, float dpi, BindRow row) {}
+    private final Map<Module,BindLabel> bindLabels = new java.util.IdentityHashMap<>();
     private final SpringAnimation armorVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
     private final SpringAnimation armorWidthAnim = new SpringAnimation(40.0f, SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation[] armorDurAnims = {
@@ -236,15 +242,10 @@ public final class InterfaceModule extends Module {
     private final SpringAnimation mediaPillAlphaAnim = new SpringAnimation(0.0f, SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation mediaLyricScrollAnim = new SpringAnimation(0.0f, SpringAnimation.EFFECTS_DEFAULT);
     private final SpringAnimation mediaLyricEnterAnim = new SpringAnimation(1.0f, SpringAnimation.SPATIAL_FAST);
-    private final List<PotionRow> cachedPosPotionRows = new ArrayList<>(8);
-    private final List<PotionRow> cachedNegPotionRows = new ArrayList<>(4);
     private final List<PotionRow> livePosScratch = new ArrayList<>(8);
     private final List<PotionRow> liveNegScratch = new ArrayList<>(4);
     private final List<MobEffectInstance> liveEffectsScratch = new ArrayList<>(12);
-    private final Set<Holder<MobEffect>> activePotionHoldersScratch = new HashSet<>(16);
-    private final List<BindRow> cachedBindRows = new ArrayList<>(12);
     private final List<BindRow> liveBindRowsScratch = new ArrayList<>(12);
-    private final Set<String> activeBindNamesScratch = new HashSet<>(16);
     private final List<ItemStack> cachedArmorItems = new ArrayList<>(4);
     private final List<ItemStack> liveArmorScratch = new ArrayList<>(4);
     private ItemStack lazyTotemIcon = ItemStack.EMPTY;
@@ -385,10 +386,7 @@ public final class InterfaceModule extends Module {
         if (infinite || ticks < 0) {
             return "∞";
         }
-        int totalSec = Math.max(0, (ticks + 19) / 20);
-        int mins = totalSec / 60;
-        int secs = totalSec % 60;
-        return String.format(Locale.ROOT, "%d:%02d", mins, secs);
+        return minutesAndSeconds((ticks + 19L) / 20);
     }
 
     public static String romanAmplifier(int amplifier) {
@@ -414,7 +412,7 @@ public final class InterfaceModule extends Module {
         if (Math.abs(rounded - whole) < 0.01f) {
             return String.valueOf(whole);
         }
-        return String.format(Locale.ROOT, "%.1f", rounded);
+        return Float.toString(rounded);
     }
 
     public static GoldenHeartsLayout computeGoldenHearts(float absorptionHp, int maxVisibleHearts) {
@@ -508,9 +506,7 @@ public final class InterfaceModule extends Module {
         arrayListVisAnim.snapTo(0.0f);
         arrayRowYAnims.clear();
         potionVisAnim.snapTo(0.0f);
-        potionRowAnims.clear();
         keybindsVisAnim.snapTo(0.0f);
-        bindRowAnims.clear();
         armorVisAnim.snapTo(0.0f);
         totemPopAnim.snapTo(1.0f);
         lastArmorTotemCount = -1;
@@ -525,9 +521,7 @@ public final class InterfaceModule extends Module {
         mediaLyricEnterAnim.snapTo(1.0f);
         lastWordSyncLine = "";
         snapWordPillPending = true;
-        cachedPosPotionRows.clear();
-        cachedNegPotionRows.clear();
-        cachedBindRows.clear();
+        clearHudRows();
         cachedArmorItems.clear();
         cachedTotemCount = 0;
         warnedArmorSlots.clear();
@@ -571,8 +565,21 @@ public final class InterfaceModule extends Module {
         }
     }
 
+    private void clearHudRows() {
+        posRows.clear();
+        negRows.clear();
+        bindRows.clear();
+        liveEffectsScratch.clear();
+        livePosScratch.clear();
+        liveNegScratch.clear();
+        liveBindRowsScratch.clear();
+        bindLabels.clear();
+        effectsDirty = true;
+    }
+
     @Override
     public void onTick(Minecraft mc) {
+        effectsDirty = true;
         if (mc == null || mc.player == null || mc.level == null || !dynamicIsland.get()) {
             if (lastIslandWorld != null) resetIsland();
         } else {
@@ -597,6 +604,8 @@ public final class InterfaceModule extends Module {
             }
         }
         if (mc == null || mc.player == null || mc.level == null) {
+            if (!posRows.isEmpty() || !negRows.isEmpty() || !bindRows.isEmpty() || !bindLabels.isEmpty()
+                    || !liveEffectsScratch.isEmpty()) clearHudRows();
             trackedTarget = null;
             warnedArmorSlots.clear();
             warnedEffects.clear();
@@ -675,7 +684,7 @@ public final class InterfaceModule extends Module {
         if (!isEnabled() || ChatHudEditor.isActive()) {
             return;
         }
-        renderHudElements(ctx, deltaTracker, dt, false);
+        renderHudElements(ctx, deltaTracker, M3ThemeManager.getInstance().animationDelta(dt), false);
     }
 
     public void renderHudElements(PulseDrawContext ctx, DeltaTracker deltaTracker, float dt, boolean editorPreview) {
@@ -714,7 +723,7 @@ public final class InterfaceModule extends Module {
             renderMediaPlayer(ctx, scheme, sc, dt, modAlpha, editorPreview);
         }
         if (dynamicIsland.get() && (editorPreview || !(mc.gui.screen() instanceof dev.workutadlc.gui.PulseClickGuiScreen))) {
-            renderIsland(ctx,mc,scheme,sc,theme.animationDelta(dt),modAlpha,false);
+            renderIsland(ctx,mc,scheme,sc,dt,modAlpha,false);
         }
     }
 
@@ -756,19 +765,22 @@ public final class InterfaceModule extends Module {
         islandEvents.clear();
         journal.reset();
         pingReveal.snapTo(0);
-        secondSlot.snapTo(0);
+        islandTransition.reset();
+        meter.snapTo(0);
+        equalizerReveal.snapTo(0);
+        clockReveal.snapTo(1);
+        clockMinute = -1;
+        clockLabel = lastClockLabel = "";
         islandFocus.snapTo(0);
-        islandPulse.snapTo(1);
         islandDetail.snapTo(0);
         islandWidth.snapTo(68);
         islandHeight.snapTo(23);
-        meterKind = islandArtist = "";
+        islandArtist = "";
         wornItem = null;
         wearLevel = 0;
         lastIslandBottomLogical = 0;
         warnedArmorSlots.clear();
         warnedEffects.clear();
-        previousEvent = fadingEvent = null;
         previousLevel = -1;
         lastIslandWorld = null;
         islandTrack = "";
@@ -835,7 +847,7 @@ public final class InterfaceModule extends Module {
         int tint = ColorUtil.scaleAlpha(accent,alpha);
         ctx.fillCircle(x+17,cy,10,ColorUtil.scaleAlpha(tint,.16f));
         ModuleIcons.draw(ctx,event.icon(),x+17,cy,14,tint);
-        float available = width-54;
+        float available = Math.max(0,width-54);
         ctx.drawBoldText(ctx.truncateText(event.title(),available,9,true),x+32,cy-12,9,
                 ColorUtil.scaleAlpha(0xffffffff,alpha));
         ctx.drawText(ctx.truncateText(event.detail(),available,7.5f,false),x+32,cy+1,7.5f,tint);
@@ -869,7 +881,12 @@ public final class InterfaceModule extends Module {
         long now = System.currentTimeMillis();
         if (now / 60000 != clockMinute) {
             clockMinute = now / 60000;
+            lastClockLabel = clockLabel;
             clockLabel = CLOCK.format(java.time.LocalTime.now());
+            if (!lastClockLabel.isEmpty()) {
+                clockReveal.snapTo(0);
+                clockReveal.setTarget(1);
+            }
         }
         boolean network = islandNetwork.get();
         if (network) updateSignal(mc, now);
@@ -885,28 +902,33 @@ public final class InterfaceModule extends Module {
         if (mc.player != null && mc.player.hurtTime > 0) islandHurtUntil = now + 1850;
         var event = islandEvents.current(now);
         var second = islandEvents.second();
-        if (event != previousEvent && event != null) {
-            islandPulse.snapTo(0);
-            islandPulse.setTarget(1);
-        }
-        previousEvent = event;
-        if (event != null) fadingEvent = event;
         boolean hurt = event == null && mc.player != null && now < islandHurtUntil;
         IslandStatus status = event == null && !hurt ? islandStatus : null;
         boolean chat = !menu && ChatHudEditor.isActive();
         boolean music = event == null && !hurt && status == null && playing && !track.isBlank()
                 && (now < islandTrackUntil || (chat && islandHovered));
-        boolean expanded = event != null || hurt || music || status != null;
-        String kind = event != null ? "event" : hurt ? "health" : music ? "music" : status == null ? "" : status.icon();
-        boolean changed = !kind.equals(meterKind);
-        meterKind = kind;
-        if (changed && expanded && event == null) {
-            islandPulse.snapTo(.15f);
-            islandPulse.setTarget(1);
+        if (hurt) {
+            float health = mc.player.getHealth();
+            float max = Math.max(1,mc.player.getMaxHealth());
+            status = new IslandStatus("health",PulseLocalization.ui("Здоровье","Health"),
+                    Math.round(health*10)/10f+" / "+Math.round(max)+" HP",health/max,true);
+        } else if (music) {
+            long position = snap.interpolatedPosMs(now);
+            String subtitle = chat && islandHovered && snap.durMs()>0
+                    ? formatMediaTime(position)+" / "+formatMediaTime(snap.durMs()) : artist;
+            status = new IslandStatus("music",track,subtitle,
+                    snap.durMs()>0 ? (float)position/snap.durMs() : 0,false);
         }
-        secondSlot.setTarget(second == null ? 0 : 1);
-        float slotT = secondSlot.update(dt);
-        float pulse = Mth.clamp(islandPulse.update(dt), 0, 1);
+        boolean expanded = event != null || status != null;
+        boolean changed = islandTransition.update(event,second,status,dt);
+        if (status!=null) {
+            if (changed || Math.abs(meter.getValue()-status.progress())>.55f) meter.snapTo(status.progress());
+            meter.setTarget(status.progress());
+            meter.update(dt);
+        }
+        float pulse = islandTransition.progress();
+        equalizerReveal.setTarget(playing ? 1 : 0);
+        float equalizer = equalizerReveal.update(dt);
         float compactWidth = 68 + (playing ? 18 : 0);
         islandDetail.setTarget(expanded ? 1 : 0);
         islandWidth.setTarget(second != null ? 270 : expanded ? 164 : compactWidth);
@@ -918,6 +940,11 @@ public final class InterfaceModule extends Module {
         // Reserve room for the clock and signal even at narrow screen widths.
         float fullWidth = w + ISLAND_SIDE * 2;
         sc = Math.min(sc * (.82f - .13f * detail), (ctx.getLogicalWidth()-10)/fullWidth);
+        if (sc <= 0 || !Float.isFinite(sc)) {
+            islandHovered = false;
+            journal.reset();
+            return;
+        }
         float x = (ctx.getLogicalWidth() - w * sc) / 2f;
         float y = 4f;
         boolean signalHovered = false;
@@ -937,18 +964,19 @@ public final class InterfaceModule extends Module {
             lastIslandBottomLogical = y + h * sc;
             lastBossIslandDrawMs = now;
         }
-        if ((event == null && detail < .025f) || hurt || music || status != null) fadingEvent = null;
-        if (!expanded && detail > .025f) event = fadingEvent;
         ctx.pushTransform();
         ctx.scaleAround(x, y, sc, sc);
         float cy = y + h / 2;
-        int accent = hurt || (status != null && status.warning()) || (event != null && !event.positive()) ? 0xffff808c :
-                ColorUtil.lerp(scheme.primary(), 0xffffffff, .19f);
+        int primary = ColorUtil.lerp(scheme.primary(),0xffffffff,.19f);
+        int accent = ColorUtil.lerp(islandTransition.previous().warning()?0xffff808c:primary,
+                islandTransition.current().warning()?0xffff808c:primary,pulse);
         ctx.drawElevationShadow(x, y, w, h, h/2, 2, ColorUtil.scaleAlpha(0xff000000, .65f * alpha));
         ctx.fillPill(x, y, w, h, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
         Frost.edge(ctx,x,y,w,h*.5f,alpha);
         ctx.strokeRoundedRect(x, y, w, h, h/2, .7f, ColorUtil.scaleAlpha(accent, (.28f + .36f * focus + .35f * (1-pulse)) * alpha));
-        drawIslandLabel(ctx, clockLabel, x-21, cy, 9.5f, alpha);
+        float minute = clockReveal.update(dt);
+        if (minute < .99f) drawIslandLabel(ctx,lastClockLabel,x-21,cy-5*minute,9.5f,alpha*(1-minute));
+        drawIslandLabel(ctx,clockLabel,x-21,cy+5*(1-minute),9.5f,alpha*minute);
         if (network) {
             pingReveal.setTarget(signalHovered ? 1 : 0);
             float ping = pingReveal.update(dt);
@@ -956,63 +984,84 @@ public final class InterfaceModule extends Module {
             if (ping < .99f) drawSignal(ctx, x+w+8, cy-3*ping, dt, signalLatency>220 ? 0xffffa26e : 0xffffffff, alpha*(1-ping));
         }
         ctx.pushScissor(x+4, y+1, w-8, h-2);
-        if (second != null) {
-            float half = w/2;
-            float fade = alpha * Mth.clamp((w-112)/90,0,1);
-            drawIslandSlot(ctx,scheme,event,x,cy,half,now,fade);
-            drawIslandSlot(ctx,scheme,second,x+half,cy+5*(1-slotT),half,now,fade*slotT);
-            ctx.fillPill(x+half-.5f,cy-10,1,20,ColorUtil.scaleAlpha(0xffffffff,.2f*fade));
-            ctx.popScissor();
-            ctx.popTransform();
-            return;
+        var previous = islandTransition.previous();
+        var current = islandTransition.current();
+        if (pulse < 1 && previous.first() == null) {
+            drawIslandPage(ctx,scheme,previous,x,cy-6*pulse,w,now,
+                    alpha*islandTransition.outgoing(),focus,equalizer,false);
         }
-        float iconMix = event != null || status != null ? Mth.clamp((detail-.2f)/.6f,0,1) : 0;
-        if (iconMix < 1) ThemeEmblemRenderer.drawW(ctx, scheme, x+13, cy, 10+detail*4+focus*1.5f, alpha*(1-iconMix));
-        if (iconMix > 0) {
-            float opacity = iconMix * alpha;
-            if (event != null) ctx.fillCircle(x+16,cy,10,ColorUtil.scaleAlpha(accent,.15f*opacity));
-            ModuleIcons.draw(ctx,event != null ? event.icon() : status.icon(), x+16,cy,11+3*pulse,
-                    ColorUtil.scaleAlpha(accent,opacity));
-        }
-        float compact = alpha * Mth.clamp(1-detail*2.8f,0,1);
-        if (compact > .01f) {
-            ctx.drawCenteredText("Workuta", x+40, cy, 9.5f, ColorUtil.scaleAlpha(0xffffffff, compact), true);
-        }
-        if ((expanded || event != null) && detail > .02f) {
-            String title = event != null ? event.title() : status != null ? status.title() : hurt ? PulseLocalization.ui("Здоровье","Health") : music ? track : "Workuta";
-            String subtitle = event != null ? event.detail() : status != null ? status.detail() : hurt ? Math.round(mc.player.getHealth()*10)/10f + " / "
-                    + Math.round(mc.player.getMaxHealth()) + " HP" : music ? snap.artist() : PulseLocalization.ui("Интерфейс", "Interface");
-            float fade = alpha * Mth.clamp((detail-.26f)/.74f,0,1) * pulse;
-            if (music && chat && islandHovered && snap.durMs() > 0) {
-                subtitle = formatMediaTime(snap.interpolatedPosMs(now)) + " / " + formatMediaTime(snap.durMs());
-            }
-            float textY = cy + (1-pulse)*4;
-            float available = Math.max(1, w-64);
-            ctx.drawBoldText(ctx.truncateText(title, available, 9, true), x+31, textY-12, 9, ColorUtil.scaleAlpha(0xffffffff, fade));
-            ctx.drawText(ctx.truncateText(subtitle, available, 7.5f, false), x+31, textY+1, 7.5f, ColorUtil.scaleAlpha(accent, fade));
-            float progress = event != null ? event.remaining(now) : status != null ? status.progress() :
-                    hurt ? mc.player.getHealth()/Math.max(1,mc.player.getMaxHealth()) :
-                    music && snap.durMs()>0 ? (float)snap.interpolatedPosMs(now)/snap.durMs() : 0;
-            if (event == null) {
-                if (changed || Math.abs(meter.getValue()-progress) > .55f) meter.snapTo(progress);
-                meter.setTarget(progress);
-                progress = meter.update(dt);
-                ctx.fillPill(x+31,y+h-5,available,1.4f,ColorUtil.scaleAlpha(accent,.22f*fade));
-            }
-            if (progress>.01f) ctx.fillPill(x+31,y+h-5,Math.max(1.4f,available*Mth.clamp(progress,0,1)),1.4f,ColorUtil.scaleAlpha(accent,fade));
-            if (event != null) {
-                ctx.drawIcon(event.positive() ? dev.workutadlc.render.PulseIcon.CHECK : dev.workutadlc.render.PulseIcon.CLOSE,
-                        x+w-18, cy, 12, ColorUtil.scaleAlpha(accent, fade));
+        if (previous.first() != null || current.first() != null) {
+            float right = w * .5f * islandTransition.split();
+            float left = w - right;
+            drawSlotChange(ctx,scheme,previous.first(),current.first(),x,cy,left,now,alpha);
+            if (right > 54) {
+                float fade = alpha * Mth.clamp((right-54)/40,0,1);
+                drawSlotChange(ctx,scheme,previous.second(),current.second(),x+left,cy,right,now,fade);
+                ctx.fillPill(x+left-.5f,cy-10,1,20,ColorUtil.scaleAlpha(0xffffffff,.2f*fade));
             }
         }
-        if (music || (!expanded && playing && event == null)) {
-            for (int i=0;i<5;i++) {
-                float bar=4+7*Math.abs((float)Math.sin(now*.006+i*1.35));
-                ctx.fillPill(x+w-22+3*i,cy-bar/2,1.8f,bar,ColorUtil.scaleAlpha(accent, music ? alpha*detail : compact));
-            }
+        if (current.first() == null) {
+            drawIslandPage(ctx,scheme,current,x,cy+6*(1-pulse),w,now,
+                    alpha*islandTransition.incoming(),focus,equalizer,true);
         }
         ctx.popScissor();
         ctx.popTransform();
+    }
+
+    private void drawSlotChange(PulseDrawContext ctx, M3ColorScheme scheme, IslandEvents.Event from,
+                                IslandEvents.Event to, float x, float cy, float w, long now, float alpha) {
+        if (from == to) {
+            if (to != null) drawIslandSlot(ctx,scheme,to,x,cy,w,now,alpha);
+            return;
+        }
+        float pulse = islandTransition.progress();
+        if (from != null) {
+            drawIslandSlot(ctx,scheme,from,x,cy-6*pulse,w,now,alpha*islandTransition.outgoing());
+        }
+        if (to != null) {
+            drawIslandSlot(ctx,scheme,to,x,cy+6*(1-pulse),w,now,alpha*islandTransition.incoming());
+        }
+    }
+
+    private void drawIslandPage(PulseDrawContext ctx, M3ColorScheme scheme, IslandTransition.Page page,
+                                float x, float cy, float w, long now, float alpha, float focus,
+                                float equalizer, boolean current) {
+        if (alpha <= .01f) return;
+        int primary = ColorUtil.lerp(scheme.primary(),0xffffffff,.19f);
+        if (page == IslandTransition.Page.BRAND) {
+            float start=x+(w-68-18*equalizer)*.5f;
+            ThemeEmblemRenderer.drawW(ctx,scheme,start+13,cy,10+focus*1.5f,alpha);
+            ctx.drawCenteredText("Workuta",start+40,cy,9.5f,ColorUtil.scaleAlpha(0xffffffff,alpha),true);
+            if (equalizer>.01f) drawEqualizer(ctx,start+64,cy,now,primary,alpha*equalizer);
+            return;
+        }
+        IslandStatus status = page.status();
+        int accent = status.warning() ? 0xffff808c : primary;
+        int tint = ColorUtil.scaleAlpha(accent,alpha);
+        float progress = Mth.clamp(current ? meter.getValue() : status.progress(),0,1);
+        switch (status.icon()) {
+            case "music" -> {
+                ThemeEmblemRenderer.drawW(ctx,scheme,x+16,cy,14,alpha);
+                drawEqualizer(ctx,x+w-22,cy,now,accent,alpha);
+            }
+            case "health" -> ctx.drawHeart(x+16,cy,15,progress,tint,
+                    ColorUtil.scaleAlpha(accent,.3f*alpha),ColorUtil.scaleAlpha(0xffffffff,.56f*alpha));
+            default -> ModuleIcons.draw(ctx,status.icon(),x+16,cy,14,tint);
+        }
+        float available=Math.max(1,w-("music".equals(status.icon()) ? 62 : 47));
+        ctx.drawBoldText(ctx.truncateText(status.title(),available,9,true),x+31,cy-12,9,ColorUtil.scaleAlpha(0xffffffff,alpha));
+        ctx.drawText(ctx.truncateText(status.detail(),available,7.5f,false),x+31,cy+1,7.5f,tint);
+        ctx.fillPill(x+31,cy+13,available,1.4f,ColorUtil.scaleAlpha(tint,.22f));
+        if (progress>.01f) ctx.fillPill(x+31,cy+13,Math.max(1.4f,available*progress),1.4f,tint);
+    }
+
+    private static void drawEqualizer(PulseDrawContext ctx,float x,float cy,long now,int accent,float alpha) {
+        ctx.beginSdfBatch();
+        for (int i=0; i<5; i++) {
+            float bar=4+7*Math.abs((float)Math.sin(now*.006+i*1.35));
+            ctx.fillPill(x+3*i,cy-bar/2,1.8f,bar,ColorUtil.scaleAlpha(accent,alpha));
+        }
+        ctx.endSdfBatch();
     }
 
     private static void applyWindowEnterTransform(PulseDrawContext ctx, float x, float y, float w, float h, float vis) {
@@ -1404,7 +1453,6 @@ public final class InterfaceModule extends Module {
         float abs = preview && trackedTarget == null ? 4.0f : cachedTargetAbs;
         float hpRatio = Mth.clamp(hp / Math.max(1.0f, maxHp), 0.0f, 1.0f);
 
-        dt=M3ThemeManager.getInstance().animationDelta(dt);
         targetHpAnim.setTarget(hpRatio);
         float animHpRatio = preview ? hpRatio : Mth.clamp(targetHpAnim.update(dt), 0.0f, 1.0f);
 
@@ -1449,7 +1497,7 @@ public final class InterfaceModule extends Module {
         String rawName = cachedTargetName.isEmpty() ? "WorkutaDLC Target" : cachedTargetName;
         float contentX = boxX + boxSize + 5;
         float contentW = cardW - 67;
-        String distance = String.format(Locale.ROOT, "%.1fm", preview && trackedTarget == null ? 3.2f : cachedTargetDist);
+        String distance = Math.round((preview && trackedTarget == null ? 3.2f : cachedTargetDist)*10) / 10f + "m";
         String distLabel = isFriend ? PulseLocalization.ui("Друг", "Friend") : distance;
         float distW = ctx.measureText(distLabel, 6.5f);
         String displayName = ctx.truncateText(rawName, contentW - distW - 4, 8.4f, true);
@@ -1581,88 +1629,66 @@ public final class InterfaceModule extends Module {
         float rowH = compact ? 14 : 16;
         float headerH = compact ? 16 : 19;
 
-        livePosScratch.clear();
-        liveNegScratch.clear();
-        if (mc != null && mc.player != null) {
-            liveEffectsScratch.clear();
-            liveEffectsScratch.addAll(mc.player.getActiveEffects());
-            liveEffectsScratch.sort(Comparator.comparingInt(MobEffectInstance::getDuration));
-            for (int i = 0; i < liveEffectsScratch.size(); i++) {
-                MobEffectInstance inst = liveEffectsScratch.get(i);
-                Holder<MobEffect> holder = inst.getEffect();
-                String baseName = holder.value().getDisplayName().getString();
-                String amp = romanAmplifier(inst.getAmplifier());
-                String fullName = amp.isEmpty() ? baseName : baseName + " " + amp;
-                String dur = formatDuration(inst.getDuration(), inst.isInfiniteDuration());
-                float durW = ctx.measureBoldText(dur, durSize) + 7.0f;
-                boolean exp = !inst.isInfiniteDuration() && inst.getDuration() > 0 && inst.getDuration() <= 200;
-                MobEffectCategory cat = holder.value().getCategory();
-                int effCol = 0xFF000000 | holder.value().getColor();
-                PotionRow row = new PotionRow(holder, fullName, dur, durW, cat, exp, effCol);
-                if (cat == MobEffectCategory.HARMFUL) {
-                    liveNegScratch.add(row);
-                } else {
-                    livePosScratch.add(row);
+        int effects = mc != null && mc.player != null ? mc.player.getActiveEffects().size() : 0;
+        if (effectsDirty || effectsPreview != preview || effectsDpi != ctx.getPhysicalPixelsPerDp() || effectCount != effects) {
+            effectsDirty = false;
+            effectsPreview = preview;
+            effectsDpi = ctx.getPhysicalPixelsPerDp();
+            effectCount = effects;
+            livePosScratch.clear();
+            liveNegScratch.clear();
+            if (mc != null && mc.player != null) {
+                liveEffectsScratch.clear();
+                liveEffectsScratch.addAll(mc.player.getActiveEffects());
+                liveEffectsScratch.sort(Comparator.comparingInt(MobEffectInstance::getDuration));
+                for (int i = 0; i < liveEffectsScratch.size(); i++) {
+                    MobEffectInstance inst = liveEffectsScratch.get(i);
+                    Holder<MobEffect> holder = inst.getEffect();
+                    String baseName = holder.value().getDisplayName().getString();
+                    String amp = romanAmplifier(inst.getAmplifier());
+                    String fullName = amp.isEmpty() ? baseName : baseName + " " + amp;
+                    String dur = formatDuration(inst.getDuration(), inst.isInfiniteDuration());
+                    float durW = ctx.measureBoldText(dur, durSize) + 7.0f;
+                    boolean exp = !inst.isInfiniteDuration() && inst.getDuration() > 0 && inst.getDuration() <= 200;
+                    MobEffectCategory cat = holder.value().getCategory();
+                    int effCol = 0xFF000000 | holder.value().getColor();
+                    PotionRow row = new PotionRow(holder, fullName, dur, durW, cat, exp, effCol);
+                    if (cat == MobEffectCategory.HARMFUL) {
+                        liveNegScratch.add(row);
+                    } else {
+                        livePosScratch.add(row);
+                    }
                 }
             }
-        }
-        if (livePosScratch.isEmpty() && liveNegScratch.isEmpty() && preview) {
-            livePosScratch.add(new PotionRow(MobEffects.SPEED, "Speed II", "1:45", ctx.measureBoldText("1:45", durSize) + 7.0f, MobEffectCategory.BENEFICIAL, false, 0xFF33EBFF));
-            livePosScratch.add(new PotionRow(MobEffects.STRENGTH, "Strength II", "0:08", ctx.measureBoldText("0:08", durSize) + 7.0f, MobEffectCategory.BENEFICIAL, true, 0xFFFFC700));
-            liveNegScratch.add(new PotionRow(MobEffects.POISON, "Poison I", "0:12", ctx.measureBoldText("0:12", durSize) + 7.0f, MobEffectCategory.HARMFUL, true, 0xFF87A363));
+            if (livePosScratch.isEmpty() && liveNegScratch.isEmpty() && preview) {
+                livePosScratch.add(new PotionRow(MobEffects.SPEED, "Speed II", "1:45", ctx.measureBoldText("1:45", durSize) + 7.0f, MobEffectCategory.BENEFICIAL, false, 0xFF33EBFF));
+                livePosScratch.add(new PotionRow(MobEffects.STRENGTH, "Strength II", "0:08", ctx.measureBoldText("0:08", durSize) + 7.0f, MobEffectCategory.BENEFICIAL, true, 0xFFFFC700));
+                liveNegScratch.add(new PotionRow(MobEffects.POISON, "Poison I", "0:12", ctx.measureBoldText("0:12", durSize) + 7.0f, MobEffectCategory.HARMFUL, true, 0xFF87A363));
+            }
         }
 
         boolean hasLive = !livePosScratch.isEmpty() || !liveNegScratch.isEmpty();
-        if (hasLive) {
-            cachedPosPotionRows.clear();
-            cachedPosPotionRows.addAll(livePosScratch);
-            cachedNegPotionRows.clear();
-            cachedNegPotionRows.addAll(liveNegScratch);
-        }
-
-        boolean wantVisible = (isHudEnabled("Potion HUD") && hasLive) || (preview && hasLive);
-        potionVisAnim.setTarget(wantVisible ? 1.0f : 0.0f);
-        float vis = preview ? 1.0f : Math.max(0.0f, Math.min(1.06f, potionVisAnim.update(dt)));
-        if (vis <= 0.02f || (cachedPosPotionRows.isEmpty() && cachedNegPotionRows.isEmpty())) {
-            if (vis <= 0.02f && !hasLive) {
-                cachedPosPotionRows.clear();
-                cachedNegPotionRows.clear();
-                potionRowAnims.clear();
+        posRows.update(livePosScratch,preview,dt);
+        negRows.update(liveNegScratch,preview,dt);
+        potionVisAnim.setTarget(isHudEnabled("Potion HUD") && hasLive ? 1 : 0);
+        float vis = preview ? 1 : Mth.clamp(potionVisAnim.update(dt),0,1.06f);
+        if (vis <= .02f || (posRows.isEmpty() && negRows.isEmpty())) {
+            if (!preview && vis <= .02f && potionVisAnim.getTarget() == 0) {
+                if (!posRows.isEmpty()) posRows.clear();
+                if (!negRows.isEmpty()) negRows.clear();
             }
             return;
         }
-
-        List<PotionRow> posRows = cachedPosPotionRows;
-        List<PotionRow> negRows = cachedNegPotionRows;
-        float alpha = Math.min(1.0f, vis) * modAlpha;
-
-        // Per-row entrance animations + pruning
-        activePotionHoldersScratch.clear();
-        float[] posAlphas = new float[posRows.size()];
-        for (int i = 0; i < posRows.size(); i++) {
-            Holder<MobEffect> h = posRows.get(i).effect();
-            activePotionHoldersScratch.add(h);
-            SpringAnimation rAnim = potionRowAnims.computeIfAbsent(h, _ -> new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST));
-            rAnim.setTarget(1.0f);
-            posAlphas[i] = preview ? 1.0f : Mth.clamp(rAnim.update(dt), 0.0f, 1.0f);
-        }
-        float[] negAlphas = new float[negRows.size()];
-        for (int i = 0; i < negRows.size(); i++) {
-            Holder<MobEffect> h = negRows.get(i).effect();
-            activePotionHoldersScratch.add(h);
-            SpringAnimation rAnim = potionRowAnims.computeIfAbsent(h, _ -> new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST));
-            rAnim.setTarget(1.0f);
-            negAlphas[i] = preview ? 1.0f : Mth.clamp(rAnim.update(dt), 0.0f, 1.0f);
-        }
-        potionRowAnims.keySet().retainAll(activePotionHoldersScratch);
-
-        float negHeaderH = negRows.isEmpty() ? 0.0f : (compact ? 11.0f : 12.0f);
-        float sectionGap = (!posRows.isEmpty() && !negRows.isEmpty()) ? 2.5f : 0.0f;
+        float alpha = Math.min(1,vis)*modAlpha;
+        float negativeAlpha = alpha * negRows.sectionVisibility();
+        float negHeaderH = negRows.sectionVisibility() * (compact ? 11f : 12f);
+        float sectionGap = 2.5f*posRows.sectionVisibility()*negRows.sectionVisibility();
+        String negativeLabel = PulseLocalization.ui("Вредные", "Negative");
         float pad = compact ? 5.0f : 6.0f;
 
         float maxW = ctx.measureText(PulseLocalization.ui("Эффекты", "Effects"), 8.5f) + 36;
         if (!negRows.isEmpty()) {
-            maxW = Math.max(maxW, ctx.measureBoldText("Negative", 6.2f) + 24.0f);
+            maxW = Math.max(maxW, ctx.measureBoldText(negativeLabel, 6.2f) + 24.0f);
         }
         for (int i = 0; i < posRows.size(); i++) {
             PotionRow r = posRows.get(i);
@@ -1677,9 +1703,7 @@ public final class InterfaceModule extends Module {
 
         float targetCardW = Math.min(168.0f, maxW + pad * 2.0f);
         float targetCardH = pad + headerH + 3.5f
-                + posRows.size() * rowH
-                + sectionGap
-                + (negRows.isEmpty() ? 0.0f : negHeaderH + negRows.size() * rowH)
+                + posRows.extent() * rowH + sectionGap + negHeaderH + negRows.extent() * rowH
                 + pad;
         potionWidthAnim.setTarget(targetCardW);
         potionHeightAnim.setTarget(targetCardH);
@@ -1712,9 +1736,11 @@ public final class InterfaceModule extends Module {
         float radius = compact ? 5.0f : 7.0f;
         float curY = y + pad;
         float headerCy = curY + headerH * 0.5f;
-        String countBadge = String.valueOf(posRows.size() + negRows.size());
+        String countBadge = String.valueOf(posRows.count() + negRows.count());
         float cbW = Math.max(12.0f, ctx.measureBoldText(countBadge, 6.2f) + 6.0f);
         boolean onlyNeg = posRows.isEmpty() && !negRows.isEmpty();
+        float posY = y + pad + headerH + 3.5f;
+        float negY = posY + posRows.extent()*rowH + sectionGap + negHeaderH;
 
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, cardW, cardH, radius, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
@@ -1733,67 +1759,65 @@ public final class InterfaceModule extends Module {
 
         for (int i = 0; i < posRows.size(); i++) {
             PotionRow r = posRows.get(i);
-            float ra = alpha * posAlphas[i];
+            curY = posY + posRows.y(i)*rowH;
+            float ra = alpha * posRows.alpha(i);
             float cy = curY + rowH * 0.5f;
             int effTint = ColorUtil.lerp(r.effectColor(), scheme.primary(), 0.35f);
-            ctx.fillPill(x + pad + (1.0f - posAlphas[i]) * -7.0f, curY + 2.2f, 1.5f, rowH - 4.4f, ColorUtil.scaleAlpha(effTint, 0.90f * ra));
+            ctx.fillPill(x + pad + (1.0f - posRows.alpha(i)) * -7.0f, curY + 2.2f, 1.5f, rowH - 4.4f, ColorUtil.scaleAlpha(effTint, 0.90f * ra));
             float durW = r.durW();
             int durBg = r.expiring()
                     ? ColorUtil.lerp(scheme.tertiaryContainer(), scheme.errorContainer(), expPulse * 0.55f)
                     : scheme.surfaceContainerHighest();
-            float dx = x + cardW - pad - durW - (1.0f - posAlphas[i]) * 7.0f;
+            float dx = x + cardW - pad - durW - (1.0f - posRows.alpha(i)) * 7.0f;
             ctx.fillRoundedRect(dx, cy - 5.0f, durW, 10.0f, 3, ColorUtil.scaleAlpha(durBg, ra));
-            curY += rowH;
         }
 
         if (!negRows.isEmpty()) {
+            curY = negY - negHeaderH - sectionGap;
             if (!posRows.isEmpty()) {
-                curY += 1.0f;
+                curY += sectionGap * .4f;
                 ctx.fillPill(x + pad, curY, cardW - pad * 2.0f, 0.7f, ColorUtil.scaleAlpha(negAccent, 0.42f * alpha));
-                curY += 1.5f;
+                curY += sectionGap * .6f;
             }
-            float negHeaderCy = curY + negHeaderH * 0.5f;
-            ctx.fillCircle(x + pad + 2.2f, negHeaderCy, 1.8f, ColorUtil.scaleAlpha(negAccent, expPulse * alpha));
-            String negCount = String.valueOf(negRows.size());
+            float negHeaderCy = negY - negHeaderH * 0.5f;
+            ctx.fillCircle(x + pad + 2.2f, negHeaderCy, 1.8f, ColorUtil.scaleAlpha(negAccent, expPulse * negativeAlpha));
+            String negCount = String.valueOf(negRows.count());
             float ncbW = Math.max(11.0f, ctx.measureBoldText(negCount, 5.7f) + 5.5f);
-            ctx.fillPill(x + cardW - pad - ncbW, negHeaderCy - 4.2f, ncbW, 8.4f, ColorUtil.scaleAlpha(negBg, 0.90f * alpha));
-            curY += negHeaderH;
+            ctx.fillPill(x + cardW - pad - ncbW, negHeaderCy - 4.2f, ncbW, 8.4f, ColorUtil.scaleAlpha(negBg, 0.90f * negativeAlpha));
 
             for (int i = 0; i < negRows.size(); i++) {
                 PotionRow r = negRows.get(i);
-                float ra = alpha * negAlphas[i];
+                curY = negY + negRows.y(i)*rowH;
+                float ra = alpha * negRows.alpha(i);
                 float cy = curY + rowH * 0.5f;
                 ctx.fillRoundedRect(x + pad, curY + 0.8f, cardW - pad * 2.0f, rowH - 1.6f, 5.5f,
                         ColorUtil.scaleAlpha(negBg, 0.34f * ra));
                 ctx.fillPill(x + pad + 1.0f, curY + 2.2f, 1.5f, rowH - 4.4f, ColorUtil.scaleAlpha(negAccent, 0.92f * ra));
                 float durW = r.durW();
-                float dx = x + cardW - pad - durW - (1.0f - negAlphas[i]) * 7.0f;
+                float dx = x + cardW - pad - durW - (1.0f - negRows.alpha(i)) * 7.0f;
                 ctx.fillRoundedRect(dx, cy - 5.0f, durW, 10.0f, 3, ColorUtil.scaleAlpha(negBg, 0.92f * ra));
-                curY += rowH;
             }
         }
         ctx.endSdfBatch();
 
         // Draw vanilla MobEffect sprite icons cleanly outside SDF/text batches
-        float iconBaseY = y + pad + headerH + 3.5f;
         float iconX = x + pad + 3.0f;
         for (int i = 0; i < posRows.size(); i++) {
             PotionRow r = posRows.get(i);
-            float ra = alpha * posAlphas[i];
-            float slide = (1.0f - posAlphas[i]) * -7.0f;
-            float cy = iconBaseY + rowH * 0.5f;
+            curY = posY + posRows.y(i)*rowH;
+            float ra = alpha * posRows.alpha(i);
+            float slide = (1.0f - posRows.alpha(i)) * -7.0f;
+            float cy = curY + rowH * 0.5f;
             ctx.drawMobEffectIcon(r.effect(), iconX + slide, cy - iconSize * 0.5f, iconSize, ColorUtil.scaleAlpha(0xFFFFFFFF, ra));
-            iconBaseY += rowH;
         }
         if (!negRows.isEmpty()) {
-            iconBaseY += sectionGap + negHeaderH;
             for (int i = 0; i < negRows.size(); i++) {
                 PotionRow r = negRows.get(i);
-                float ra = alpha * negAlphas[i];
-                float slide = (1.0f - negAlphas[i]) * -7.0f;
-                float cy = iconBaseY + rowH * 0.5f;
+                curY = negY + negRows.y(i)*rowH;
+                float ra = alpha * negRows.alpha(i);
+                float slide = (1.0f - negRows.alpha(i)) * -7.0f;
+                float cy = curY + rowH * 0.5f;
                 ctx.drawMobEffectIcon(r.effect(), iconX + slide, cy - iconSize * 0.5f, iconSize, ColorUtil.scaleAlpha(0xFFFFFFFF, ra));
-                iconBaseY += rowH;
             }
         }
 
@@ -1804,55 +1828,51 @@ public final class InterfaceModule extends Module {
         ctx.drawCenteredText(countBadge, x + cardW - pad - cbW * 0.5f, headerCy, 6.2f,
                 ColorUtil.scaleAlpha(onlyNeg ? negText : scheme.onPrimaryContainer(), alpha), true);
 
-        curY = y + pad + headerH + 3.5f;
         float rowTextH = ctx.lineHeight(textSize);
         float textStartX = iconX + iconSize + 3.5f;
         for (int i = 0; i < posRows.size(); i++) {
             PotionRow r = posRows.get(i);
-            float ra = alpha * posAlphas[i];
+            curY = posY + posRows.y(i)*rowH;
+            float ra = alpha * posRows.alpha(i);
             float durW = r.durW();
             int durFg = r.expiring() ? scheme.onTertiaryContainer() : scheme.onSurfaceVariant();
-            float dx = x + cardW - pad - durW - (1.0f - posAlphas[i]) * 7.0f;
+            float dx = x + cardW - pad - durW - (1.0f - posRows.alpha(i)) * 7.0f;
             ctx.drawCenteredText(r.duration(), dx + durW * 0.5f, curY + rowH * 0.5f, durSize, ColorUtil.scaleAlpha(durFg, ra), true);
-            curY += rowH;
         }
         if (!negRows.isEmpty()) {
-            curY += sectionGap;
-            float negHeaderCy = curY + negHeaderH * 0.5f;
-            ctx.drawBoldText("Negative", x + pad + 7.0f, negHeaderCy - ctx.lineHeight(6.1f) * 0.5f, 6.1f,
-                    ColorUtil.scaleAlpha(negAccent, alpha));
-            String negCount = String.valueOf(negRows.size());
+            float negHeaderCy = negY - negHeaderH * 0.5f;
+            ctx.drawBoldText(negativeLabel, x + pad + 7.0f, negHeaderCy - ctx.lineHeight(6.1f) * 0.5f, 6.1f,
+                    ColorUtil.scaleAlpha(negAccent, negativeAlpha));
+            String negCount = String.valueOf(negRows.count());
             float ncbW = Math.max(11.0f, ctx.measureBoldText(negCount, 5.7f) + 5.5f);
             ctx.drawCenteredText(negCount, x + cardW - pad - ncbW * 0.5f, negHeaderCy, 5.7f,
-                    ColorUtil.scaleAlpha(negText, alpha), true);
-            curY += negHeaderH;
+                    ColorUtil.scaleAlpha(negText, negativeAlpha), true);
             for (int i = 0; i < negRows.size(); i++) {
                 PotionRow r = negRows.get(i);
-                float ra = alpha * negAlphas[i];
-                float slide = (1.0f - negAlphas[i]) * -7.0f;
+                curY = negY + negRows.y(i)*rowH;
+                float ra = alpha * negRows.alpha(i);
+                float slide = (1.0f - negRows.alpha(i)) * -7.0f;
                 float cy = curY + rowH * 0.5f;
                 float durW = r.durW();
                 float nameMaxW = (x + cardW - pad - durW - 4.0f) - textStartX;
                 String title = ctx.truncateText(r.name(), Math.max(20.0f, nameMaxW), textSize, true);
                 ctx.drawBoldText(title, textStartX + slide, cy - rowTextH * 0.5f, textSize,
                         ColorUtil.scaleAlpha(negText, ra));
-                float dx = x + cardW - pad - durW - (1.0f - negAlphas[i]) * 7.0f;
+                float dx = x + cardW - pad - durW - (1.0f - negRows.alpha(i)) * 7.0f;
                 ctx.drawCenteredText(r.duration(), dx + durW * 0.5f, cy, durSize,
                         ColorUtil.scaleAlpha(negText, ra), true);
-                curY += rowH;
             }
         }
-        curY = y + pad + headerH + 3.5f;
         for (int i = 0; i < posRows.size(); i++) {
             PotionRow r = posRows.get(i);
-            float ra = alpha * posAlphas[i];
-            float slide = (1.0f - posAlphas[i]) * -7.0f;
+            curY = posY + posRows.y(i)*rowH;
+            float ra = alpha * posRows.alpha(i);
+            float slide = (1.0f - posRows.alpha(i)) * -7.0f;
             float cy = curY + rowH * 0.5f;
             float nameMaxW = (x + cardW - pad - r.durW() - 4.0f) - textStartX;
             String title = ctx.truncateText(r.name(), Math.max(20.0f, nameMaxW), textSize, false);
             ctx.drawText(title, textStartX + slide, cy - rowTextH * 0.5f, textSize,
                     ColorUtil.scaleAlpha(scheme.onSurface(), ra));
-            curY += rowH;
         }
         ctx.endTextBatch();
         if (clipBox) {
@@ -1867,9 +1887,15 @@ public final class InterfaceModule extends Module {
         liveBindRowsScratch.clear();
         for (Module m : ModuleManager.getInstance().getModules()) {
             if (m != this && m.getBind().isBound() && m.isEnabled()) {
-                String keyName = m.getBind().getKeyDisplayName();
-                float keyW = ctx.measureBoldText(keyName, keySize) + 7.0f;
-                liveBindRowsScratch.add(new BindRow(m.getName(), keyName, keyW, m.getBind().mode()));
+                BindLabel label = bindLabels.get(m);
+                if (label == null || label.bind() != m.getBind() || label.dpi() != ctx.getPhysicalPixelsPerDp()) {
+                    String keyName = m.getBind().getKeyDisplayName();
+                    float keyW = ctx.measureBoldText(keyName, keySize) + 7;
+                    label = new BindLabel(m.getBind(),ctx.getPhysicalPixelsPerDp(),
+                            new BindRow(m.getName(), keyName, keyW, m.getBind().mode()));
+                    bindLabels.put(m,label);
+                }
+                liveBindRowsScratch.add(label.row());
             }
         }
         if (liveBindRowsScratch.isEmpty() && preview) {
@@ -1877,45 +1903,27 @@ public final class InterfaceModule extends Module {
             liveBindRowsScratch.add(new BindRow("AirStuck", "G", ctx.measureBoldText("G", keySize) + 7.0f, BindMode.TOGGLE));
         }
         boolean hasLive = !liveBindRowsScratch.isEmpty();
-        if (hasLive) {
-            cachedBindRows.clear();
-            cachedBindRows.addAll(liveBindRowsScratch);
-        }
-
-        boolean wantVisible = (isHudEnabled("Keybinds HUD") && hasLive) || (preview && hasLive);
-        keybindsVisAnim.setTarget(wantVisible ? 1.0f : 0.0f);
-        float vis = preview ? 1.0f : Math.max(0.0f, Math.min(1.06f, keybindsVisAnim.update(dt)));
-        if (vis <= 0.02f || cachedBindRows.isEmpty()) {
-            if (vis <= 0.02f && !hasLive) {
-                cachedBindRows.clear();
-                bindRowAnims.clear();
-            }
+        var rows = bindRows;
+        rows.update(liveBindRowsScratch,preview,dt);
+        keybindsVisAnim.setTarget(isHudEnabled("Keybinds HUD") && hasLive ? 1 : 0);
+        float vis = preview ? 1 : Mth.clamp(keybindsVisAnim.update(dt),0,1.06f);
+        if (vis <= .02f || rows.isEmpty()) {
+            if (!preview && !rows.isEmpty() && keybindsVisAnim.getTarget() == 0) rows.clear();
             return;
         }
-        List<BindRow> rows = cachedBindRows;
-        float alpha = Math.min(1.0f, vis) * modAlpha;
 
-        activeBindNamesScratch.clear();
-        float[] rowAlphas = new float[rows.size()];
-        for (int i = 0; i < rows.size(); i++) {
-            String key = rows.get(i).name();
-            activeBindNamesScratch.add(key);
-            SpringAnimation rAnim = bindRowAnims.computeIfAbsent(key, _ -> new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST));
-            rAnim.setTarget(1.0f);
-            rowAlphas[i] = preview ? 1.0f : Mth.clamp(rAnim.update(dt), 0.0f, 1.0f);
-        }
-        bindRowAnims.keySet().retainAll(activeBindNamesScratch);
-
+        float alpha = Math.min(1,vis)*modAlpha;
         float pad = 6, rowH = 14, headerH = 23;
         String title = PulseLocalization.ui("Клавиши", "Keybinds");
-        String count = Integer.toString(rows.size());
+        String count = Integer.toString(rows.count());
         float countW = ctx.measureText(count, 7);
         float maxW = ctx.measureBoldText(title, 8.2f) + 29 + countW;
-        for (BindRow row : rows) {
+        for (int n=0; n<rows.size(); n++) {
+            BindRow row = rows.get(n);
             maxW = Math.max(maxW, ctx.measureText(row.name(), textSize) + 6 + Math.max(12, row.keyW()));
         }
         float targetCardW = Mth.clamp(maxW + pad * 2, 74, 124);
-        float targetCardH = headerH + 5 + rows.size() * rowH;
+        float targetCardH = headerH + 5 + rows.extent() * rowH;
         keybindsWidthAnim.setTarget(targetCardW);
         keybindsHeightAnim.setTarget(targetCardH);
         float cardW = preview ? targetCardW : Math.max(54.0f, keybindsWidthAnim.update(dt));
@@ -1951,14 +1959,14 @@ public final class InterfaceModule extends Module {
                 ColorUtil.scaleAlpha(scheme.outlineVariant(), .42f * alpha));
         for (int i = 0; i < rows.size(); i++) {
             BindRow row = rows.get(i);
-            float cy = y + headerH + 2 + (i + .5f) * rowH;
+            float cy = y + headerH + 2 + (rows.y(i) + .5f) * rowH;
             float keyW = Mth.clamp(row.keyW(), 12, cardW - 40);
             int tint = row.mode() == BindMode.HOLD ? scheme.tertiary() : scheme.primary();
             ctx.fillRoundedRect(right - keyW, cy - 4.6f, keyW, 9.2f, 2.5f,
-                    ColorUtil.scaleAlpha(tint, .14f * alpha * rowAlphas[i]));
+                    ColorUtil.scaleAlpha(tint, .14f * alpha * rows.alpha(i)));
             if (row.mode() == BindMode.HOLD) {
                 ctx.fillRect(right - keyW + 2, cy + 3.8f, keyW - 4, .65f,
-                        ColorUtil.scaleAlpha(tint, .8f * alpha * rowAlphas[i]));
+                        ColorUtil.scaleAlpha(tint, .8f * alpha * rows.alpha(i)));
             }
         }
         ctx.endSdfBatch();
@@ -1968,11 +1976,11 @@ public final class InterfaceModule extends Module {
         ctx.drawText(count, right - countW, hCy - ctx.lineHeight(7) / 2, 7, accent);
         for (int i = 0; i < rows.size(); i++) {
             BindRow row = rows.get(i);
-            float cy = y + headerH + 2 + (i + .5f) * rowH;
+            float cy = y + headerH + 2 + (rows.y(i) + .5f) * rowH;
             float keyW = Mth.clamp(row.keyW(), 12, cardW - 40);
-            float ra = alpha * rowAlphas[i];
+            float ra = alpha * rows.alpha(i);
             String name = ctx.truncateText(row.name(), cardW - 2 * pad - keyW - 6, textSize, false);
-            ctx.drawText(name, x + pad - (1 - rowAlphas[i]) * 3, cy - ctx.lineHeight(textSize) / 2, textSize,
+            ctx.drawText(name, x + pad - (1 - rows.alpha(i)) * 3, cy - ctx.lineHeight(textSize) / 2, textSize,
                     ColorUtil.scaleAlpha(scheme.onSurface(), ra));
             String key = ctx.truncateText(row.key(), keyW - 4, keySize, true);
             ctx.drawCenteredText(key, right - keyW / 2, cy, keySize,
@@ -2398,7 +2406,6 @@ public final class InterfaceModule extends Module {
         hudSurface(ctx, scheme, x, y, cardW, cardH, radius, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
 
         // Update 3 EQ spring animations once per frame so cover fallback & top-right EQ don't fight
-        float[] eqVals = new float[3];
         for (int b = 0; b < 3; b++) {
             float targetLvl = playing ? 0.35f + 0.65f * ((float) Math.sin(now / 140.0 + b * 1.6) * 0.5f + 0.5f) : 0.22f;
             mediaEqAnims[b].setTarget(targetLvl);
@@ -2792,10 +2799,12 @@ public final class InterfaceModule extends Module {
     }
 
     private static String formatMediaTime(long ms) {
-        long sec = Math.max(0L, ms / 1000L);
-        long m = sec / 60L;
-        long s = sec % 60L;
-        return String.format(Locale.ROOT, "%d:%02d", m, s);
+        return minutesAndSeconds(Math.max(0L, ms / 1000L));
+    }
+
+    private static String minutesAndSeconds(long seconds) {
+        long remainder = seconds % 60;
+        return (seconds / 60) + (remainder < 10 ? ":0" : ":") + remainder;
     }
 
     private static String armorSlotName(EquipmentSlot slot) {

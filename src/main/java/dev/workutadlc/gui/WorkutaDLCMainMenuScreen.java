@@ -11,6 +11,7 @@ import dev.workutadlc.render.GlowBatchRenderState;
 import dev.workutadlc.render.PulseDrawContext;
 import dev.workutadlc.render.PulseIcon;
 import dev.workutadlc.render.ThemeEmblemRenderer;
+import dev.workutadlc.render.anim.Motion;
 import dev.workutadlc.render.anim.RippleEffect;
 import dev.workutadlc.render.anim.SpringAnimation;
 import dev.workutadlc.theme.M3ColorScheme;
@@ -67,7 +68,11 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     private MenuFrame.Transform transform = MenuFrame.Transform.centered(0, 0, 1, 0);
     private long lastFrameNanos;
+    private final PulseDrawContext.Buffers drawBuffers = new PulseDrawContext.Buffers();
     private float ambientTime;
+    private final SpringAnimation lookX = new SpringAnimation(0, SpringAnimation.SPATIAL_SLOW);
+    private final SpringAnimation lookY = new SpringAnimation(0, SpringAnimation.SPATIAL_SLOW);
+    private final SpringAnimation languageReveal = new SpringAnimation(1, SpringAnimation.EFFECTS_DEFAULT);
     private final NightBackdrop sky = new NightBackdrop();
     private float loadingProgress = -1;
 
@@ -78,7 +83,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     public void drawLoadingEmblem(GuiGraphicsExtractor g, float progress) {
         M3ThemeManager theme = M3ThemeManager.getInstance();
-        PulseDrawContext ctx = new PulseDrawContext(g, theme.getEffectiveDpiScale());
+        PulseDrawContext ctx = new PulseDrawContext(g, theme.getEffectiveDpiScale(), drawBuffers);
         float w = ctx.getLogicalWidth(), h = ctx.getLogicalHeight();
         float t = MenuLoading.ease((progress - .1f) / .86f);
         // Use the same anchor throughout the handoff from the loading overlay.
@@ -115,6 +120,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     @Override
     public void removed() {
         if (nicknameOpen) closeNick();
+        nicknameEnter.snapTo(0);
+        displayedProxy = "";
         MenuMusicPlayer.getInstance().stop();
         // A child screen can retain and reuse this title screen instance.
         ripples.clear();
@@ -155,7 +162,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float alpha = Mth.clamp(open, 0.0f, 1.0f);
 
         float dpiScale = theme.getEffectiveDpiScale();
-        PulseDrawContext ctx = new PulseDrawContext(extractor, dpiScale);
+        PulseDrawContext ctx = new PulseDrawContext(extractor, dpiScale, drawBuffers);
         float lw = ctx.getLogicalWidth();
         float lh = ctx.getLogicalHeight();
 
@@ -173,15 +180,23 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
 
         float cardW = WIDTH, cardH = HEIGHT;
-        float fit = Math.min(.88f, Math.min((lw - 16) / cardW, (lh - 16) / cardH));
+        float fit = Math.max(.01f, Math.min(.88f, Math.min((lw - 16) / cardW, (lh - 16) / cardH)));
         float cx = (lw - cardW) * 0.5f;
         float cy = (lh - cardH) * 0.5f;
         float heroW = RAIL;
 
         transform = new MenuFrame.Transform(lw/2, lh/2, fit * (.96f + .04f * Math.min(open, 1)), (1-open)*10);
         float pointerX = transform.localX(mouseX), pointerY = transform.localY(mouseY);
-        float mx = nicknameOpen ? -10000 : pointerX;
-        float my = nicknameOpen ? -10000 : pointerY;
+        float dialog = nicknameEnter.update(dt);
+        boolean blocked = nicknameOpen || dialog > .02f;
+        float mx = blocked ? -10000 : pointerX;
+        float my = blocked ? -10000 : pointerY;
+        boolean inside = mx >= cx && mx <= cx + cardW && my >= cy && my <= cy + cardH;
+        lookX.setTarget(inside ? 2 * (mx - cx) / cardW - 1 : 0);
+        lookY.setTarget(inside ? 2 * (my - cy) / cardH - 1 : 0);
+        float dx = lookX.update(dt), dy = lookY.update(dt);
+        float translation = languageReveal.update(dt);
+        float copyAlpha = alpha * (.58f + .42f * translation);
         transform.push(ctx);
 
         boolean en = PulseLocalization.isEnglish();
@@ -206,13 +221,18 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float brand = MenuLoading.ease(enter/.86f);
         float focus = updateHover("logo", Math.abs(mx-brandCx)<63 && Math.abs(my-cy-LOGO_Y)<63, dt);
         float logoY = cy + LOGO_Y;
-        drawOrbit(ctx,brandCx,logoY,focus,alpha*brand);
+        drawOrbit(ctx,brandCx+dx*1.7f,logoY+dy*1.3f,focus,alpha*brand);
         if (!revealing) {
             float floatY = (float)Math.sin(ambientTime*1.35f)*1.6f - focus*2;
-            ThemeEmblemRenderer.drawW(ctx,scheme,brandCx,logoY+floatY,LOGO_SIZE+4*focus,alpha);
+            ThemeEmblemRenderer.drawW(ctx,scheme,brandCx+dx*4,logoY+floatY+dy*3,LOGO_SIZE+4*focus,alpha);
         }
         ctx.drawCenteredText("WorkutaDLC",brandCx,cy+184+(1-brand)*5,21,ColorUtil.scaleAlpha(text,brand),true);
-        ctx.drawCenteredText("F A B R I C    /    2 6 . 3",brandCx,cy+212,9,ColorUtil.scaleAlpha(0xffa3afbf,alpha*brand),false);
+        float rule = (27 + 9 * focus) * brand;
+        int silver = ColorUtil.scaleAlpha(0xffb5c7e4, alpha * brand * (.36f + .38f * focus));
+        ctx.fillPill(brandCx-rule-6,cy+209,rule,.8f,silver);
+        ctx.fillPill(brandCx+6,cy+209,rule,.8f,silver);
+        ctx.fillQuad(brandCx,cy+207,silver, brandCx+2.4f,cy+209.4f,silver,
+                brandCx,cy+211.8f,silver, brandCx-2.4f,cy+209.4f,silver);
         float chipX=cx+15,chipW=heroW-30,chipH=29;
         float langY=cy+cardH-47;
         float bgmY=langY-34;
@@ -232,6 +252,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         renderChip(ctx, scheme, "chip:lang", langLabel, PulseIcon.LANGUAGE, chipX, langY, chipW, chipH,
                 false, mx, my, alpha*foot, dt, () -> {
                     PulseLocalization.toggleLanguage();
+                    languageReveal.snapTo(0);
+                    languageReveal.setTarget(1);
                     playUiClick();
                     addRipple(mx, my, chipX, langY, chipW, chipH, chipH * 0.5f, scheme.secondary());
                 });
@@ -239,7 +261,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         // Right Action Panel
         float rx = cx + heroW + 24.0f;
         float rw = cardW - heroW - 48.0f;
-        ctx.drawBoldText(en ? "Play" : "Играть",rx,cy+23,21,text);
+        ctx.drawBoldText(en ? "Play" : "Играть",rx+4*(1-translation),cy+23,21,
+                ColorUtil.scaleAlpha(scheme.onSurface(),copyAlpha));
         String profile = this.minecraft.getUser().getName();
         float nameW = Math.min(115,ctx.measureText(profile,10));
         ctx.drawIcon(PulseIcon.PLAYER,rx+rw-nameW-14,cy+37,13,muted);
@@ -247,8 +270,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
         if (!GameProxy.input().isEmpty()) {
             float left = rx+rw-nameW-87;
-            ctx.fillRoundedRect(left,cy+27,55,20,7,0xff203b38);
-            ctx.drawCenteredText("SOCKS5",left+27.5f,cy+37,8.5f,0xff8fe7ce,true);
+            ctx.fillRoundedRect(left,cy+27,55,20,7,ColorUtil.scaleAlpha(0xff203b38,alpha));
+            ctx.drawCenteredText("SOCKS5",left+27.5f,cy+37,8.5f,ColorUtil.scaleAlpha(0xff8fe7ce,alpha),true);
         }
 
         float heroBtnY = cy + 66;
@@ -314,7 +337,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                         proxyError = false;
                         selectedNick = true;
                         nicknameOpen = true;
-                        nicknameEnter.snapTo(0);
+                        refreshProxyLabel();
+                        altFocus.snapTo(0);
                         nicknameEnter.setTarget(1);
                         minecraft.onTextInputFocusChange(this,true);
                         hitRects.clear();
@@ -339,7 +363,11 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 r.render(ctx);
             }
         }
-        if (nicknameOpen) renderNickname(ctx,lw/2,lh/2,pointerX,pointerY,dt,en);
+        if (blocked) {
+            hitRects.clear();
+            renderNickname(ctx,lw/2,lh/2,pointerX,pointerY,dt,en,dialog);
+            if (!nicknameOpen || dialog < .24f) hitRects.clear();
+        } else displayedProxy = "";
         ctx.popTransform();
 
     }
@@ -370,24 +398,45 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     private void landscape(PulseDrawContext ctx, float x, float y, float width, int ink,
                            float hv, float alpha, boolean night) {
+        // The far sky and the near ridge move at different depths. Keep the
+        // outside vertices fixed so neither silhouette escapes the rounded card.
+        float dx = lookX.getValue(), dy = lookY.getValue();
+        float reveal = Motion.smooth(alpha);
+        float sunX = x + width * (night ? .63f : .54f) - 3 * dx;
+        float sunY = y + (night ? 22 : 31) - 3 * hv + 8 * (1 - reveal) - 2 * dy;
+        int lightColor = night ? 0xffc5dbff : 0xffffffff;
+        ctx.beginGlowBatch();
+        ctx.drawGlowOrb(sunX,sunY,27,ColorUtil.scaleAlpha(lightColor,(night?.20f:.72f)*alpha),2.15f);
+        ctx.endGlowBatch();
+        ctx.beginSdfBatch();
+        if (night) {
+            ctx.fillCircle(sunX,sunY,6.8f,ColorUtil.scaleAlpha(lightColor,.92f*alpha));
+            ctx.fillCircle(sunX+2.6f,sunY-2,5.7f,ColorUtil.scaleAlpha(ColorUtil.lerp(0xff292f3a,0xff3d485c,hv),alpha));
+        } else {
+            ctx.fillCircle(sunX,sunY,10,ColorUtil.scaleAlpha(0xffffffff,.98f*alpha));
+            ctx.strokeCircle(sunX,sunY,13+1.8f*hv,.65f,ColorUtil.scaleAlpha(0xffa4b8d8,.44f*alpha));
+        }
         for(int i=0;i<13;i++) {
-            float px=x+9+(i*53)%(int)(width-18);
-            float py=y+10+(i*29)%40;
+            float px=x+9+(i*53)%(int)(width-18)-dx*(i%3);
+            float py=y+10+(i*29)%40-dy*(i%3);
             float light=.30f+.16f*(float)Math.sin(ambientTime*1.4f+i*5);
             ctx.fillCircle(px,py,i%4==0?1.05f:.64f,ColorUtil.scaleAlpha(ink,light*alpha));
         }
+        ctx.endSdfBatch();
         int haze = ColorUtil.scaleAlpha(ink,0);
         ctx.beginMeshBatch();
         for (int k=0;k<RIDGES.length;k++) {
             int[] heights=RIDGES[k];
-            float base=y+73-k*hv*1.35f;
+            float base=y+73-k*hv*1.35f+dy*(k+1)*.64f+(1-reveal)*(k+1)*2;
+            float parallax=dx*(k+1)*1.75f;
             float step=width/(heights.length-1);
             int color=ColorUtil.scaleAlpha(ink,alpha*(.13f+k*.042f+hv*.09f));
             for (int j=0;j<heights.length-1;j++) {
                 int i=night?j:heights.length-1-j, next=i+(night?1:-1);
-                float left=x+j*step;
-                ctx.fillQuad(left,base-heights[i],color, left+step,base-heights[next],color,
-                        left+step,y+78,haze, left,y+78,haze);
+                float left=x+j*step+(j==0 ? 0 : parallax);
+                float right=x+(j+1)*step+(j==heights.length-2 ? 0 : parallax);
+                ctx.fillQuad(left,base-heights[i],color, right,base-heights[next],color,
+                        right,y+78,haze, left,y+78,haze);
             }
         }
         ctx.endMeshBatch();
@@ -413,8 +462,11 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         landscape(ctx,x,yy,w,accent,hv,alpha,!primaryStyle);
         ctx.fillRoundedRect(x+14,yy+14,36,36,11,ColorUtil.scaleAlpha(primaryStyle?0xfffdfefe:0xff1a1e26,.93f*alpha));
         ctx.drawIcon(icon,x+32,yy+32,21+2*hv,ColorUtil.scaleAlpha(accent,alpha));
-        ctx.drawBoldText(title,x+15,yy+79,14,ColorUtil.scaleAlpha(accent,alpha));
-        ctx.drawText(subtitle,x+15,yy+104,10.5f,ColorUtil.scaleAlpha(primaryStyle?0xff465166:0xffb3becf,alpha));
+        float copy = languageReveal.getValue();
+        float copyX = x + 15 + 2*hv + 4*(1-copy);
+        float fade = alpha * (.54f + .46f * copy);
+        ctx.drawBoldText(title,copyX,yy+79,14,ColorUtil.scaleAlpha(accent,fade));
+        ctx.drawText(subtitle,copyX,yy+104,10.5f,ColorUtil.scaleAlpha(primaryStyle?0xff465166:0xffb3becf,fade));
         float ax=x+w-18+2*hv,ay=yy+24-2*hv;
         int ink=ColorUtil.scaleAlpha(accent,alpha*(.77f+.23f*hv));
         ctx.drawLine(ax-8,ay,ax,ay,1.3f,ink);
@@ -475,9 +527,13 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.strokeRoundedRect(x,y,w,h,radius,.65f, ColorUtil.scaleAlpha(0xffd5e6ff, alpha*(.08f+.16f*hovT)));
         int accent = ColorUtil.scaleAlpha(toneKind == 3 ? ripCol
                 : ColorUtil.lerp(scheme.onSurfaceVariant(),ripCol,hovT),alpha);
+        if (hovT > .01f) {
+            ctx.fillPill(x+2,y+h/2-7*hovT,2,14*hovT,ColorUtil.scaleAlpha(accent,.8f*hovT));
+        }
         ctx.drawIcon(icon, x + 17, y + h / 2, 13 + hovT, accent);
         float textSize = w < 150 ? 9 : 11.5f;
-        MenuFrame.label(ctx, ctx.truncateText(label,w-53,textSize,false),x + 30 + 1.5f*hovT,y+h/2,textSize,fg);
+        MenuFrame.label(ctx, ctx.truncateText(label,w-53,textSize,false),x+30+1.5f*hovT+3*(1-languageReveal.getValue()),
+                y+h/2,textSize,ColorUtil.scaleAlpha(fg,.58f+.42f*languageReveal.getValue()));
         float ax = x + w - 14 + 2.5f*hovT;
         ctx.drawLine(ax-3,y+h/2-3,ax,y+h/2,1.2f,accent);
         ctx.drawLine(ax,y+h/2,ax-3,y+h/2+3,1.2f,accent);
@@ -518,16 +574,25 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 }
             }
         }
-        return nicknameOpen || super.mouseClicked(event, doubled);
+        return nicknameOpen || nicknameEnter.getValue() > .02f || super.mouseClicked(event, doubled);
     }
 
     private final SpringAnimation nicknameEnter = new SpringAnimation(0,SpringAnimation.EFFECTS_DEFAULT);
-    private String nick = "", proxyText = "";
+    private final SpringAnimation altFocus = new SpringAnimation(0,SpringAnimation.EFFECTS_FAST);
+    private final SpringAnimation nickReveal = new SpringAnimation(1,SpringAnimation.EFFECTS_FAST);
+    private final SpringAnimation altError = new SpringAnimation(0,SpringAnimation.EFFECTS_DEFAULT);
+    private String nick = "", proxyText = "", displayedProxy = "";
     private boolean nicknameOpen, selectedNick, proxyFocus, proxyError;
     private java.util.concurrent.CompletableFuture<GameProxy> resolving;
 
+    private void refreshProxyLabel() {
+        String masked = GameProxy.masked(proxyText);
+        displayedProxy = masked.substring(Math.max(0, masked.length()-64));
+    }
+
     private void closeNick() {
         nicknameOpen = false;
+        nicknameEnter.setTarget(0);
         resolving = null;
         proxyText = "";
         hitRects.clear();
@@ -568,6 +633,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         if (proxyFocus) {
             if (next.length()>768 || !next.matches("[ -~]+")) return;
             proxyText = next;
+            refreshProxyLabel();
             proxyError = false;
         } else {
             if (!next.matches("[A-Za-z0-9_]{1,16}")) return;
@@ -582,62 +648,101 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         return true;
     }
 
-    private void altButton(PulseDrawContext c, String label, float x, float y, float w,
-                           float mx, float my, float dt, boolean primary, Runnable action) {
-        float focus = updateHover("alt:"+label,mx>=x && mx<x+w && my>=y && my<y+28,dt);
-        c.fillRoundedRect(x,y-focus,w,28,8,primary ? 0xfff0f3ff : ColorUtil.lerp(0xff292d36,0xff404753,focus));
-        c.drawCenteredText(label,x+w/2,y+14-focus,10,primary ? 0xff11131a : 0xfff4f6ff,true);
-        hitRects.add(new HitRect(x,y,w,28,()->{ if (resolving==null) {playUiClick(); action.run();} }));
+    private void altButton(PulseDrawContext c, String key, String label, float x, float y, float w,
+                           float mx, float my, float dt, float a, boolean primary, Runnable action) {
+        boolean enabled = resolving == null && (!primary || SessionNickname.valid(nick));
+        float focus = updateHover(key,enabled && mx>=x && mx<x+w && my>=y && my<y+28,dt);
+        int background = primary ? ColorUtil.lerp(0xffdae5fd,0xfff5f8ff,focus)
+                : ColorUtil.lerp(0xff292d36,0xff404753,focus);
+        int ink = primary ? 0xff11131a : 0xfff4f6ff;
+        if (!enabled && resolving == null) a *= .42f;
+        c.fillRoundedRect(x,y-focus,w,28,8,ColorUtil.scaleAlpha(background,a));
+        if (primary && resolving != null) {
+            c.fillRingSector(x+w/2,y+14,5,6.5f,(ambientTime*290)%360,118,1,ColorUtil.scaleAlpha(ink,a));
+        } else {
+            c.drawCenteredText(label,x+w/2,y+14-focus,10,ColorUtil.scaleAlpha(ink,a),true);
+        }
+        if (enabled) hitRects.add(new HitRect(x,y,w,28,()->{
+            if (resolving == null) { playUiClick(); action.run(); }
+        }));
     }
 
-    private void altField(PulseDrawContext c, float x, float y, float w, boolean proxy) {
-        boolean focus = proxyFocus == proxy;
-        String value = proxy ? GameProxy.masked(proxyText) : nick;
+    private void altField(PulseDrawContext c, float x, float y, float w, boolean proxy, float focus, float a) {
+        boolean active = proxyFocus == proxy;
+        String value = proxy ? displayedProxy : nick;
         boolean empty = value.isEmpty();
         if (empty) value = proxy ? "host:port  /  host:port:user:password" : "3–16  ·  A–Z  a–z  0–9  _";
-        c.fillRoundedRect(x,y,w,28,8,0xff101218);
-        c.strokeRoundedRect(x,y,w,28,8,1,focus ? 0xffa5c5fc : 0xff343844);
-        if (value.length() > 64) value = value.substring(value.length()-64);
-        while (value.length()>1 && c.measureText(value,10)>w-24) value=value.substring(1);
-        float len = empty ? 0 : c.measureText(value,10);
-        if (focus && selectedNick && len>0) c.fillRoundedRect(x+8,y+6,len+4,16,3,0xff354b69);
-        MenuFrame.label(c,value,x+10,y+14,10,empty?0xff81889b:0xfff4f6ff);
-        if (focus && (!selectedNick || empty) && System.currentTimeMillis()%1000<530)
-            c.fillRect(x+11+len,y+7,1,14,0xffe6edff);
-        hitRects.add(new HitRect(x,y,w,28,()->{proxyFocus=proxy; selectedNick=true;}));
+        c.fillRoundedRect(x,y,w,28,8,ColorUtil.scaleAlpha(0xff101218,a));
+        int edge = ColorUtil.lerp(0xff343844,0xffa5c5fc,focus);
+        if (proxy == proxyError) edge = ColorUtil.lerp(edge,0xffff9292,altError.getValue());
+        c.strokeRoundedRect(x,y,w,28,8,1,ColorUtil.scaleAlpha(edge,a));
+        if (focus>.01f) c.fillPill(x+w/2-(w-20)*focus/2,y+27,(w-20)*focus,1,ColorUtil.scaleAlpha(edge,focus*a));
+        float length = empty ? 0 : c.measureText(value,10);
+        float visible = Math.min(w-24,length);
+        float offset = proxy ? 0 : 3*(1-nickReveal.getValue());
+        if (active && selectedNick && visible>0)
+            c.fillRoundedRect(x+8,y+6,visible+4,16,3,ColorUtil.scaleAlpha(0xff354b69,focus*a));
+        // Scroll to the caret without repeatedly slicing and measuring long addresses.
+        if (length > visible) c.pushScissor(x+10,y,w-22,28);
+        MenuFrame.label(c,value,x+10+visible-length,y+14+offset,10,
+                ColorUtil.scaleAlpha(empty?0xff81889b:0xfff4f6ff,a*(1-offset*.15f)));
+        if (length > visible) c.popScissor();
+        if (active && (!selectedNick || empty) && resolving==null) {
+            float blink = Motion.smooth(.5f+.8f*(float)Math.sin(ambientTime*6.2f));
+            c.fillRect(x+11+visible,y+7,1,14,ColorUtil.scaleAlpha(0xffe6edff,blink*a));
+        }
+        if (resolving == null) hitRects.add(new HitRect(x,y,w,28,()->{proxyFocus=proxy; selectedNick=true;}));
     }
 
-    private void renderNickname(PulseDrawContext c,float cx,float cy,float mx,float my,float dt,boolean en) {
-        hitRects.clear();
-        float t = nicknameEnter.update(dt);
-        float x = cx-184, y = cy-125+10*(1-t);
-        c.fillRoundedRect(cx-WIDTH/2,cy-HEIGHT/2,WIDTH,HEIGHT,22,ColorUtil.scaleAlpha(0xff040508,.78f*t));
-        c.drawElevationShadow(x,y,368,250,16,4,0x99000000);
-        c.fillRoundedRectGradientV(x,y,368,250,16,0xff20232b,0xff15171d);
-        c.strokeRoundedRect(x,y,368,250,16,.8f,0xff414550);
-        c.drawIcon(PulseIcon.PLAYER,x+24,y+22,15,0xffaecbff);
-        c.drawBoldText("Alt Manager",x+39,y+12,15,0xfff5f7ff);
-        c.drawIcon(PulseIcon.CLOSE,x+345,y+21,13,0xffd5d9e3);
+    private void changeNick(String name) {
+        nick = name;
+        proxyFocus = false;
+        selectedNick = true;
+        nickReveal.snapTo(0);
+        nickReveal.setTarget(1);
+    }
+
+    private void renderNickname(PulseDrawContext c,float cx,float cy,float mx,float my,float dt,boolean en,float t) {
+        if (t <= .01f) return;
+        float x = cx-184, y = cy-125+13*(1-t);
+        float a = Motion.smooth(t);
+        c.fillRoundedRect(cx-WIDTH/2,cy-HEIGHT/2,WIDTH,HEIGHT,22,ColorUtil.scaleAlpha(0xff040508,.80f*t));
+        c.drawElevationShadow(x,y,368,250,16,4,ColorUtil.scaleAlpha(0x99000000,a));
+        c.fillRoundedRectGradientV(x,y,368,250,16,ColorUtil.scaleAlpha(0xff20232b,a),ColorUtil.scaleAlpha(0xff15171d,a));
+        c.strokeRoundedRect(x,y,368,250,16,.8f,ColorUtil.scaleAlpha(0xff465164,a));
+        c.drawIcon(PulseIcon.PLAYER,x+24,y+22,13+2*t,ColorUtil.scaleAlpha(0xffaecbff,a));
+        c.drawBoldText("Alt Manager",x+39,y+12,15,ColorUtil.scaleAlpha(0xfff5f7ff,a));
+        float close = updateHover("alt:close",Math.abs(mx-x-345)<15 && Math.abs(my-y-21)<15,dt);
+        if (close>.01f) c.fillCircle(x+345,y+21,11*close,ColorUtil.scaleAlpha(0xffafcaff,a*.14f*close));
+        c.drawIcon(PulseIcon.CLOSE,x+345,y+21,12+close,ColorUtil.scaleAlpha(0xffd5d9e3,a));
         hitRects.add(new HitRect(x+330,y+6,30,30,this::closeNick));
+        boolean valid = SessionNickname.valid(nick);
+        altFocus.setTarget(proxyFocus ? 1 : 0);
+        altError.setTarget(proxyError || !valid ? 1 : 0);
+        float error = altError.update(dt);
+        float focus = altFocus.update(dt);
+        nickReveal.update(dt);
+        float first = Motion.stagger(t,.10f), second = Motion.stagger(t,.22f), last = Motion.stagger(t,.32f);
+        float row = y + 4*(1-first);
         int muted=0xffadb4c6;
-        MenuFrame.label(c,en?"Session nickname":"Ник на этот запуск",x+18,y+52,10,muted);
-        altField(c,x+18,y+64,212,false);
-        altButton(c,en?"Random":"Случайный",x+238,y+64,112,mx,my,dt,false,()->{
-            nick=SessionNickname.generate(java.util.concurrent.ThreadLocalRandom.current(),nick);
-            proxyFocus=false; selectedNick=true;
+        MenuFrame.label(c,en?"Session nickname":"Ник на этот запуск",x+18,row+52,10,ColorUtil.scaleAlpha(muted,first));
+        altField(c,x+18,row+64,212,false,1-focus,first);
+        altButton(c,"alt:random",en?"Random":"Случайный",x+238,row+64,112,mx,my,dt,first,false,
+                ()->changeNick(SessionNickname.generate(java.util.concurrent.ThreadLocalRandom.current(),nick)));
+        row = y + 5*(1-second);
+        MenuFrame.label(c,"SOCKS5  ·  "+(en?"optional":"необязательно"),x+18,row+111,10,ColorUtil.scaleAlpha(muted,second));
+        altField(c,x+18,row+123,270,true,focus,second);
+        altButton(c,"alt:clear",en?"Clear":"Убрать",x+296,row+123,54,mx,my,dt,second,false,()->{
+            proxyText=""; refreshProxyLabel(); proxyError=false;
         });
-        MenuFrame.label(c,"SOCKS5  ·  "+(en?"optional":"необязательно"),x+18,y+111,10,muted);
-        altField(c,x+18,y+123,270,true);
-        altButton(c,en?"Clear":"Убрать",x+296,y+123,54,mx,my,dt,false,()->{proxyText="";proxyError=false;});
-        boolean valid=SessionNickname.valid(nick);
         String hint=proxyError ? (en?"Check proxy address and port":"Проверь адрес и порт прокси")
                 : !valid ? (en?"Use 3–16 letters, numbers or _":"Введи 3–16 латинских букв, цифр или _")
                 : (en?"Offline names only. Proxy settings last until exit.":"Ник для офлайн-игры. Прокси действует до выхода.");
-        MenuFrame.label(c,hint,x+18,y+174,9,proxyError||!valid?0xffff9292:muted);
-        altButton(c,en?"Original name":"Исходный ник",x+18,y+202,133,mx,my,dt,false,()->{
-            nick=SessionNickname.original(minecraft.getUser()); proxyFocus=false; selectedNick=true;
-        });
-        altButton(c,resolving!=null?"...":en?"Apply":"Применить",x+160,y+202,190,mx,my,dt,valid,this::submitNick);
+        row = y + 6*(1-last);
+        MenuFrame.label(c,hint,x+18,row+174,9,ColorUtil.scaleAlpha(ColorUtil.lerp(muted,0xffff9292,error),last));
+        altButton(c,"alt:original",en?"Original name":"Исходный ник",x+18,row+202,133,mx,my,dt,last,false,
+                ()->changeNick(SessionNickname.original(minecraft.getUser())));
+        altButton(c,"alt:apply",en?"Apply":"Применить",x+160,row+202,190,mx,my,dt,last,true,this::submitNick);
     }
 
     @Override
@@ -654,6 +759,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             else if (key == InputConstants.KEY_BACKSPACE || (selectedNick && key == InputConstants.KEY_DELETE)) {
                 if (proxyFocus) {
                     proxyText = MenuSearch.backspace(proxyText,selectedNick || event.hasControlDown());
+                    refreshProxyLabel();
                     proxyError = false;
                 } else nick = MenuSearch.backspace(nick,selectedNick || event.hasControlDown());
                 selectedNick = false;

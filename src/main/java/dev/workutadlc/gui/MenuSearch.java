@@ -41,6 +41,19 @@ final class MenuSearch {
         return true;
     }
 
+    static String visibleSuffix(String value, float width, java.util.function.ToDoubleFunction<String> measure) {
+        if (value.isEmpty() || width <= 0) return "";
+        if (measure.applyAsDouble(value) <= width) return value;
+        int lo = 1, hi = value.codePointCount(0,value.length());
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            String suffix = value.substring(value.offsetByCodePoints(0,mid));
+            if (measure.applyAsDouble(suffix) <= width) hi = mid;
+            else lo = mid+1;
+        }
+        return value.substring(value.offsetByCodePoints(0,lo));
+    }
+
     static String backspace(String text, boolean all) {
         return all || text.isEmpty() ? "" : text.substring(0,text.offsetByCodePoints(text.length(),-1));
     }

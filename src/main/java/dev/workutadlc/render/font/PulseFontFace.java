@@ -260,6 +260,9 @@ public final class PulseFontFace implements AutoCloseable {
         return new ArrayList<>(set);
     }
 
+    // Like the atlas, this scratch builder is used only during render extraction.
+    private final TextBatchRenderState.Builder line = new TextBatchRenderState.Builder(32);
+
     private Glyph resolveFallback() {
         Glyph fallback = latinGlyphs['?'];
         if (fallback == null) {
@@ -310,35 +313,26 @@ public final class PulseFontFace implements AutoCloseable {
         float scale = logicalSize / bakedPixelSize;
         Glyph fallback = resolveFallback();
         float total = 0.0f;
-        int len = text.length();
-        for (int i = 0; i < len; i++) {
+        for (int i = 0; i < text.length(); i++) {
             Glyph g = lookupGlyph(text.charAt(i), fallback);
-            if (g != null) {
-                total += g.advance() * scale;
+            if (g == null) continue;
+            float advance = g.advance() * scale;
+            if (total + advance > maxWidth) {
+                Glyph dots = lookupGlyph('…', fallback);
+                float dotWidth = dots == null ? 0 : dots.advance() * scale;
+                if (dotWidth >= maxWidth) return "";
+                // Only backtrack the few glyphs needed to make room for the ellipsis.
+                int end = i;
+                while (end > 0 && total + dotWidth > maxWidth + 1e-4f) {
+                    Glyph tail = lookupGlyph(text.charAt(--end), fallback);
+                    if (tail != null) total -= tail.advance() * scale;
+                }
+                if (end > 0 && Character.isSurrogatePair(text.charAt(end - 1), text.charAt(end))) end--;
+                return text.substring(0, end) + "…";
             }
+            total += advance;
         }
-        if (total <= maxWidth) {
-            return text;
-        }
-        String ellipsis = "…";
-        Glyph ellGlyph = lookupGlyph('…', fallback);
-        float ellipsisW = ellGlyph != null ? ellGlyph.advance() * scale : measureWidth(ellipsis, logicalSize);
-        if (ellipsisW >= maxWidth) {
-            return "";
-        }
-        float limit = maxWidth - ellipsisW;
-        float acc = 0.0f;
-        int end = 0;
-        for (int i = 0; i < len; i++) {
-            Glyph g = lookupGlyph(text.charAt(i), fallback);
-            float adv = g != null ? g.advance() * scale : 0.0f;
-            if (acc + adv > limit + 1e-4f) {
-                break;
-            }
-            acc += adv;
-            end = i + 1;
-        }
-        return text.substring(0, end) + ellipsis;
+        return text;
     }
 
     public TextureSetup getTextureSetup() {
@@ -391,7 +385,9 @@ public final class PulseFontFace implements AutoCloseable {
         if (closed || text == null || text.isEmpty() || ((color >>> 24) & 0xFF) == 0) {
             return;
         }
-        TextBatchRenderState.Builder builder = new TextBatchRenderState.Builder(text.length());
+        // Keep very long user-provided lines out of the retained buffer.
+        TextBatchRenderState.Builder builder = text.length() <= 512 ? line : new TextBatchRenderState.Builder(text.length());
+        builder.reset();
         appendQuads(builder, text, x, y, logicalSize, color);
         TextBatchRenderState batch = builder.build(pose, textureSetup, scissorArea);
         if (batch != null) {

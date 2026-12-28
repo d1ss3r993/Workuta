@@ -4,6 +4,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MenuSearchTest {
+    @Test void suffixFitsWithoutSplittingUnicodeOrRemeasuringEveryCharacter() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        String text = "я".repeat(400) + "🌍ok";
+        assertEquals("🌍ok", MenuSearch.visibleSuffix(text, 3, value -> {
+            calls.incrementAndGet();
+            return value.codePointCount(0,value.length());
+        }));
+        assertTrue(calls.get() <= 11);
+        assertEquals("", MenuSearch.visibleSuffix("wide", .5f, String::length));
+        assertEquals("ok", MenuSearch.visibleSuffix("ok", 2, String::length));
+    }
+
     @Test void matchesMultipleWordsAndKeyboardLayout() {
         assertTrue(new MenuSearch("  hud  visual ").matches("Visuals  Target_HUD"));
         assertTrue(new MenuSearch("bynthatqc").matches("Интерфейс"));

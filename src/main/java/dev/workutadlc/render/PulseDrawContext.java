@@ -50,26 +50,48 @@ public final class PulseDrawContext {
     private final Deque<Matrix3x2f> poseStack = new ArrayDeque<>();
     private final Deque<ScreenRectangle> scissorStack = new ArrayDeque<>();
 
+    /**
+     * Owned by one screen or HUD pass, never shared with a nested screen. Only
+     * primitive scratch arrays survive the frame. Each build() copies the used
+     * range before handing the draw call to Minecraft's deferred renderer.
+     */
+    public static final class Buffers {
+        private final SdfBatchRenderState.Builder rects = new SdfBatchRenderState.Builder(16);
+        private final TextBatchRenderState.Builder text = new TextBatchRenderState.Builder(32);
+        private final TextBatchRenderState.Builder symbols = new TextBatchRenderState.Builder(32);
+        private final QuadMeshRenderState.Builder mesh = new QuadMeshRenderState.Builder(64);
+        private final GlowBatchRenderState.Builder glow = new GlowBatchRenderState.Builder(64);
+    }
+
     private boolean sdfBatchActive;
-    private final SdfBatchRenderState.Builder sdfBatchBuilder = new SdfBatchRenderState.Builder(16);
+    private final SdfBatchRenderState.Builder sdfBatchBuilder;
     private boolean textBatchActive;
     private TextureSetup textBatchTexture;
-    private final TextBatchRenderState.Builder textBatchBuilder = new TextBatchRenderState.Builder(32);
+    private final TextBatchRenderState.Builder textBatchBuilder;
     private static final Identifier SYMBOLS = Identifier.fromNamespaceAndPath("workutadlc", "textures/gui/symbols.png");
     // Scoped to this frame's context so resource reloads never keep an obsolete texture view.
     private TextureSetup symbols;
-    private TextBatchRenderState.Builder symbolQuads;
+    private final TextBatchRenderState.Builder symbolQuads;
     private boolean batchingRows;
     private boolean meshBatchActive;
     private RenderPipeline meshBatchPipeline = RenderPipelines.GUI;
-    private final QuadMeshRenderState.Builder meshBatchBuilder = new QuadMeshRenderState.Builder(64);
+    private final QuadMeshRenderState.Builder meshBatchBuilder;
     private boolean glowBatchActive;
-    private final GlowBatchRenderState.Builder glowBatchBuilder = new GlowBatchRenderState.Builder(64);
+    private final GlowBatchRenderState.Builder glowBatchBuilder;
     private boolean cameraCached;
     private Vec3 cachedCamPos;
     private final Matrix4f cachedViewProj = new Matrix4f();
 
     public PulseDrawContext(GuiGraphicsExtractor extractor, float dpiScale) {
+        this(extractor, dpiScale, new Buffers());
+    }
+
+    public PulseDrawContext(GuiGraphicsExtractor extractor, float dpiScale, Buffers buffers) {
+        (sdfBatchBuilder = buffers.rects).reset();
+        (textBatchBuilder = buffers.text).reset();
+        (symbolQuads = buffers.symbols).reset();
+        (meshBatchBuilder = buffers.mesh).reset();
+        (glowBatchBuilder = buffers.glow).reset();
         this.minecraft = Minecraft.getInstance();
         this.extractor = extractor;
         this.guiRenderState = ((GuiGraphicsExtractorAccessor) extractor).pulse$getGuiRenderState();
@@ -781,16 +803,8 @@ public final class PulseDrawContext {
         if (sdfBatchActive) flushSdfBatch();
         if (textBatchActive) flushTextBatch();
         if (meshBatchActive) flushMeshBatch();
-        if (glowBatchActive) {
-            glowBatchBuilder.appendRotated(cx, cy, halfW, halfH, rotRad, argb, mode, softness);
-            return;
-        }
-        GlowBatchRenderState.Builder b = new GlowBatchRenderState.Builder(1);
-        b.appendRotated(cx, cy, halfW, halfH, rotRad, argb, mode, softness);
-        GlowBatchRenderState state = b.build(currentPose, currentScissor());
-        if (state != null) {
-            guiRenderState.addGuiElement(state);
-        }
+        glowBatchBuilder.appendRotated(cx, cy, halfW, halfH, rotRad, argb, mode, softness);
+        if (!glowBatchActive) flushGlowBatch();
     }
 
     public void drawElevationShadow(float x, float y, float w, float h, float radius, int level, int shadowColor) {
@@ -837,16 +851,8 @@ public final class PulseDrawContext {
         if (sdfBatchActive) flushSdfBatch();
         if (textBatchActive) flushTextBatch();
         if (glowBatchActive) flushGlowBatch();
-        if (meshBatchActive) {
-            meshBatchBuilder.appendQuad(x0, y0, c0, x1, y1, c1, x2, y2, c2, x3, y3, c3);
-            return;
-        }
-        QuadMeshRenderState.Builder b = new QuadMeshRenderState.Builder(1);
-        b.appendQuad(x0, y0, c0, x1, y1, c1, x2, y2, c2, x3, y3, c3);
-        QuadMeshRenderState state = b.build(currentPose, currentScissor());
-        if (state != null) {
-            guiRenderState.addGuiElement(state);
-        }
+        meshBatchBuilder.appendQuad(x0, y0, c0, x1, y1, c1, x2, y2, c2, x3, y3, c3);
+        if (!meshBatchActive) flushMeshBatch();
     }
 
     public void fillTriangle(
@@ -860,16 +866,8 @@ public final class PulseDrawContext {
         if (sdfBatchActive) flushSdfBatch();
         if (textBatchActive) flushTextBatch();
         if (glowBatchActive) flushGlowBatch();
-        if (meshBatchActive) {
-            meshBatchBuilder.appendTriangle(x0, y0, c0, x1, y1, c1, x2, y2, c2);
-            return;
-        }
-        QuadMeshRenderState.Builder b = new QuadMeshRenderState.Builder(1);
-        b.appendTriangle(x0, y0, c0, x1, y1, c1, x2, y2, c2);
-        QuadMeshRenderState state = b.build(currentPose, currentScissor());
-        if (state != null) {
-            guiRenderState.addGuiElement(state);
-        }
+        meshBatchBuilder.appendTriangle(x0, y0, c0, x1, y1, c1, x2, y2, c2);
+        if (!meshBatchActive) flushMeshBatch();
     }
 
     public void fillPill(float x, float y, float w, float h, int color) {
@@ -1066,7 +1064,7 @@ public final class PulseDrawContext {
     }
 
     private void flushSymbols() {
-        if (symbolQuads == null || symbolQuads.isEmpty()) return;
+        if (symbolQuads.isEmpty()) return;
         var state = symbolQuads.build(currentPose, symbols, currentScissor());
         symbolQuads.reset();
         if (state != null) guiRenderState.addGuiElement(state);
@@ -1084,7 +1082,6 @@ public final class PulseDrawContext {
             if (atlas == null || atlas.getTextureView() == null) return;
             symbols = TextureSetup.singleTexture(atlas.getTextureView(),
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            symbolQuads = new TextBatchRenderState.Builder(32);
         }
         float u = ((cell % 16) * 64 + 8) / 1024f;
         float v = ((cell / 16) * 64 + 8) / 512f;

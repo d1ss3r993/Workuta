@@ -35,6 +35,7 @@ public abstract class Module {
     private final Category category;
     private final ModuleTier tier;
     private final List<Setting<?>> settings = new ArrayList<>();
+    private final List<Setting<?>> settingsView = Collections.unmodifiableList(settings);
     private final SpringAnimation toggleAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
 
     private volatile boolean enabled;
@@ -129,7 +130,7 @@ public abstract class Module {
     }
 
     public List<Setting<?>> getSettings() {
-        return Collections.unmodifiableList(settings);
+        return settingsView;
     }
 
     public boolean isEnabled() {

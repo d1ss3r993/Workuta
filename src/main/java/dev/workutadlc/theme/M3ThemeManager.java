@@ -81,7 +81,9 @@ public final class M3ThemeManager {
     public void setSnow(int value){snow=Math.clamp(value,0,100);}
     public int motion(){return motion;}
     public void setMotion(int value){motion=Math.clamp(value,50,175);}
-    public float animationDelta(float dt){return Math.min(.075f,dt*motion*.01f);}
+    public float animationDelta(float dt) {
+        return Float.isFinite(dt) && dt > 0 ? Math.min(.075f, dt * motion * .01f) : 0;
+    }
     public int edgeSoftness(){return edgeSoftness;}
     public void setEdgeSoftness(int value){edgeSoftness=Math.clamp(value,0,7);}
 

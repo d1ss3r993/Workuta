@@ -692,8 +692,9 @@ public final class ModuleManager {
         if (PanicManager.isPanicked()) {
             return;
         }
+        float toggleDt = dev.workutadlc.theme.M3ThemeManager.getInstance().animationDelta(dt);
         for (Module m : modules) {
-            m.updateToggleAnim(dt);
+            m.updateToggleAnim(toggleDt);
             if (m.isEnabled() || !m.getToggleAnim().isSettled()
                     || (m instanceof EmotesModule em && em.shouldRenderWheel())) {
                 m.onHudRender(ctx, deltaTracker, dt);
