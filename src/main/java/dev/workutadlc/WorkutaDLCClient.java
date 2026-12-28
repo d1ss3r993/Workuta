@@ -60,6 +60,8 @@ public final class WorkutaDLCClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ModuleManager.getInstance().init();
+        var training = ModuleManager.getInstance().getKillAura().neuroSettings().training;
+        training.open();
         BindManager.getInstance().init();
         local.killeffect.WorkutaDLCKillEffectBridge.init();
         dev.workutadlc.module.impl.TccBusKillEffect.init();
@@ -71,6 +73,10 @@ public final class WorkutaDLCClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             dev.workutadlc.config.ConfigManager.getInstance().tickPendingActions();
             PulseFontManager.getInstance().tickDeferredDisposals();
+            training.poll();
+            if (PanicManager.isPanicked() && training.teaching()) {
+                training.interrupt(dev.workutadlc.module.impl.killaura.DuelTraining.Status.ARMED);
+            }
             KeyMapping guiKey = BindManager.getInstance().getClickGuiKeyMapping();
             if (PanicManager.isPanicked()) {
                 if (guiKey != null) {
@@ -147,6 +153,8 @@ public final class WorkutaDLCClient implements ClientModInitializer {
             }
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            if (training.teaching()) ModuleManager.getInstance().getKillAura().finishTeaching();
+            training.close();
             var performance = ModuleManager.getInstance().getOptimization();
             if (performance != null && performance.isRawEnabled()) {
                 performance.releaseGraphics();

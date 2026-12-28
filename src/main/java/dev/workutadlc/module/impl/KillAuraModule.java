@@ -7,6 +7,8 @@ import dev.workutadlc.module.Module;
 import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.ModuleTier;
 import dev.workutadlc.module.impl.killaura.AimEnvironment;
+import dev.workutadlc.module.impl.killaura.DuelTraining;
+import dev.workutadlc.module.impl.killaura.DuelTraining.Status;
 import dev.workutadlc.module.impl.killaura.AimRotation;
 import dev.workutadlc.module.impl.killaura.AuraAimStrategy;
 import dev.workutadlc.module.impl.killaura.CustomRotationProfile;
@@ -300,6 +302,10 @@ public final class KillAuraModule extends Module {
 
     @Override
     protected void onDisable() {
+        if (neuro.training.teaching()) {
+            neuro.training.interrupt(Status.ARMED);
+            neuro.training.save();
+        }
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc != null && mc.player != null ? mc.player : lastPlayer;
         if (silentActive && player != null && "Smooth".equals(returnMode.get())) {
@@ -327,7 +333,72 @@ public final class KillAuraModule extends Module {
         lastLevel = null;
     }
 
+    public void startTeaching() {
+        resetState();
+        neuro.training.start();
+    }
+
+    public void finishTeaching() {
+        neuro.training.finish();
+        // Do not transition from manual play straight into automatic attacks.
+        if (isEnabled()) setEnabled(false);
+    }
+
+    @Override public void onHudRender(dev.workutadlc.render.PulseDrawContext ctx,
+                                      net.minecraft.client.DeltaTracker delta, float dt) {
+        if (isEnabled() && neuro.training.teaching() && Minecraft.getInstance().gui.screen()==null) {
+            dev.workutadlc.gui.DuelPanel.indicator(ctx,neuro.training);
+        }
+    }
+
+    private void recordDuel(Minecraft mc, LocalPlayer player) {
+        DuelTraining data=neuro.training;
+        if (!isEnabled() || data.paused() || !player.isAlive() || player.isSpectator()) {
+            data.interrupt(Status.ARMED);
+            return;
+        }
+        if (player.isUsingItem() && pausesForFood("Neuro",player.getUseItem().getUseAnimation())) {
+            data.interrupt(Status.FOOD);
+            return;
+        }
+        if (mc.gui.screen()!=null || AutoSwapModule.isWheelActive() || EmotesModule.isWheelActive()) {
+            data.interrupt(Status.MENU);
+            return;
+        }
+        var mm=ModuleManager.getInstance();
+        if (mm.getAimAssist().isEnabled() || mm.getTriggerBot().isEnabled() || mm.getFreecam().isEnabled()
+                || mm.getAutoMace().isEnabled() || mm.getMaceHelper().isEnabled()
+                || mm.getElytraTarget().isEnabled() || mm.getAutoPotion().isSilentRotationActive()) {
+            data.interrupt(Status.CONFLICT);
+            return;
+        }
+        boolean mace=player.getMainHandItem().is(Items.MACE);
+        Vec3 eye=player.getEyePosition();
+        double best=mace ? 12 : 6;
+        LivingEntity target=null;
+        var cache=EntityCache.getInstance();
+        Iterable<? extends Entity> nearby=cache.isValidFor(mc.level) ? cache.getLiving() : mc.level.entitiesForRendering();
+        for (Entity candidate:nearby) {
+            if (!(candidate instanceof Avatar other) || !(other instanceof Player || FakePlayerModule.isFakePlayer(other))
+                    || !isEntityBasicEligible(player,other)) continue;
+            double range=TriggerBotModule.distanceToBox(eye,other.getBoundingBox());
+            boolean preferred=other.getId()==data.preferred();
+            if (range>(preferred ? (mace ? 12 : 6) : best) || exposedPoint(player,other)==null) continue;
+            if (preferred) { target=other; break; }
+            best=range;
+            target=other;
+        }
+        if (target==null) {
+            data.interrupt(Status.WAIT);
+            return;
+        }
+        var obs=DuelTraining.Observation.of(new Rotation(player.getYRot(),player.getXRot()),eye,
+                target.getBoundingBox(),player.getDeltaMovement().y,player.getAttackStrengthScale(.5f));
+        data.observe(target.getId(),mace,target.hurtTime>0 || player.hurtTime>0,obs);
+    }
+
     private void resetState() {
+        if (neuro.training.teaching()) neuro.training.interrupt(Status.ARMED);
         silentActive = false;
         returnPending = false;
         activeTarget = null;
@@ -475,6 +546,12 @@ public final class KillAuraModule extends Module {
         tickCounter++;
         returnPending = false;
 
+        if (neuro.training.teaching()) {
+            // Manual demonstration only, even during pauses or when there is no valid opponent.
+            if (silentActive || activeTarget!=null) resetState();
+            recordDuel(mc,player);
+            return;
+        }
         if (consuming(player)) {
             if (silentActive || activeTarget != null) {
                 silentActive = false;
@@ -661,7 +738,7 @@ public final class KillAuraModule extends Module {
             }
         }
         // Roll once per eligible swing, after reach, cooldown and visibility checks.
-        if (tracking && !maceSmash && !elytraControlling
+        if (tracking && neuro.training.track(held.is(Items.MACE)).active()==null && !maceSmash && !elytraControlling
                 && !rotationEngine.inCombo() && missSwing(neuro.missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
             missedLastSwing = true;
             lastAttackTick = tickCounter;

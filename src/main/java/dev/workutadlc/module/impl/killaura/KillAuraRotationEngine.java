@@ -86,7 +86,7 @@ public final class KillAuraRotationEngine {
     }
 
     public boolean neuroReadyForSwing() {
-        return active == neuroAim && neuroAim.motion.readyForSwing();
+        return active == neuroAim && neuroAim.readyForSwing();
     }
 
     public boolean inCombo() {
@@ -94,7 +94,7 @@ public final class KillAuraRotationEngine {
     }
 
     public void onSwing() {
-        if (active == neuroAim) neuroAim.motion.onSwing();
+        if (active == neuroAim) neuroAim.onSwing();
     }
 
     public void clearTarget(LocalPlayer player) {

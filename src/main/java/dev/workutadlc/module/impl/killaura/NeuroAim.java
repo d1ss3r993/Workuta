@@ -13,6 +13,14 @@ import net.minecraft.world.entity.LivingEntity;
 final class NeuroAim extends AuraAimStrategy {
     final Motion motion = new Motion(new Random());
     private LivingEntity tracked;
+    private final DuelPilot pilot=new DuelPilot();
+    private DuelModel learned;
+
+    boolean readyForSwing() { return learned==null ? motion.readyForSwing() : pilot.ready(); }
+    void onSwing() {
+        if (learned==null) motion.onSwing();
+        else pilot.swing();
+    }
 
     NeuroAim(AimEnvironment env) {
         super(env);
@@ -26,6 +34,8 @@ final class NeuroAim extends AuraAimStrategy {
     @Override public void tickAim(LocalPlayer player) {
         super.tickAim(player);
         tracked = null;
+        learned=null;
+        pilot.reset();
     }
 
     @Override protected void prepareAttack(Minecraft client, LocalPlayer player, LivingEntity target) {
@@ -33,7 +43,10 @@ final class NeuroAim extends AuraAimStrategy {
             tickAim(player);
             return;
         }
-        if (target != tracked) {
+        DuelModel selected=env.neuroSettings().training.track(player.getMainHandItem().is(net.minecraft.world.item.Items.MACE)).active();
+        if (target != tracked || selected!=learned) {
+            learned=selected;
+            pilot.reset();
             motion.reset();
             tracked = target;
         }
@@ -44,8 +57,18 @@ final class NeuroAim extends AuraAimStrategy {
         Vec3 eye = player.getEyePosition();
         if (box.contains(eye)) {
             // There is no meaningful bearing while the two models overlap.
+            pilot.reset();
             motion.reset();
             controller.updateTarget(target, current, current, RotationPriority.DEFAULT);
+            return;
+        }
+        if (learned!=null) {
+            var now=DuelTraining.Observation.of(current,eye,box,player.getDeltaMovement().y,player.getAttackStrengthScale(.5f));
+            var visible=env.visibleRotation(player,target,now.aim());
+            if (visible==null) { tickAim(player); return; }
+            now=new DuelTraining.Observation(current,visible,now.range(),now.vertical(),now.strength());
+            Rotation next=pilot.step(learned,now,controller.smoother().sensitivityStep());
+            controller.updateTarget(target,current,next,pilot.ready() ? RotationPriority.FORCE : RotationPriority.DEFAULT);
             return;
         }
         Rotation desired = motion.observe(eye, box);

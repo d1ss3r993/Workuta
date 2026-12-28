@@ -8,6 +8,7 @@ import static dev.workutadlc.module.impl.killaura.NeuroProfile.*;
 
 /** Both the module drawer and the live preview edit the same config-backed values. */
 public final class NeuroSettings {
+    public final DuelTraining training = new DuelTraining();
     public final ModeSetting style = new ModeSetting("Neuro profile", "Manual keeps your edits when switching profiles",
             List.of("Balanced", "Sharp", "Steady", "Airborne", "Manual"), "Balanced");
     public final ModeSetting focus = new ModeSetting("Neuro focus", "Preferred region of the target",

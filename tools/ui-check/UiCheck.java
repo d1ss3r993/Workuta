@@ -148,6 +148,29 @@ public final class UiCheck implements FabricClientGameTest {
             shot(ctx,"neuro-editor");
             if (!ctx.computeOnClient(mc -> mc.gui.screen() != parent && mc.gui.screen() instanceof PulseClickGuiScreen))
                 throw new AssertionError("Open rotation editor from KillAura");
+            click(ctx,760,100,MOUSE_BUTTON_LEFT);
+            shot(ctx,"duel-training");
+            click(ctx,804,783,MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(20);
+            shot(ctx,"personal-preview");
+            click(ctx,711,787,MOUSE_BUTTON_LEFT);
+            click(ctx,760,100,MOUSE_BUTTON_LEFT);
+            var training=aura.neuroSettings().training;
+            click(ctx,1100,782,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> training.track(false).active()!=null && !aura.isEnabled()))
+                throw new AssertionError("Enable trained model without activating KillAura");
+            click(ctx,1100,782,MOUSE_BUTTON_LEFT);
+            if (ctx.computeOnClient(mc -> training.track(false).active()!=null))
+                throw new AssertionError("Disable personal model");
+            click(ctx,525,390,MOUSE_BUTTON_LEFT);
+            shot(ctx,"duel-mace");
+            click(ctx,315,285,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> training.teaching())) throw new AssertionError("Start manual teaching");
+            click(ctx,534,285,MOUSE_BUTTON_LEFT);
+            if (ctx.computeOnClient(mc -> training.teaching())) throw new AssertionError("Finish manual teaching");
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitTicks(8);
+            ctx.runOnClient(mc -> training.track(false).clear());
             click(ctx,710,787,MOUSE_BUTTON_LEFT); // Save a reference before selecting a preset.
             click(ctx,375,226,MOUSE_BUTTON_LEFT);
             if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Sharp")))
@@ -250,6 +273,83 @@ public final class UiCheck implements FabricClientGameTest {
                 }
                 return false;
             },100);
+            var training=aura.neuroSettings().training;
+            ctx.waitFor(mc -> !training.track(false).busy(),200);
+            ctx.runOnClient(mc -> {
+                training.track(false).clear();
+                training.track(true).clear();
+                aura.startTeaching();
+                aura.setEnabledQuiet(true);
+            });
+            ctx.waitTicks(38);
+            if (ctx.computeOnClient(mc -> training.track(false).size()!=0 || aura.isSilentRotationActive()))
+                throw new AssertionError("Idle recording or automatic turn during teaching");
+            for (int i=0;i<5;i++) {
+                ctx.runOnClient(mc -> {
+                    for (var e:mc.level.entitiesForRendering()) {
+                        if (dev.workutadlc.module.impl.FakePlayerModule.isFakePlayer(e)) {
+                            mc.player.setYRot(yaw);
+                            mc.gameMode.attack(mc.player,e);
+                            return;
+                        }
+                    }
+                    throw new AssertionError("Missing local dummy");
+                });
+                ctx.waitTicks(7);
+                ctx.runOnClient(mc -> mc.player.setYRot(yaw+18));
+                ctx.waitTicks(8);
+                ctx.runOnClient(mc -> mc.player.setYRot(yaw+4));
+                ctx.waitTicks(10);
+            }
+            ctx.runOnClient(mc -> {
+                if (training.track(false).size()<120 || training.track(false).flicks()<4)
+                    throw new AssertionError("Training failed "+training.status()+" samples="+training.track(false).size());
+                int recorded=training.track(false).size();
+                var hand=net.minecraft.world.InteractionHand.MAIN_HAND;
+                var held=mc.player.getItemInHand(hand);
+                try {
+                    mc.player.setItemInHand(hand,net.minecraft.world.item.Items.MACE.getDefaultInstance());
+                    aura.onTick(mc);
+                    mc.player.setXRot(32);
+                    aura.onTick(mc);
+                    if (training.track(true).size()!=1 || training.track(false).size()!=recorded)
+                        throw new AssertionError("Holding mace should write only to its own track");
+                    for(var item:java.util.List.of(net.minecraft.world.item.Items.APPLE,net.minecraft.world.item.Items.POTION)) {
+                        mc.player.setItemInHand(hand,item.getDefaultInstance());
+                        mc.player.startUsingItem(hand);
+                        aura.onTick(mc);
+                        mc.player.setXRot(20);
+                        aura.onTick(mc);
+                        if (training.status()!=dev.workutadlc.module.impl.killaura.DuelTraining.Status.FOOD
+                                || training.track(false).size()!=recorded || training.track(true).size()!=1)
+                            throw new AssertionError("Recorded while using "+item+" status="+training.status());
+                        mc.player.stopUsingItem();
+                    }
+                } finally {
+                    mc.player.stopUsingItem();
+                    mc.player.setItemInHand(hand,held);
+                    mc.player.setXRot(0);
+                }
+                training.track(true).clear();
+                aura.finishTeaching();
+                training.track(false).train();
+                System.out.println("UI CHECK training: mace routed separately, food and drink paused");
+            });
+            ctx.waitFor(mc -> !training.track(false).busy(),200);
+            System.out.println("UI CHECK training: idle gate, manual swings, flicks and fit");
+            ctx.runOnClient(mc -> {
+                training.track(false).enable(true);
+                mc.player.setYRot(yaw+55);
+                aura.setEnabledQuiet(true);
+            });
+            ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.isSilentRotationActive()
+                    && Math.abs(aura.getSilentYaw()-yaw-55)>.5f,60);
+            ctx.runOnClient(mc -> {
+                aura.setEnabledQuiet(false);
+                training.track(false).enable(false);
+                System.out.println("UI CHECK training: applied learned turns on dummy");
+            });
+            ctx.waitTicks(15);
             ctx.runOnClient(mc -> {
                 mc.player.setYRot(yaw + 85);
                 aura.setEnabledQuiet(true);

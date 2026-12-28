@@ -187,6 +187,11 @@ public final class MultiPlayerGameModeMixin {
     @Unique
     private static void pulse$notifyAttackListeners(Player player, Entity target) {
         ModuleManager mm = ModuleManager.getInstance();
+        var aura = mm.getKillAura();
+        if (aura!=null && aura.isEnabled() && aura.neuroSettings().training.teaching()
+                && player==Minecraft.getInstance().player && target instanceof net.minecraft.world.entity.Avatar) {
+            aura.neuroSettings().training.attacked(target.getId());
+        }
         MaceHelperModule mace = mm.getMaceHelper();
         if (mace != null && mace.isEnabled()) {
             mace.onPostAttack(player, target);

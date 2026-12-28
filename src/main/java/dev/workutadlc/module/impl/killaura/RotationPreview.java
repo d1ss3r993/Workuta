@@ -39,6 +39,21 @@ public final class RotationPreview {
     private record Reference(NeuroProfile profile, NeuroProfile.Focus focus, MatrixSettings matrix,
                              int delay, int missChance, String name, RotationPreview trace) {}
     private Reference reference;
+    private final DuelPilot pilot=new DuelPilot();
+    private DuelModel personal;
+
+    /** A fixed reference never changes the active weapon model or live aura. */
+    public void comparePersonal(DuelModel model,String name) {
+        if (model==null) return;
+        var trace=new RotationPreview();
+        trace.personal=model;
+        reference=new Reference(null,null,null,0,0,name,trace);
+        restart();
+    }
+
+    public void forgetPersonal(DuelModel model) {
+        if (model!=null && reference!=null && reference.trace.personal==model) reference=null;
+    }
     private Comparison comparison;
     private Stats stats;
     public record Stats(float yawPerTick, float pitchPerTick, int hits, int misses) {}
@@ -139,6 +154,7 @@ public final class RotationPreview {
         swings.setSeed(SEED+1);
         missed = false;
         hand.reset();
+        pilot.reset();
         direct = new RotationRandom(SEED);
         current = START;
         count = tick = pending = 0;
@@ -219,7 +235,13 @@ public final class RotationPreview {
         box = frame;
         boolean reachable = box.distanceToSqr(EYE) <= range*range;
         boolean ready = tick - lastSwing >= SWING_INTERVAL && reachable;
-        if (profile != null) {
+        if (personal!=null) {
+            float recovery=Math.min(1,(tick-lastSwing)/(float)SWING_INTERVAL);
+            var now=DuelTraining.Observation.of(current,EYE,box,0,recovery);
+            desired=now.aim();
+            current=pilot.step(personal,now,grid);
+            ready &= pilot.ready();
+        } else if (profile != null) {
             hand.configure(profile,focus);
             desired = hand.observe(EYE,box);
             hand.trackDistance(!reachable);
@@ -241,6 +263,7 @@ public final class RotationPreview {
                     && dev.workutadlc.module.impl.KillAuraModule.missSwing(missChance,missed,swings.nextInt(100));
             events[tick % HISTORY] = (byte)(missed ? -1 : 1);
             if (adaptive && !missed) hand.onSwing();
+            if (personal!=null) pilot.swing();
             lastSwing = tick;
         }
         save();
