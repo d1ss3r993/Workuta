@@ -130,21 +130,66 @@ public final class Frost {
         }
     }
 
-    public static void garland(PulseDrawContext ctx,float x,float y,float w,float a) {
-        if(M3ThemeManager.getInstance().snow()<=0) return;
-        float t=(System.nanoTime()%62831853072L)*1e-9f;
-        float last=y;
-        for(int i=1;i<=60;i++) {
-            float v=(float)Math.sin(Math.PI*(i%10)/10);
-            float px=x+w*i/60f, py=y+v*3.4f;
-            ctx.drawLine(px-w/60f,last,px,py,.55f,ColorUtil.scaleAlpha(0xffe6ecff,.52f*a));
-            if(i%3==1) {
-                float glow=.72f+.27f*(float)Math.cos(t*2+i);
-                ctx.fillPill(px-.5f,py,1,1.9f,ColorUtil.scaleAlpha(0xffc7d7ff,a*.8f));
-                ctx.fillCircle(px,py+2.5f,2.7f,ColorUtil.scaleAlpha(0xffb7cfff,.16f*a*glow));
-                ctx.fillCircle(px,py+2.5f,1.05f,ColorUtil.scaleAlpha(0xffffffff,a*glow));
+    private static final int[] BULBS = {
+            0xffffb433, 0xff27ef93, 0xff38baff, 0xffff4fa5, 0xffff483b, 0xffffce4d,
+            0xff41e6bc, 0xff6ba0ff, 0xffff76be, 0xffff6042
+    };
+
+    public static void garland(PulseDrawContext ctx,float x,float y,float w,float alpha) {
+        garland(ctx,x,y,w,alpha,0,0);
+    }
+
+    private static float sag(float t) {
+        return 4*t*(1-t);
+    }
+
+    static void garland(PulseDrawContext ctx,float x,float y,float w,float alpha,int strand,float handleGap) {
+        float a=alpha*Math.min(1,M3ThemeManager.getInstance().snow()*.03f);
+        if (w<48 || a<=.01f) return;
+        // A short scallop per column. Long strands leave room for the drag handle.
+        int spans=w<200 ? 1 : w<400 ? 2 : 6;
+        float unit=w<200 ? .79f : 1;
+        float span=(w-handleGap)/spans, drop=4.2f*unit;
+        int wire=ColorUtil.scaleAlpha(0xff172332,.88f*a);
+        int rim=ColorUtil.scaleAlpha(0xffa3c8cc,.59f*a);
+        ctx.beginMeshBatch();
+        for (int i=0;i<spans;i++) {
+            float left=x+i*span+(i<spans/2?0:handleGap);
+            for (int j=0;j<8;j++) {
+                float u=left+span*j/8,v=left+span*(j+1)/8;
+                float top=y+drop*sag(j/8f),bottom=y+drop*sag((j+1)/8f);
+                ctx.fillQuad(u,top-.5f,rim,v,bottom-.5f,rim,v,bottom+.55f,wire,u,top+.55f,wire);
             }
-            last=py;
         }
+        ctx.endMeshBatch();
+
+        // Separate batches keep the glow behind the glass and avoid a draw call per lamp.
+        double time=System.nanoTime()*1e-9;
+        ctx.beginGlowBatch();
+        for (int i=0;i<spans*4;i++) {
+            int id=i+strand*7;
+            float px=x+(i+.5f)*span/4+(i<spans*2?0:handleGap);
+            float py=y+drop*sag(((i%4)+.5f)/4)+3.6f*unit;
+            float glow=.42f+.15f*(float)Math.sin(time*2.15-id*1.7)
+                    +.08f*(float)Math.cos(time*3.1+id*.53);
+            int color=BULBS[id%BULBS.length];
+            ctx.drawGlowOrb(px,py,10.5f*unit,ColorUtil.scaleAlpha(color,a*glow),2.8f);
+        }
+        ctx.endGlowBatch();
+        ctx.beginMeshBatch();
+        int cap=ColorUtil.scaleAlpha(0xff536376,a);
+        int white=ColorUtil.scaleAlpha(0xfffffff7,a);
+        for (int i=0;i<spans*4;i++) {
+            float px=x+(i+.5f)*span/4+(i<spans*2?0:handleGap);
+            float py=y+drop*sag(((i%4)+.5f)/4);
+            int color=ColorUtil.scaleAlpha(BULBS[(i+strand*7)%BULBS.length],a);
+            float r=2.45f*unit, neck=py+1.35f*unit, mid=py+3.4f*unit, tip=py+6.85f*unit;
+            float tilt=unit*(random(i+strand*7+21)-.5f)*2.1f;
+            ctx.fillQuad(px-unit,py,wire,px+unit,py,wire,px+unit,neck,cap,px-unit,neck,cap);
+            ctx.fillQuad(px-unit,neck,color,px+unit,neck,color,px+r,mid,color,px-r,mid,color);
+            ctx.fillTriangle(px-r,mid,color,px+r,mid,color,px+tilt,tip,color);
+            ctx.fillTriangle(px-1.3f*unit,mid,white,px+.15f,neck+.15f,white,px+tilt,tip-.5f,color);
+        }
+        ctx.endMeshBatch();
     }
 }

@@ -29,6 +29,23 @@ final class AtmosphereEditor {
     private float scroll,target,limit,clipTop,clipBottom,mx,my,enter,selection;
     private int tab,ink,muted,accent,onAccent,shade;
     private boolean more,side;
+    private final Dock dock;
+    private final float[] sceneFocus = new float[MAIN.size()];
+    private final float[] sceneHover = new float[MAIN.size()];
+    private float hoverStep;
+
+    /** One reversible timeline for the window, sidebar, backdrop and mode switch. */
+    static final class Dock {
+        private float time;
+
+        Dock(boolean side) { time=side?1:0; }
+
+        void advance(boolean side,float dt) {
+            time=Math.clamp(time+(side?dt:-dt)/.32f,0f,1f);
+        }
+
+        float amount() { return time*time*(3-2*time); }
+    }
     private ColorSetting picker;
     private String hint;
 
@@ -42,13 +59,14 @@ final class AtmosphereEditor {
         }
         more=!MAIN.contains(scene.get()) && !scene.is("Вручную");
         side=M3ThemeManager.getInstance().sideAtmosphere();
+        dock=new Dock(side);
+        for (int i=0;i<MAIN.size();i++) sceneFocus[i]=scene.is(MAIN.get(i))?1:0;
     }
 
     boolean side() { return side; }
     private void layout(boolean toSide) {
         if (side==toSide) return;
         side=toSide;
-        enter=0;
         drag=null;
         M3ThemeManager.getInstance().setSideAtmosphere(side);
         PulseConfig.getInstance().markDirty();
@@ -62,7 +80,14 @@ final class AtmosphereEditor {
         drag=null;
     }
 
-    private void animate(float dt) {
+    float sideAmount() { return dock.amount(); }
+
+    void advance(float dt) {
+        dock.advance(side,dt);
+        hoverStep=1-(float)Math.exp(-16*dt);
+        for (int i=0;i<MAIN.size();i++) {
+            sceneFocus[i]+=((scene.is(MAIN.get(i))?1:0)-sceneFocus[i])*hoverStep;
+        }
         float speed = 1-(float)Math.exp(-22*dt);
         enter += (1-enter)*speed;
         selection += (tab-selection)*speed;
@@ -74,33 +99,8 @@ final class AtmosphereEditor {
         return new MenuFrame.Transform(width/2,height/2,scale,0,(width-WIDTH*scale)/2-18*scale,0);
     }
 
-    void drawSide(PulseDrawContext c,float mouseX,float mouseY,float alpha,float dt) {
-        var s=M3ThemeManager.getInstance().getScheme();
-        float x=(c.getLogicalWidth()-WIDTH)/2,y=(c.getLogicalHeight()-HEIGHT)/2;
-        c.drawElevationShadow(x,y,WIDTH,HEIGHT,16,4,scaleAlpha(s.shadow(),.78f*alpha));
-        c.drawAtmosphereGlass(x,y,WIDTH,HEIGHT,16,lerp(s.surface(),s.primary(),.035f),alpha);
-        c.fillRoundedRectGradientV(x,y,WIDTH,HEIGHT,16,scaleAlpha(s.surfaceContainerHigh(),.32f*alpha),
-                scaleAlpha(s.surfaceContainerLowest(),.46f*alpha));
-        c.strokeRoundedRect(x,y,WIDTH,HEIGHT,16,.72f,scaleAlpha(s.onSurface(),.18f*alpha));
-        draw(c,x+12,y+10,WIDTH-24,HEIGHT-20,mouseX,mouseY,alpha,dt);
-    }
-
-    private void preview(PulseDrawContext c,float x,float y,float a) {
-        boolean hover = over(x,y,138,111);
-        c.fillRoundedRect(x,y,138,111,10,scaleAlpha(ink,hover?.09f:.048f));
-        c.drawWorldPreview(x+4,y+4,130,79,7,a);
-        c.strokeRoundedRect(x,y,138,111,10,.65f,scaleAlpha(hover?accent:ink,hover?.54f:.12f));
-        c.fillCircle(x+13,y+96,3,module.isEnabled()?accent:muted);
-        MenuFrame.label(c,c.truncateText(module.isEnabled()?scene.get():"Мир",89,9.5f,false),
-                x+21,y+96,9.5f,ink);
-        c.drawIcon(PulseIcon.RENDER,x+124,y+96,11,hover?accent:muted);
-        button(x,y,138,111,()->layout(true));
-        if (hover) hint="Открыть настройки сбоку";
-    }
-
-    void draw(PulseDrawContext c,float x,float y,float w,float h,float mouseX,float mouseY,float a,float dt) {
+    void draw(PulseDrawContext c,float x,float y,float w,float h,float mouseX,float mouseY,float a) {
         hits.clear();
-        animate(dt);
         a *= .60f + .40f*enter;
         var s=M3ThemeManager.getInstance().getScheme();
         mx=mouseX;
@@ -111,7 +111,6 @@ final class AtmosphereEditor {
         onAccent=scaleAlpha(s.onPrimary(),a);
         shade=scaleAlpha(ink,.075f);
         hint=module.isEnabled()?"Esc  ·  Вернуться в мир":"Включите атмосферу или выберите сцену";
-        if (!side) preview(c,x-159,y+265,a);
         float right=x+w;
         c.fillRoundedRect(x+1,y+1,32,32,10,scaleAlpha(accent,.13f));
         c.drawIcon(PulseIcon.COSMOS,x+17,y+17,19,accent);
@@ -122,13 +121,17 @@ final class AtmosphereEditor {
         float switchWidth=menuWidth+previewWidth+5;
         float segmented=right-71-switchWidth;
         c.fillRoundedRect(segmented,y+3,switchWidth,27,8,scaleAlpha(s.surfaceContainerLowest(),.69f*a));
+        float slide=sideAmount();
+        float highlightWidth=menuWidth+(previewWidth-menuWidth)*slide;
+        c.fillRoundedRect(segmented+2+(menuWidth+1)*slide,y+5,highlightWidth,23,6,scaleAlpha(accent,.18f));
         for (int j=0;j<2;j++) {
-            boolean floating=j==1,active=side==floating;
+            boolean floating=j==1;
             float sx=segmented+2+j*(menuWidth+1);
             float buttonWidth=floating?previewWidth:menuWidth;
             boolean hot=over(sx,y+5,buttonWidth,23);
-            if(active||hot) c.fillRoundedRect(sx,y+5,buttonWidth,23,6,active?scaleAlpha(accent,.18f):shade);
-            int tone=active?accent:hot?ink:muted;
+            float selected=floating?slide:1-slide;
+            if(hot) c.fillRoundedRect(sx,y+5,buttonWidth,23,6,scaleAlpha(shade,1-selected));
+            int tone=lerp(hot?ink:muted,accent,selected);
             c.strokeRoundedRect(sx+7,y+12,11,9,2,.85f,tone);
             if(floating) c.fillRoundedRect(sx+13.5f,y+13,3,7,1,tone);
             else c.fillRoundedRect(sx+9,y+14,7,5,1,tone);
@@ -144,11 +147,11 @@ final class AtmosphereEditor {
         if(close) hint="К списку модулей";
         c.fillRect(x,y+41,w,.6f,scaleAlpha(ink,.12f));
 
-        float nav=side?123:138;
+        float nav=138-15*slide;
         float top=y+50,bottom=y+h;
         float left=x+nav+17,rw=w-nav-27;
         float body=bottom-top;
-        int inset=scaleAlpha(s.surfaceContainerLowest(),(side?.57f:.66f)*a);
+        int inset=scaleAlpha(s.surfaceContainerLowest(),(.66f-.09f*slide)*a);
         c.fillRoundedRect(x,top,nav,body,11,inset);
         c.fillRoundedRect(left-9,top,rw+19,body,11,inset);
         float cursor=top+6+selection*47;
@@ -227,14 +230,15 @@ final class AtmosphereEditor {
         float half=(w-6)/2;
         for(int j=0;j<MAIN.size();j++) {
             float px=x+(j%2)*(half+6),py=y+(j/2)*31;
+            boolean hot=my>=clipTop && my<clipBottom && over(px,py,half,27);
+            sceneHover[j]+=((hot?1:0)-sceneHover[j])*hoverStep;
             if(py+27<=clipTop || py>=clipBottom) continue;
             String name=MAIN.get(j);
-            boolean on=scene.is(name);
-            boolean hot=over(px,py,half,27);
+            float focus=sceneFocus[j],hover=sceneHover[j];
             int tone=TONES[j];
-            c.fillRoundedRectGradientH(px,py,half,27,7,scaleAlpha(tone,on?.32f:hot?.21f:.13f),
-                    hot?scaleAlpha(tone,.14f):shade);
-            if(on) c.strokeRoundedRect(px,py,half,27,7,.8f,scaleAlpha(accent,.72f));
+            c.fillRoundedRectGradientH(px,py,half,27,7,scaleAlpha(tone,.13f+.19f*focus+.08f*hover*(1-focus)),
+                    lerp(shade,scaleAlpha(tone,.14f),hover));
+            if(focus>.01f) c.strokeRoundedRect(px,py,half,27,7,.8f,scaleAlpha(accent,.72f*focus));
             float cx=px+14,cy=py+13.5f;
             int color=lerp(tone,ink,M3ThemeManager.getInstance().isDarkMode()?.05f:.36f);
             switch (j) {
@@ -255,8 +259,8 @@ final class AtmosphereEditor {
                     c.fillTriangle(cx-2,cy+7,color,cx+5,cy-1,color,cx-.5f,cy-1,color);
                 }
             }
-            MenuFrame.label(c,name,px+26,cy,10.5f,on?ink:lerp(ink,muted,.26f));
-            if(on) c.drawIcon(PulseIcon.CHECK,px+half-12,cy,10,accent);
+            MenuFrame.label(c,name,px+26,cy,10.5f,lerp(ink,muted,.26f*(1-focus)));
+            if(focus>.01f) c.drawIcon(PulseIcon.CHECK,px+half-12,cy,7+3*focus,scaleAlpha(accent,focus));
             action(px,py,half,27,u->choose(name),false);
         }
         y+=124;

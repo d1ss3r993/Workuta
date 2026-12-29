@@ -217,6 +217,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.drawGlowSprite(cx+cardW-56,cy+cardH-2,45,7,ColorUtil.scaleAlpha(scheme.primary(),.36f*alpha),
                 dev.workutadlc.render.GlowBatchRenderState.MODE_ORB,2.2f);
         ctx.endGlowBatch();
+        Frost.garland(ctx,cx+22,cy+1,cardW-44,alpha);
         ctx.fillRect(cx+heroW,cy+18,.8f,cardH-36,ColorUtil.scaleAlpha(0xffb4c7e4,.16f*alpha));
         float brand = MenuLoading.ease(enter/.86f);
         float focus = updateHover("logo", Math.abs(mx-brandCx)<63 && Math.abs(my-cy-LOGO_Y)<63, dt);

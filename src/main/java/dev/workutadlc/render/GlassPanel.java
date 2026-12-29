@@ -15,8 +15,7 @@ import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 public record GlassPanel(SdfRectRenderState rect) implements GuiElementRenderState {
     private static TextureTarget background;
     private static TextureSetup texture;
-    static final float WORLD_PREVIEW = 5f;
-    private static boolean requested, previewRequested, capturedWorld;
+    private static boolean requested;
 
     @Override public ScreenRectangle bounds() { return rect.bounds(); }
     @Override public ScreenRectangle scissorArea() { return rect.scissorArea(); }
@@ -35,22 +34,11 @@ public record GlassPanel(SdfRectRenderState rect) implements GuiElementRenderSta
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         }
         requested = true;
-        previewRequested |= rect.mode() == WORLD_PREVIEW;
         return texture;
     }
 
     public static boolean requested() {
         return requested;
-    }
-
-    // In the atmosphere editor, all glass can share a single pristine pre-HUD snapshot.
-    public static boolean useWorldSnapshot(RenderTarget source) {
-        if (!previewRequested) return false;
-        if (!capturedWorld) {
-            capture(source);
-            capturedWorld = true;
-        }
-        return true;
     }
 
     public static void capture(RenderTarget source) {
@@ -59,13 +47,13 @@ public record GlassPanel(SdfRectRenderState rect) implements GuiElementRenderSta
 
     public static void endFrame() {
         if (!requested && background != null) release();
-        requested = previewRequested = capturedWorld = false;
+        requested = false;
     }
 
     public static void release() {
         if (background != null) background.destroyBuffers();
         background = null;
         texture = null;
-        requested = previewRequested = capturedWorld = false;
+        requested = false;
     }
 }

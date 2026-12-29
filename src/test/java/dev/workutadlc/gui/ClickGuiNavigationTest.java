@@ -31,6 +31,23 @@ class ClickGuiNavigationTest {
         }
     }
 
+    @Test void dockingIsReversibleAndFrameRateIndependent() {
+        var menu = new AtmosphereEditor.Dock(false);
+        var side = new AtmosphereEditor.Dock(true);
+        assertEquals(0f, menu.amount());
+        assertEquals(1f, side.amount());
+        for (int i=0; i<10; i++) menu.advance(true,.016f);
+        for (int i=0; i<20; i++) side.advance(false,.008f);
+        assertEquals(.5f,menu.amount(),.0001f);
+        assertEquals(menu.amount(),side.amount(),.0001f);
+        menu.advance(false,.016f);
+        assertTrue(menu.amount()>.4f && menu.amount()<.5f);
+        menu.advance(false,.25f);
+        side.advance(true,.25f);
+        assertEquals(0f,menu.amount());
+        assertEquals(1f,side.amount());
+    }
+
     @Test void sidePanelStaysInsideSmallAndWideScreens() {
         for (int w : new int[]{320, 720, 1280, 1920}) {
             for (int h : new int[]{200, 450, 720}) {

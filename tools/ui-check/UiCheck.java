@@ -642,7 +642,13 @@ public final class UiCheck implements FabricClientGameTest {
     }
 
     private static void checkAtmosphere(ClientGameTestContext ctx) {
-        ctx.runOnClient(mc -> mc.options.renderDistance().set(4));
+        ctx.runOnClient(mc -> {
+            mc.options.renderDistance().set(4);
+            M3ThemeManager.getInstance().setSnow(85);
+        });
+        ctx.setScreen(WorkutaDLCMainMenuScreen::new);
+        shot(ctx,"garlands-menu");
+        ctx.setScreen(TitleScreen::new);
         try (var world = ctx.worldBuilder().create()) {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen()==null, 900);
             ctx.runOnClient(mc -> {
@@ -675,6 +681,8 @@ public final class UiCheck implements FabricClientGameTest {
                 if (M3ThemeManager.getInstance().menuCategory()!=dev.workutadlc.module.Category.RENDER)
                     throw new AssertionError("Search did not select Visuals");
             });
+            click(ctx,1076,270,MOUSE_BUTTON_LEFT);
+            shot(ctx,"atmosphere-japan");
             click(ctx,765,270,MOUSE_BUTTON_LEFT);
             shot(ctx,"atmosphere-winter");
             click(ctx,1085,129,MOUSE_BUTTON_LEFT);
@@ -682,7 +690,12 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.runOnClient(mc -> {
                 if (!M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Side mode");
             });
-            click(ctx,1016,105,MOUSE_BUTTON_LEFT);
+            ctx.getInput().setCursorPos(1016,105);
+            ctx.waitTicks(4);
+            ctx.getInput().holdMouseFor(MOUSE_BUTTON_LEFT,1);
+            ctx.waitTicks(2);
+            System.out.println("UI CHECK docking " + ctx.takeScreenshot("docking"));
+            ctx.waitTicks(12);
             click(ctx,520,296,MOUSE_BUTTON_LEFT);
             shot(ctx,"atmosphere-light");
             ctx.runOnClient(mc -> {
@@ -695,8 +708,13 @@ public final class UiCheck implements FabricClientGameTest {
             click(ctx,556,309,InputConstants.MOUSE_BUTTON_RIGHT);
             click(ctx,281,613,MOUSE_BUTTON_LEFT);
             ctx.runOnClient(mc -> {
+                if (M3ThemeManager.getInstance().sideAtmosphere())
+                    throw new AssertionError("Removed preview still intercepts clicks");
+            });
+            click(ctx,1085,129,MOUSE_BUTTON_LEFT);
+            ctx.runOnClient(mc -> {
                 if (!M3ThemeManager.getInstance().sideAtmosphere())
-                    throw new AssertionError("Reopened tab did not expose Atmosphere preview");
+                    throw new AssertionError("Reopened editor has no side switch");
             });
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitFor(mc -> mc.gui.screen()==null,100);
@@ -717,6 +735,10 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.runOnClient(mc -> {
                 if (M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Frost editor");
             });
+            ctx.setScreen(() -> null);
+            ctx.runOnClient(mc -> M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.PANELS));
+            ctx.setScreen(PulseClickGuiScreen::new);
+            shot(ctx,"garlands-panels");
             ctx.setScreen(() -> null);
         }
     }

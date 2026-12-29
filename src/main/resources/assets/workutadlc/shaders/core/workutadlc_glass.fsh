@@ -49,32 +49,22 @@ void main() {
     vec2 normal = vec2(dFdx(d), dFdy(d));
     normal /= max(length(normal), 0.001);
     float pixelScale = clamp(1.0 / max(fwidth(localPos.x), 0.08), 0.5, 6.0);
-    // GUI coordinates point down. The orientation of the render target depends on the backend.
-    float ySign = sign(dFdy(localPos.y));
     if (d > aa) discard;
     float mask = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa, d);
-    if (sdfMode > 4.5) {
-        vec3 result;
-        if (sdfMode < 5.5) {
-            float ratio = (halfSize.x * size.y) / (halfSize.y * size.x);
-            vec2 crop = min(vec2(ratio, 1.0 / ratio), vec2(1.0));
-            vec2 view = 0.5 + 0.5 * localPos / halfSize * vec2(1.0, ySign) * crop;
-            result = texture(Sampler0, view).rgb;
-        } else {
-            // An even disc of samples only inside the editor's silhouette.
-            vec2 radius = (4.0 + (sdfMode - 6.0) * 2.25) * pixelScale / size;
-            vec3 scene = vec3(0.0);
-            vec2 dir = vec2(1.0, 0.0);
-            const mat2 turn = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
-            for (int i = 0; i < 24; ++i) {
-                scene += texture(Sampler0, uv + dir * radius * sqrt((float(i) + 0.5) / 24.0)).rgb;
-                dir = turn * dir;
-            }
-            scene /= 24.0;
-            float light = dot(scene, vec3(0.2126, 0.7152, 0.0722));
-            float tint = vertexColor.r < 0.5 ? 0.55 + 0.24 * light : 0.79 - 0.20 * light;
-            result = mix(scene, vertexColor.rgb, tint);
+    if (sdfMode > 5.5) {
+        // An even disc of samples only inside the editor's silhouette.
+        vec2 radius = (4.0 + (sdfMode - 6.0) * 2.25) * pixelScale / size;
+        vec3 scene = vec3(0.0);
+        vec2 dir = vec2(1.0, 0.0);
+        const mat2 turn = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
+        for (int i = 0; i < 24; ++i) {
+            scene += texture(Sampler0, uv + dir * radius * sqrt((float(i) + 0.5) / 24.0)).rgb;
+            dir = turn * dir;
         }
+        scene /= 24.0;
+        float light = dot(scene, vec3(0.2126, 0.7152, 0.0722));
+        float tint = vertexColor.r < 0.5 ? 0.55 + 0.24 * light : 0.79 - 0.20 * light;
+        vec3 result = mix(scene, vertexColor.rgb, tint);
         fragColor = vec4(result, mask * vertexColor.a) * ColorModulator;
         return;
     }

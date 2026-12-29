@@ -440,21 +440,15 @@ public final class PulseClickGuiScreen extends Screen {
         float alpha = Mth.clamp(open, 0.0f, 1.0f);
         hitRects.clear();
 
-        if (atmosphereEditor != null && atmosphereEditor.side()) {
-            transform = AtmosphereEditor.sideTransform(ctx.getLogicalWidth(), ctx.getLogicalHeight(), theme.getClickGuiScale());
-            transform.push(ctx);
-            atmosphereEditor.drawSide(ctx, transform.localX(mouseX), transform.localY(mouseY), alpha, dt);
-            ctx.popTransform();
-            var hud = ModuleManager.getInstance().getInterfaceModule();
-            if (hud != null) hud.renderMenuIsland(ctx, minecraft, scheme, dt, ctx.getLogicalHeight()/2);
-            syncTextInputFocus();
-            return;
-        }
-
         if (alpha > 0.02f) {
-            ctx.fillRect(0.0f, 0.0f, ctx.getLogicalWidth(), ctx.getLogicalHeight(),
-                    ColorUtil.scaleAlpha(scheme.scrim(), theme.getEffectiveMenuScrimAlpha() * alpha));
-            if (dialog == null) sky.draw(ctx, mouseX, mouseY, dt, alpha, minecraft.level!=null);
+            if (atmosphereEditor != null) atmosphereEditor.advance(dt);
+            float dock = atmosphereEditor == null ? 0 : atmosphereEditor.sideAmount();
+            float backdrop = alpha * (1 - dock);
+            if (backdrop > .001f) {
+                ctx.fillRect(0.0f, 0.0f, ctx.getLogicalWidth(), ctx.getLogicalHeight(),
+                        ColorUtil.scaleAlpha(scheme.scrim(), theme.getEffectiveMenuScrimAlpha() * backdrop));
+                if (dialog == null) sky.draw(ctx, mouseX, mouseY, dt, backdrop, minecraft.level!=null);
+            }
             float animation = dialog == null ? (.93f + .07f * open) * (1 - .04f * (1 - alpha)) : 1;
             float slide = dialog == null ? (1 - open) * 14 : 0;
             float lw = ctx.getLogicalWidth(), lh = ctx.getLogicalHeight();
@@ -507,6 +501,12 @@ public final class PulseClickGuiScreen extends Screen {
                 var frame=windowTransform(panels,lw,lh,span,scale,animation,slide,offX,offY);
                 transform=new MenuFrame.Transform(frame.cx(),frame.cy(),frame.scale(),frame.slideY(),
                         frame.offsetX()+panX,frame.offsetY()+panY);
+                if (dock>0) {
+                    var side=AtmosphereEditor.sideTransform(lw,lh,theme.getClickGuiScale());
+                    transform=new MenuFrame.Transform(lw/2,lh/2,
+                            Mth.lerp(dock,transform.scale(),side.scale()),transform.slideY()*(1-dock),
+                            Mth.lerp(dock,transform.offsetX(),side.offsetX()),transform.offsetY()*(1-dock));
+                }
                 if (atmosphereEditor == null) renderAnimeMascotOverlay(ctx,scheme,theme,open,alpha);
             } else {
                 // Keep the track fixed under the pointer until the user releases it.
@@ -783,6 +783,7 @@ public final class PulseClickGuiScreen extends Screen {
         if(wardrobe) {
             ctx.drawPanel(x,y,span,h,14,s.surface(),.91f*a);
             Frost.edge(ctx,x,y,span,14,a);
+            Frost.garland(ctx,x+14,y+1,span-28,a);
             ThemeEmblemRenderer.drawW(ctx,s,x+23,y+21,25,a);
             MenuFrame.label(ctx,NavTab.COSMETICS.getTitle(),x+44,y+21,13,ink);
             ctx.drawIcon(PulseIcon.CLOSE,x+span-21,y+21,12,ink);
@@ -806,6 +807,7 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.drawGlassSheen(left,y,COL,h,14,.62f*a);
             ctx.strokePanel(left,y,COL,h,14,.7f,ColorUtil.scaleAlpha(s.onSurface(),.14f*a));
             Frost.edge(ctx,left,y,COL,14,a,i);
+            Frost.garland(ctx,left+13,y+1,COL-26,a,i,0);
             boolean themes=i==4;
             String title=themes ? PulseLocalization.ui("Темы","Themes") : COLUMNS[i].getTitle();
             if(!themes && i==3) title=PulseLocalization.ui("Игрок и разное","Player & misc");
@@ -958,33 +960,59 @@ public final class PulseClickGuiScreen extends Screen {
             float alpha, float mx, float my, float dt
     ) {
         boolean wardrobe=activeTab==NavTab.COSMETICS;
-        if(wardrobe) filterCosmetics(); else filterColumns();
-        float lw=ctx.getLogicalWidth(),lh=ctx.getLogicalHeight(),width=classicWidth();
-        float x=(lw-width)/2, y=(lh-452)/2;
-        lastWinX=x; lastWinY=y; lastWinW=width; lastWinH=452;
+        if (atmosphereEditor==null) {
+            if(wardrobe) filterCosmetics(); else filterColumns();
+        }
+        float dock=atmosphereEditor==null ? 0 : atmosphereEditor.sideAmount();
+        float width=Mth.lerp(dock,classicWidth(),AtmosphereEditor.WIDTH);
+        float height=Mth.lerp(dock,452,AtmosphereEditor.HEIGHT);
+        float x=(ctx.getLogicalWidth()-width)/2, y=(ctx.getLogicalHeight()-height)/2;
+        lastWinX=x; lastWinY=y; lastWinW=width; lastWinH=height;
         float hx=profilesOpen ? -10000 : mx, hy=profilesOpen ? -10000 : my;
         var theme=M3ThemeManager.getInstance();
         float day=lightness(scheme);
         int bg=ColorUtil.lerp(ColorUtil.lerp(frostLayout()?0xff141223:0xff191b21,0xffeeeeF3,day),scheme.primary(),.05f);
         int edge=ColorUtil.scaleAlpha(scheme.onSurface(),.14f*alpha);
         int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
-        ctx.drawElevationShadow(x,y,width,452,16,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
-        if (atmosphereEditor != null) ctx.drawAtmosphereGlass(x,y,width,452,16,bg,alpha);
-        else ctx.drawPanel(x,y,width,452,16,bg,(.46f+.32f*theme.getEffectiveMenuSurfaceAlpha()+day*.17f)*alpha);
-        renderSidebar(ctx,scheme,x,y,hx,hy,alpha,dt);
-        if(frostLayout()) {
-            ctx.strokeRoundedRect(x,y,width,452,16,.95f,ColorUtil.scaleAlpha(0xffe6deff,.62f*alpha));
-            Frost.garland(ctx,x+17,y+1,width-34,alpha);
-        }
-        Frost.edge(ctx,x,y,width,16,alpha);
-        ctx.strokeRoundedRect(x,y,width,452,16,.85f,edge);
-        float center=x+width/2, right=x+width;
-        float grip=updateUiHover("frame:grip",draggingWindow || (Math.abs(hx-center)<32 && hy>=y && hy<=y+12),dt);
-        ctx.fillPill(center-22-grip*5,y+4,44+10*grip,2,ColorUtil.scaleAlpha(scheme.onSurface(),(.13f+.45f*grip)*alpha));
+        ctx.drawElevationShadow(x,y,width,height,16,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
         if (atmosphereEditor != null) {
-            atmosphereEditor.draw(ctx,x+168,y+12,width-180,428,hx,hy,alpha,dt);
+            int glass=ColorUtil.lerp(scheme.surface(),scheme.primary(),.035f);
+            ctx.drawAtmosphereGlass(x,y,width,height,16,ColorUtil.lerp(bg,glass,dock),alpha);
+            ctx.fillRoundedRectGradientV(x,y,width,height,16,
+                    ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(),.32f*alpha*dock),
+                    ColorUtil.scaleAlpha(scheme.surfaceContainerLowest(),.46f*alpha*dock));
+        } else {
+            ctx.drawPanel(x,y,width,height,16,bg,(.46f+.32f*theme.getEffectiveMenuSurfaceAlpha()+day*.17f)*alpha);
+        }
+        float rail=1-dock;
+        if (rail>.001f) {
+            int railColor=ColorUtil.lerp(0xff08090d,0xfffafafd,day);
+            float corner=Math.min(16,156*rail);
+            ctx.fillRoundedRect(x,y,156*rail,height,corner,0,0,corner,ColorUtil.scaleAlpha(railColor,.87f*alpha*rail));
+            // Fade the whole rail before it becomes too narrow to read. Never crop labels in flight.
+            if (dock==0) {
+                renderSidebar(ctx,scheme,x,y,hx,hy,alpha,dt);
+            } else if (rail>.58f) {
+                float reveal=(rail-.58f)/.42f;
+                ctx.pushTransform();
+                ctx.scaleAround(x,y+height/2,rail,rail);
+                renderSidebar(ctx,scheme,x,y+height/2-226,-10000,-10000,alpha*reveal*reveal*(3-2*reveal),dt);
+                ctx.popTransform();
+                hitRects.clear();
+            }
+            if(frostLayout()) ctx.strokeRoundedRect(x,y,width,height,16,.95f,ColorUtil.scaleAlpha(0xffe6deff,.62f*alpha*rail));
+            Frost.edge(ctx,x,y,width,16,alpha*rail);
+            Frost.garland(ctx,x+17,y+1,width-34,alpha*rail,0,56);
+            float grip=updateUiHover("frame:grip",draggingWindow || (Math.abs(hx-x-width/2)<32 && hy>=y && hy<=y+12),dt);
+            ctx.fillPill(x+width/2-22-grip*5,y+4,44+10*grip,2,ColorUtil.scaleAlpha(scheme.onSurface(),(.13f+.45f*grip)*alpha*rail));
+        }
+        ctx.strokeRoundedRect(x,y,width,height,16,.85f,edge);
+        if (atmosphereEditor != null) {
+            float inset=12-2*dock;
+            atmosphereEditor.draw(ctx,x+12+156*rail,y+inset,width-24-156*rail,height-2*inset,hx,hy,alpha);
             return;
         }
+        float right=x+width;
         renderAppBar(ctx,scheme,x+157,y,width-157,54,hx,hy,alpha,dt);
         ctx.fillRect(x+166,y+52,width-176,.55f,edge);
         if(wardrobe) {
@@ -1297,8 +1325,6 @@ public final class PulseClickGuiScreen extends Screen {
         int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
         int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
         int accent=ColorUtil.scaleAlpha(s.primary(),a);
-        int rail=ColorUtil.lerp(0xff08090d,0xfffafafd,lightness(s));
-        ctx.fillRoundedRect(x,y,156,452,16,0,0,16,ColorUtil.scaleAlpha(rail,.87f*a));
         ThemeEmblemRenderer.drawW(ctx,s,x+31,y+28,31,a);
         ctx.drawBoldText("WorkutaDLC",x+54,y+15,12.5f,ink);
         MenuFrame.label(ctx,"Fabric  /  26.3",x+54,y+37,8.6f,muted);
@@ -4634,7 +4660,8 @@ public final class PulseClickGuiScreen extends Screen {
         float my = transform.localY(event.y());
         int button = event.button();
         if (atmosphereEditor != null) {
-            if (button != InputConstants.MOUSE_BUTTON_LEFT || atmosphereEditor.click(mx,my) || atmosphereEditor.side()) return true;
+            if (button != InputConstants.MOUSE_BUTTON_LEFT || atmosphereEditor.click(mx,my)
+                    || atmosphereEditor.side() || atmosphereEditor.sideAmount()>0) return true;
         }
         if (editingSlot>=0) finishPresetName(true);
 
