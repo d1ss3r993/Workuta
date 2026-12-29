@@ -1415,6 +1415,7 @@ public final class InterfaceModule extends Module {
                 targetDamageTrailAnim.snapTo(hpRatio);
                 targetDisplayHpAnim.snapTo(resolvedHp.health());
                 targetDisplayAbsAnim.snapTo(resolvedHp.absorption());
+                targetAbsVisAnim.snapTo(resolvedHp.absorption() > .05f ? 1 : 0);
                 targetHurtAnim.snapTo(0.0f);
                 lastTargetHp = resolvedHp.health();
                 lastTargetDmgMs = now;
@@ -1501,7 +1502,8 @@ public final class InterfaceModule extends Module {
         float absVis = preview ? (abs > 0.05f ? 1.0f : 0.0f) : Mth.clamp(targetAbsVisAnim.update(dt), 0.0f, 1.0f);
 
         float cardW = 160;
-        float cardH = 46;
+        float headerH = 28, gap = 4, gearH = 20;
+        float cardH = headerH + gap + gearH;
         HudDragManager drag = HudDragManager.getInstance();
         float x = drag.resolveX("target_hud", cardW * sc, ctx.getLogicalWidth());
         float y = drag.resolveY("target_hud", cardH * sc, ctx.getLogicalHeight());
@@ -1515,30 +1517,38 @@ public final class InterfaceModule extends Module {
         ctx.scaleAround(x, y, sc, sc);
         ctx.scaleAround(x + cardW * 0.5f, y + cardH * 0.5f, enterScale, enterScale);
 
-        float boxSize = 34, boxX = x + 6, boxY = y + 6;
-        float contentX = boxX + boxSize + 7, contentW = cardW - 54;
-        int accent = isFriend ? FriendManager.FRIEND_COLOR : scheme.primary();
-        int gold = M3ThemeManager.getInstance().isDarkMode() ? GOLD_HEART_LIGHT : GOLD_HEART_OUTLINE;
+        float boxSize = 18, boxX = x + 6, boxY = y + 5;
+        var theme = M3ThemeManager.getInstance();
+        boolean dark = theme.isDarkMode();
+        int accent = isFriend ? FriendManager.FRIEND_COLOR : dark ? 0xFF8AD4FF : 0xFF075E92;
+        int gold = dark ? GOLD_HEART_LIGHT : GOLD_HEART_OUTLINE;
         String rawName = cachedTargetName.isEmpty() ? "WorkutaDLC" : cachedTargetName;
         String distance = Math.round((preview && trackedTarget == null ? 3.2f : cachedTargetDist)*10) / 10f + " m";
-        boolean bonus = hasAbs && absVis > .05f;
         String health = formatAbsorptionHp(shownHp);
-        String extra = bonus ? " +" + formatAbsorptionHp(shownAbs) : " HP";
-        float hpWidth = ctx.measureBoldText(health, 8);
-        float pillW = Math.min(60, hpWidth + ctx.measureBoldText(extra, 7) + 10);
-        float pillX = contentX + contentW - pillW;
-        String displayName = ctx.truncateText(rawName, contentW - pillW - 4, 9.2f, true);
-        float barX = contentX, barY = y + 35, barH = 4.5f;
-        float bonusW = bonus ? contentW * shownAbs / (maxHp + shownAbs) * absVis : 0;
-        float barW = contentW - bonusW;
+        float hpSize = Math.min(11, 36 * 11 / Math.max(1, ctx.measureBoldText(health, 11)));
+        float hpWidth = ctx.measureBoldText(health, hpSize);
+        float hpX = x + cardW - 6 - hpWidth;
+        float barX = boxX + boxSize + 6, barY = y + 19, barH = 2.5f;
+        float barW = hpX - 7 - barX;
+        float distanceX = barX + barW - ctx.measureText(distance, 7);
+        String displayName = ctx.truncateText(rawName, distanceX - barX - 4, 9, true);
+
+        // The gold readout always gives the full absorption value, even when the icons are capped.
+        var hearts = computeGoldenHearts(shownAbs, 3);
+        int heartCount = hearts.overflowHearts() > 0 ? 1 : hearts.visibleSlots();
+        boolean bonus = hasAbs && absVis > .05f && heartCount > 0;
+        String extra = "+" + formatAbsorptionHp(shownAbs);
+        float extraWidth = Math.min(25, ctx.measureBoldText(extra, 8));
+        float gearW = TARGET_GEAR.length * 16 + 6;
+        float bonusW = bonus ? 12 + heartCount * 9 + extraWidth : 0;
+        float dockW = gearW + bonusW;
+        float dockX = x + (cardW - dockW) / 2, dockY = y + headerH + gap;
+        float opacity = theme.getEffectiveHudAlpha();
         ctx.beginSdfBatch();
-        ctx.drawElevationShadow(x, y, cardW, cardH, 9, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
-        hudSurface(ctx, scheme, x, y, cardW, cardH, 9, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
-        int frame = ColorUtil.lerp(accent, scheme.error(), hurt);
-        ctx.fillRoundedRect(boxX, boxY, boxSize, boxSize, 7, ColorUtil.scaleAlpha(frame, .16f * alpha));
-        ctx.strokeRoundedRect(boxX, boxY, boxSize, boxSize, 7, 1, ColorUtil.scaleAlpha(frame, .65f * alpha));
-        ctx.fillPill(pillX, y+5, pillW, 12, ColorUtil.scaleAlpha(frame, .16f * alpha));
-        ctx.fillPill(barX, barY, contentW, barH, ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(), alpha));
+        ctx.drawElevationShadow(x, y, cardW, headerH, 5, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
+        hudSurface(ctx, scheme, x, y, cardW, headerH, 4, opacity, alpha);
+        hudSurface(ctx, scheme, dockX, dockY, dockW, gearH, 4, opacity, alpha);
+        ctx.fillPill(barX, barY, barW, barH, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .16f));
         if (trailRatio > animHpRatio + 0.005f) {
             float trailW = Math.min(barW, Math.max(barH, barW * trailRatio));
             int trailCol = hurt > 0.03f ? ColorUtil.lerp(scheme.error(), 0xFFFFFFFF, 0.25f * hurt) : scheme.error();
@@ -1551,9 +1561,16 @@ public final class InterfaceModule extends Module {
             ctx.fillRoundedRectGradientH(barX, barY, fillW, barH, barH * 0.5f,
                     ColorUtil.scaleAlpha(barLeft, alpha), ColorUtil.scaleAlpha(barRight, alpha));
         }
-        if (bonusW > .5f) {
-            float bonusX = barX + barW * animHpRatio;
-            ctx.fillPill(bonusX, barY, bonusW, barH, ColorUtil.scaleAlpha(gold, alpha * absVis));
+        if (bonus) {
+            float divider = dockX + gearW;
+            ctx.fillPill(divider, dockY+4, .7f, 12, ColorUtil.scaleAlpha(scheme.onSurface(), .22f * alpha * absVis));
+            for (int i = 0; i < heartCount; i++) {
+                float fill = i < hearts.fullHearts() ? 1 : .5f;
+                ctx.drawHeart(divider+8+i*9, dockY+10, 7, fill,
+                        ColorUtil.scaleAlpha(GOLD_HEART_LIGHT, alpha * absVis),
+                        ColorUtil.scaleAlpha(GOLD_HEART_OUTLINE, alpha * absVis),
+                        ColorUtil.scaleAlpha(0xFFFFF6B0, alpha * absVis));
+            }
         }
         ctx.endSdfBatch();
 
@@ -1565,12 +1582,12 @@ public final class InterfaceModule extends Module {
             int tint = hurt > 0.05f
                     ? ColorUtil.lerp(0xFFFFFFFF, scheme.error(), 0.50f * hurt)
                     : 0xFFFFFFFF;
-            float headSize = 26.0f * headPulse;
+            float headSize = boxSize * headPulse;
             ctx.drawPlayerHead(skin, boxX + (boxSize - headSize) * 0.5f, boxY + (boxSize - headSize) * 0.5f,
                     headSize, ColorUtil.scaleAlpha(tint, alpha));
             renderedAvatar = true;
         } else if (!cachedTargetMobIcon.isEmpty()) {
-            float eggSize = 23.0f * (1.0f - 0.06f * hurt);
+            float eggSize = boxSize * (1.0f - 0.06f * hurt);
             ctx.drawItem(cachedTargetMobIcon, boxX + (boxSize - eggSize) * 0.5f, boxY + (boxSize - eggSize) * 0.5f, eggSize);
             renderedAvatar = true;
         }
@@ -1581,25 +1598,24 @@ public final class InterfaceModule extends Module {
             ctx.drawCenteredText(initial, boxX + boxSize * 0.5f, boxY + boxSize * 0.5f, 11.5f,
                     ColorUtil.scaleAlpha(scheme.onPrimaryContainer(), alpha), true);
         }
-        ctx.drawBoldText(displayName, contentX, y + 5, 9.2f, ColorUtil.scaleAlpha(isFriend ? accent : scheme.onSurface(), alpha));
-        ctx.drawBoldText(ctx.truncateText(health, pillW-10, 8, true), pillX+5, y+6, 8, ColorUtil.scaleAlpha(accent, alpha));
-        if (pillW > hpWidth + 11) {
-            ctx.drawBoldText(ctx.truncateText(extra, pillW-hpWidth-9, 7, true), pillX+5+hpWidth, y+6.6f, 7,
-                    ColorUtil.scaleAlpha(bonus ? gold : scheme.onSurfaceVariant(), alpha));
+        ctx.drawBoldText(displayName, barX, y + 4, 9, ColorUtil.scaleAlpha(isFriend ? accent : scheme.onSurface(), alpha));
+        ctx.drawText(distance, distanceX, y + 6, 7, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha));
+        ctx.drawCenteredText(health, hpX+hpWidth/2, y+headerH/2, hpSize, ColorUtil.scaleAlpha(accent, alpha), true);
+        if (bonus) {
+            ctx.drawCenteredText(ctx.truncateText(extra, 25, 8, true), dockX+dockW-5-extraWidth/2, dockY+10, 8,
+                    ColorUtil.scaleAlpha(gold, alpha * absVis), true);
         }
-        ctx.drawText(distance, contentX + contentW - ctx.measureText(distance, 7), y + 21, 7,
-                ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha));
         ctx.endTextBatch();
         if (isFriend) ctx.drawIcon(PulseIcon.FRIENDS, boxX + boxSize-2, boxY + boxSize-2, 10, ColorUtil.scaleAlpha(accent,alpha));
         LivingEntity model = trackedTarget != null ? trackedTarget : preview && mc != null ? mc.player : null;
         for (int i = 0; i < TARGET_GEAR.length; i++) {
-            float sx = contentX + i * 13;
+            float sx = dockX + 4 + i * 16;
             ItemStack item = model == null ? ItemStack.EMPTY : model.getItemBySlot(TARGET_GEAR[i]);
-            ctx.fillRoundedRect(sx, y + 19, 11.5f, 12, 3, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .08f));
+            ctx.fillRoundedRect(sx, dockY+3, 14, 14, 3, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .08f));
             if (item.isEmpty()) {
-                ctx.fillPill(sx + 4, y + 24.3f, 3.5f, 1.4f, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha * .48f));
+                ctx.fillPill(sx+5, dockY+9.25f, 4, 1.5f, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha * .48f));
             } else if (alpha > .1f) {
-                ctx.drawItem(item, sx + .5f, y + 19.75f, 10.5f);
+                ctx.drawItem(item, sx+1, dockY+4, 12);
             }
         }
         ctx.popTransform();

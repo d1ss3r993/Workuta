@@ -18,7 +18,7 @@ input{accent-color:var(--accent);width:125px;vertical-align:middle}
 output{display:inline-block;width:67px;font-variant-numeric:tabular-nums}
 #hit{background:#cab2ff;color:#1d103a;font-weight:700}
 section{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin:26px 0 18px}
-.card{grid-column:span 2;overflow:hidden;min-width:0;padding:0;border-radius:18px;text-align:left;background:#151720}
+.card{grid-column:span 3;overflow:hidden;min-width:0;padding:0;border-radius:18px;text-align:left;background:#151720}
 .card:nth-child(-n+2){grid-column:span 3}
 .card[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px #ae86ff44}
 .caption{padding:14px 18px;font-weight:600}
@@ -51,7 +51,21 @@ section{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin:26px 0 
 .arcade .face{border-radius:0}
 .hearts{display:flex;justify-content:space-between;margin-top:.5em;font-size:1.28em}
 .hearts i{width:1em;text-align:center;line-height:1;font-style:normal;background:linear-gradient(90deg,#ff637d var(--fill),#574355 0);background-clip:text;color:transparent}
-.strip{width:22em;background:#101523ed;border-radius:.65em;padding:.58em .8em;--t:#8ad4ff;gap:.7em}
+.strip{font-size:min(21px,4cqw);width:22em;flex-direction:column;gap:.55em;--t:#8ad4ff}
+.miniTop,.miniDock{display:flex;align-items:center;background:#101523ed;border-radius:.65em;box-shadow:inset 0 0 0 1px #ffffff1a}
+.miniTop{gap:.8em;width:100%;padding:.7em .8em}
+.miniDock{padding:.38em .55em}
+.miniDock .gear{margin:0;gap:.25em}
+.miniDock svg{width:1.95em;height:1.95em;padding:.16em;fill:#65e2ec;background:#ffffff0c;border-radius:.35em}
+.miniDock svg:last-child{fill:#b98251;stroke:#cfdae7;stroke-width:1.5}
+#gold{display:flex;align-items:center;border-left:1px solid #ffffff42;margin-left:.45em;padding-left:.55em;color:#ffda62;font-weight:bold;gap:.15em}
+#gold:empty{display:none}
+#gold i{font:1.4em/1 "Segoe UI Symbol";background:linear-gradient(90deg,#ffda62 var(--fill),#675334 0);background-clip:text;color:transparent}
+#gold b{margin-left:.22em}
+#abs{accent-color:#ffda62}
+#bonus{color:#ffda62}
+.card:nth-child(4){grid-column:1/-1;grid-row:1}
+.card:nth-child(4) .scene{height:clamp(185px,27vw,310px)}
 .strip .face{width:2.4em;height:2.4em}
 .strip .track{height:.3em;margin-top:.48em}
 .strip strong{font-size:1.4em;min-width:2.2em;text-align:right}
@@ -61,14 +75,16 @@ section{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin:26px 0 
 .flare strong{font:italic 800 1.6em Arial}
 .flare .track{border-radius:0;transform:skew(-15deg);mask:repeating-linear-gradient(90deg,#000 0 9%,transparent 9% 10%);height:.66em}
 footer{color:#a6acbd}footer b{color:var(--accent)}
-@media(max-width:1080px){section{grid-template-columns:1fr 1fr}.card,.card:nth-child(-n+2){grid-column:span 1}.card:last-child{grid-column:1/-1}}
+@media(max-width:1080px){section{grid-template-columns:1fr 1fr}.card,.card:nth-child(-n+2){grid-column:span 1}}
 @media(max-width:680px){section{grid-template-columns:1fr}.scene{height:180px}main{margin:20px auto}.tools{gap:8px}button{padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){*::after,*::before{transition:none!important}}
 </style>
 <main>
 <header><div><small>WORKUTA</small><h1>Target HUD</h1></div>
 <div class="tools"><label>HP <input id="range" type="range" min="0" max="20" value="14.5" step=".5"></label><output id="value"></output>
+<label>Поглощение <input id="abs" type="range" min="0" max="16" value="4"></label><output id="bonus"></output>
 <button id="hit">Удар −3</button><button id="reset">Восстановить</button><button id="light">Дневной фон</button></div></header>
+<p style="color:#bdc2d6">В «Мини» одно золотое сердце даёт 2 HP. Нажми «Удар −3», чтобы увидеть, как сначала расходуется поглощение.</p>
 <section></section>
 <footer><span>Нажми на вариант, чтобы отметить его.</span><b id="choice" aria-live="polite">Выбери один из пяти</b></footer>
 </main>
@@ -81,7 +97,7 @@ const models=[
 ['Стекло','glass',face+body(line(name,hp)+line(gear,dist)+bar)],
 ['Орбита','orbit','<div class="ring">'+face+'</div>'+body(line(name,dist)+line(hp,'<span>из 20 HP</span>'))],
 ['Аркада','arcade','<div class="row">'+face+body(line(name,dist)+'<div class="hearts">'+'<i>♥</i>'.repeat(10)+'</div>')+'</div>'],
-['Мини','strip',face+body(line(name,dist)+bar)+hp],
+['Мини','strip','<div class="miniTop">'+face+body(line(name,dist)+bar)+hp+'</div><div class="miniDock">'+gear+'<div id="gold"></div></div>'],
 ['Импульс','flare','<div class="row">'+face+body(line(name,dist)+gear)+hp+'</div>'+bar]];
 const portrait=document.createElement('canvas');portrait.width=portrait.height=10;
 const pen=portrait.getContext('2d');
@@ -105,7 +121,7 @@ function scene(canvas){
 models.forEach(([title,style,html],i)=>{
  let card=document.createElement('button');card.className='card';card.setAttribute('aria-pressed','false');
  card.innerHTML='<div class="scene"><canvas></canvas><div class="hud '+style+'">'+html+'</div></div><div class="caption line"><div><i>0'+(i+1)+'</i>'+title+'</div><em></em></div>';
- card.querySelector('img').src=portrait.toDataURL();scene(card.querySelector('canvas'));
+ card.querySelector('img').src=portrait.toDataURL();
  card.onclick=()=>{document.querySelectorAll('.card').forEach(el=>el.setAttribute('aria-pressed',el===card));$('#choice').textContent='Выбран №'+(i+1)+' · '+title};
  $('section').append(card);
 });
@@ -116,10 +132,26 @@ function health(v){
  document.querySelectorAll('.hearts i').forEach((el,i)=>el.style.setProperty('--fill',Math.min(100,Math.max(0,(v-2*i)*50))+'%'));
 }
 $('#range').oninput=e=>health(e.target.value);
-$('#reset').onclick=()=>health(20);
-$('#hit').onclick=()=>{health(+$('#range').value-3);if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.face').forEach(el=>el.animate([{transform:'scale(.87)',filter:'sepia(1) saturate(6) hue-rotate(310deg)'},{transform:'scale(1)',filter:'none'}],240))};
+function absorption(v){
+ const range=$('#abs');range.value=v;v=+range.value;
+ $('#bonus').textContent='+'+v+' HP';
+ const gold=$('#gold');gold.replaceChildren();
+ if(!v)return;
+ for(let i=0;i<(v>6?1:Math.ceil(v/2));i++){
+  const heart=document.createElement('i');heart.textContent='♥';
+  heart.style.setProperty('--fill',Math.min(100,(v-i*2)*50)+'%');gold.append(heart);
+ }
+ const amount=document.createElement('b');amount.textContent='+'+v;gold.append(amount);
+}
+$('#abs').oninput=e=>absorption(e.target.value);
+$('#reset').onclick=()=>{health(20);absorption(4)};
+$('#hit').onclick=()=>{
+ const shield=+$('#abs').value;
+ absorption(shield-3);health(+$('#range').value-Math.max(0,3-shield));
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.face').forEach(el=>el.animate([{transform:'scale(.87)',filter:'sepia(1) saturate(6) hue-rotate(310deg)'},{transform:'scale(1)',filter:'none'}],240))};
 $('#light').onclick=()=>{day=!day;document.querySelectorAll('canvas').forEach(scene);$('#light').textContent=day?'Ночной фон':'Дневной фон'};
 const resize=new ResizeObserver(entries=>entries.forEach(entry=>scene(entry.target)));
 document.querySelectorAll('canvas').forEach(canvas=>resize.observe(canvas));
-health(14.5);
+health(16.5);absorption(4);
+document.querySelectorAll('.card')[3].click();
 </script></html>
