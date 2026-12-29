@@ -53,13 +53,8 @@ record PrismInstances(Path executable, Path root) {
     }
 
     List<String> command(Instance instance, String profile) {
-        var args = new ArrayList<>(List.of(executable.toString(), "--dir", root.toString(), "--launch", instance.id()));
-        if (profile != null) {
-            if (!SessionNickname.valid(profile)) throw new IllegalArgumentException("Invalid profile name");
-            args.add("--profile");
-            args.add(profile);
-        }
-        return args;
+        if (!SessionNickname.valid(profile)) throw new IllegalArgumentException("Invalid profile name");
+        return List.of(executable.toString(), "--dir", root.toString(), "--launch", instance.id(), "--profile", profile);
     }
 
     void start(Instance instance, String profile) throws IOException {

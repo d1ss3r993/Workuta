@@ -749,7 +749,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             if (start+4<visibleNames.size()) altButton(c,"names:next",">",x+136,y+39,20,mx,my,dt,a,false,()->namePage++);
         }
         altButton(c,"names:prism",en?"Prism account":"Лицензия Prism",x,y+202,156,mx,my,dt,a,false,()->{
-            if (SessionNickname.valid(nick)) minecraft.gui.setScreen(new MultiplayerVersion(this,nick));
+            if (SessionNickname.valid(nick)) minecraft.gui.setScreen(new PrismProfileScreen(this,nick));
         });
     }
 

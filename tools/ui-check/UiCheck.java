@@ -92,21 +92,15 @@ public final class UiCheck implements FabricClientGameTest {
         ctx.waitTicks(8);
     }
 
-    private static void checkVersions(ClientGameTestContext ctx) {
+    private static void checkMultiplayer(ClientGameTestContext ctx) {
         var parent = ctx.computeOnClient(mc -> new JoinMultiplayerScreen(new TitleScreen()));
         ctx.runOnClient(mc -> mc.gui.setScreen(parent));
-        shot(ctx, "multiplayer-version");
+        shot(ctx, "multiplayer");
         ctx.runOnClient(mc -> {
-            var buttons = parent.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                    .filter(b -> b.getMessage().getString().matches("(Версия · .*|Version · .*)")).toList();
-            if (buttons.size()!=1 || !buttons.getFirst().getMessage().getString().endsWith(net.minecraft.SharedConstants.getCurrentVersion().name()))
-                throw new AssertionError("Expected native version");
-            buttons.getFirst().onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
+            if (parent.children().stream().anyMatch(child -> child instanceof Button b
+                    && b.getMessage().getString().matches("(Версия · .*|Version · .*)")))
+                throw new AssertionError("Unexpected version picker");
         });
-        ctx.waitFor(mc -> mc.gui.screen() instanceof dev.workutadlc.gui.MultiplayerVersion, 80);
-        shot(ctx, "native-versions");
-        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        ctx.waitFor(mc -> mc.gui.screen() == parent, 100);
         ctx.setScreen(TitleScreen::new);
     }
 
@@ -862,8 +856,7 @@ public final class UiCheck implements FabricClientGameTest {
             checkWinter(ctx);
             return;
         }
-        checkVersions(ctx);
-        if (Boolean.getBoolean("workuta.test.versionsOnly")) return;
+        checkMultiplayer(ctx);
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);
         shot(ctx, "main-menu");
         // Catch overlays that hide instantly or leave active controls behind during dismissal.
@@ -884,7 +877,7 @@ public final class UiCheck implements FabricClientGameTest {
             String original = ctx.computeOnClient(mc -> mc.getUser().getName());
             click(ctx,720,680,MOUSE_BUTTON_LEFT);
             click(ctx,1040,610,MOUSE_BUTTON_LEFT);
-            ctx.waitFor(mc -> mc.gui.screen() instanceof dev.workutadlc.gui.MultiplayerVersion, 80);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof dev.workutadlc.gui.PrismProfileScreen, 80);
             shot(ctx,"prism-account");
             input.pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitFor(mc -> mc.gui.screen() instanceof WorkutaDLCMainMenuScreen, 80);

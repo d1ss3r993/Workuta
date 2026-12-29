@@ -3,19 +3,15 @@ package dev.workutadlc.gui;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.network.chat.Component;
 import static dev.workutadlc.gui.PulseLocalization.ui;
 
-/** Launch a real, separately installed game. The running client keeps its native protocol. */
-public final class MultiplayerVersion extends Screen {
+/** Choose an installed instance for the signed-in profile selected in Alt Manager. */
+public final class PrismProfileScreen extends Screen {
     private final Screen parent;
     private final String profile;
     private final PrismInstances launcher = PrismInstances.installed();
@@ -23,21 +19,10 @@ public final class MultiplayerVersion extends Screen {
     private int page;
     private String status = "";
 
-    MultiplayerVersion(Screen parent, String profile) {
+    PrismProfileScreen(Screen parent, String profile) {
         super(Component.literal(ui("Сборки Prism Launcher", "Prism Launcher instances")));
         this.parent = parent;
         this.profile = profile;
-    }
-
-    public static void register() {
-        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-            if (!(screen instanceof JoinMultiplayerScreen)) return;
-            String label = ui("Версия · ", "Version · ") + SharedConstants.getCurrentVersion().name();
-            if (screen.children().stream().anyMatch(child -> child instanceof Button b && b.getMessage().getString().equals(label))) return;
-            Screens.getWidgets(screen).add(Button.builder(Component.literal(label),
-                    b -> client.gui.setScreen(new MultiplayerVersion(screen, null)))
-                    .bounds(5, 5, client.font.width(label)+14, 20).build());
-        });
     }
 
     @Override protected void init() {
@@ -82,8 +67,7 @@ public final class MultiplayerVersion extends Screen {
         super.extractRenderState(g,mx,my,dt);
         g.centeredText(font,title,width/2,12,0xffffffff);
         g.centeredText(font,ui("Игра откроется в отдельном окне", "The game opens in a separate window"),width/2,28,0xffccd5ee);
-        String detail = profile == null ? ui("Активный аккаунт Prism", "Active Prism account")
-                : ui("Профиль Prism", "Prism profile") + " · " + profile;
+        String detail = ui("Профиль Prism", "Prism profile") + " · " + profile;
         g.centeredText(font,detail,width/2,42,0xffa4d6ff);
         g.centeredText(font,status,width/2,height-50,0xffffdb94);
     }

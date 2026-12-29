@@ -41,10 +41,10 @@ class LauncherProfilesTest {
                 """);
         var entry = new PrismInstances.Instance("Test Fabric","1.21.11");
         assertEquals(List.of(entry), launcher.scan());
-        var cmd = launcher.command(entry,null);
-        assertEquals(List.of(launcher.executable().toString(),"--dir",dir.toString(),"--launch","Test Fabric"),cmd);
-        assertEquals(List.of("--profile","SnowWolf"),launcher.command(entry,"SnowWolf").subList(cmd.size(),cmd.size()+2));
+        assertEquals(List.of(launcher.executable().toString(),"--dir",dir.toString(),"--launch","Test Fabric",
+                "--profile","SnowWolf"),launcher.command(entry,"SnowWolf"));
+        assertThrows(IllegalArgumentException.class, () -> launcher.command(entry, null));
         assertThrows(IllegalArgumentException.class, () -> launcher.command(entry, "--offline"));
-        assertThrows(IOException.class, () -> launcher.start(entry,null));
+        assertThrows(IOException.class, () -> launcher.start(entry,"SnowWolf"));
     }
 }
