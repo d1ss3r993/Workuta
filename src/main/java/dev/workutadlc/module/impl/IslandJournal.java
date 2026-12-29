@@ -33,11 +33,12 @@ final class IslandJournal {
         if (my < top + 26 || my >= top + 50 || mx < right-80 || mx >= right-8) return -1;
         return (int)((mx-right+80)/24);
     }
-    private float islandX, islandY, islandW, islandH;
+    private float islandX, islandY, islandW, islandH, rowHeight;
     private float x, y, width, height;
     private int rows, offset;
 
-    void anchor(float left, float top, float w, float h) {
+    void anchor(float left, float top, float w, float h, float rowHeight) {
+        this.rowHeight = rowHeight;
         islandX = left;
         islandY = top;
         islandW = w;
@@ -75,7 +76,7 @@ final class IslandJournal {
                     offset = 0;
                 }
             } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
-                events.dismiss(events.second() != null && mx >= islandX + islandW / 2, System.currentTimeMillis());
+                events.dismiss(events.second() != null && my >= islandY + rowHeight, System.currentTimeMillis());
             }
             return true;
         }

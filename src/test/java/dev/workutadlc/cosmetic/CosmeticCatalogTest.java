@@ -204,8 +204,23 @@ class CosmeticCatalogTest {
 
     @Test void importedPackContentIsAbsent() {
         assertEquals(146, entries().stream().filter(e -> !"watch".equals(e.type)).count());
-        assertEquals(6, entries().stream().filter(e -> "watch".equals(e.type)).count());
-        assertTrue(entries().stream().allMatch(e -> (e.index >= 14 && e.index <= 168) || (e.index>=200 && e.index<=205)));
+        assertEquals(9, entries().stream().filter(e -> "watch".equals(e.type)).count());
+        assertTrue(entries().stream().allMatch(e -> (e.index >= 14 && e.index <= 168) || (e.index>=200 && e.index<WristWatch.FIRST+WristWatch.NAMES.size())));
+    }
+
+    @Test void newWatchesShareOneSlotAndKeepExistingIds() {
+        var before = save();
+        try {
+            var who = Audience.SELF;
+            apply(who, java.util.List.of(14,205));
+            for (int id=206; id<=208; id++) {
+                assertTrue(toggle(who,get(id)));
+                assertEquals(id,ownWatch());
+                load(save());
+                assertEquals(java.util.List.of(14,id),selection(who,null));
+            }
+            assertEquals("Графит",get(205).displayName);
+        } finally { load(before); }
     }
 
     @Test void watchReplacesOnlyTheWristAndSurvivesReload() {

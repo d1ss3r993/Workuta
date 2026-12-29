@@ -656,6 +656,64 @@ public final class UiCheck implements FabricClientGameTest {
         }
     }
 
+    private static void checkWinter(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            M3ThemeManager.getInstance().setSnow(85);
+            mc.options.renderDistance().set(3);
+        });
+        ctx.setScreen(WorkutaDLCMainMenuScreen::new);
+        shot(ctx,"winter-menu");
+        ctx.setScreen(TitleScreen::new);
+        try (var world = ctx.worldBuilder().create()) {
+            ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen()==null, 900);
+            ctx.waitTicks(35);
+            ctx.runOnClient(mc -> {
+                var hud = ModuleManager.getInstance().getInterfaceModule();
+                hud.setEnabledQuiet(true);
+                HudDragManager.getInstance().setPositionFromPixels("coordinates",6,397,105,19,720,450);
+                mc.gui.hud.getChat().addClientSystemMessage(net.minecraft.network.chat.Component.literal("WorkutaDLC  |  XYZ + BPS"));
+                mc.gui.hud.getChat().addClientSystemMessage(net.minecraft.network.chat.Component.literal("Проверка видимости чата"));
+                hud.pushInfoNotice("Cosmetics","Включено",true);
+                hud.pushInfoNotice("Atmosphere","Включено",true);
+            });
+            ctx.waitTicks(11);
+            System.out.println("UI CHECK stack " + ctx.takeScreenshot("winter-stack"));
+            ctx.setScreen(() -> new ChatScreen("",false));
+            shot(ctx,"winter-chat");
+            ctx.setScreen(() -> null);
+            ctx.waitTicks(10);
+            for (int id=206; id<=208; id++) {
+                int watch = id;
+                ctx.runOnClient(mc -> CosmeticCatalog.apply(CosmeticCatalog.Audience.SELF,java.util.List.of(watch)));
+                ctx.waitTicks(4);
+                ctx.getInput().holdKey(InputConstants.KEY_H);
+                try {
+                    ctx.waitTicks(15);
+                    shot(ctx,"wrist-"+watch);
+                } finally {
+                    ctx.getInput().releaseKey(InputConstants.KEY_H);
+                }
+                ctx.waitTicks(8);
+            }
+            shot(ctx,"winter-hand");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT));
+            shot(ctx,"winter-avatar");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+            ctx.runOnClient(mc -> M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.CLASSIC));
+            ctx.setScreen(PulseClickGuiScreen::new);
+            shot(ctx,"winter-clickgui");
+            double scale = .9 * 720 / 798;
+            double left = 720 - 691.2 * scale;
+            double top = 450 - 452 * scale;
+            click(ctx, left+130*scale, top+516*scale, MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(18);
+            click(ctx, left+1140*scale, top+54*scale, MOUSE_BUTTON_LEFT);
+            ctx.getInput().typeChars("watch");
+            shot(ctx,"winter-catalog");
+            ctx.setScreen(() -> null);
+        }
+    }
+
     @Override
     public void runTest(ClientGameTestContext ctx) {
         var input = ctx.getInput();
@@ -685,6 +743,10 @@ public final class UiCheck implements FabricClientGameTest {
                     multi.setSelected("Media Player", false);
             }
         });
+        if (Boolean.getBoolean("workuta.test.winterOnly")) {
+            checkWinter(ctx);
+            return;
+        }
         checkVersions(ctx);
         if (Boolean.getBoolean("workuta.test.versionsOnly")) return;
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);

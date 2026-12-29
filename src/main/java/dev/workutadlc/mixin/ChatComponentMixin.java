@@ -13,6 +13,8 @@ import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -24,7 +26,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Expands chat history limit (100 -> 1000) and forwards incoming chat lines to ChatHelper.
  */
 @Mixin(ChatComponent.class)
-public final class ChatComponentMixin {
+public abstract class ChatComponentMixin {
+    @Shadow protected abstract int getWidth();
+    @Shadow protected abstract int getLineHeight();
+    @Shadow protected abstract double getScale();
+
+    // Vanilla already counted the non-faded lines, including wrapped messages.
+    @Inject(method = "forEachLine", at = @At("RETURN"))
+    private void workuta$chatBounds(CallbackInfoReturnable<Integer> result) {
+        float scale = (float)getScale();
+        dev.workutadlc.gui.HudDragManager.getInstance().noteChat(getWidth() + 16 * scale,
+                result.getReturnValueI() * getLineHeight() * scale);
+    }
+
     @ModifyConstant(
             method = {"addMessageToQueue", "addMessageToDisplayQueue"},
             constant = @Constant(intValue = 100)

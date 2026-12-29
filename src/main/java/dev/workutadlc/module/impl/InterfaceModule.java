@@ -931,11 +931,13 @@ public final class InterfaceModule extends Module {
         float equalizer = equalizerReveal.update(dt);
         float compactWidth = 68 + (playing ? 18 : 0);
         islandDetail.setTarget(expanded ? 1 : 0);
-        islandWidth.setTarget(second != null ? 270 : expanded ? 164 : compactWidth);
+        islandWidth.setTarget(expanded ? 164 : compactWidth);
         islandHeight.setTarget(expanded ? 38 : 23);
-        float w = Mth.clamp(islandWidth.update(dt), 68, 276);
+        float w = Mth.clamp(islandWidth.update(dt), 68, 170);
         
-        float h = Mth.clamp(islandHeight.update(dt), 20, 41);
+        float row = Mth.clamp(islandHeight.update(dt), 20, 41);
+        float extra = row * islandTransition.split() * Mth.clamp((row - 23) / 15, 0, 1);
+        float h = row + extra;
         float detail = Mth.clamp(islandDetail.update(dt), 0, 1);
         // Reserve room for the clock and signal even at narrow screen widths.
         float fullWidth = w + ISLAND_SIDE * 2;
@@ -950,7 +952,7 @@ public final class InterfaceModule extends Module {
         boolean signalHovered = false;
         islandHovered = false;
         if (chat) {
-            journal.anchor(x,y,w*sc,h*sc);
+            journal.anchor(x,y,w*sc,h*sc,row*sc);
             float mx = ((float)mc.mouseHandler.xpos() / ctx.getPhysicalPixelsPerDp() - x) / sc;
             float my = ((float)mc.mouseHandler.ypos() / ctx.getPhysicalPixelsPerDp() - y) / sc;
             if (my >= 0 && my <= h) {
@@ -970,10 +972,11 @@ public final class InterfaceModule extends Module {
         int primary = ColorUtil.lerp(scheme.primary(),0xffffffff,.19f);
         int accent = ColorUtil.lerp(islandTransition.previous().warning()?0xffff808c:primary,
                 islandTransition.current().warning()?0xffff808c:primary,pulse);
-        ctx.drawElevationShadow(x, y, w, h, h/2, 2, ColorUtil.scaleAlpha(0xff000000, .65f * alpha));
-        ctx.fillPill(x, y, w, h, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
-        Frost.edge(ctx,x,y,w,h*.5f,alpha);
-        ctx.strokeRoundedRect(x, y, w, h, h/2, .7f, ColorUtil.scaleAlpha(accent, (.28f + .36f * focus + .35f * (1-pulse)) * alpha));
+        float corner = row * .5f;
+        ctx.drawElevationShadow(x, y, w, h, corner, 2, ColorUtil.scaleAlpha(0xff000000, .65f * alpha));
+        ctx.fillRoundedRect(x, y, w, h, corner, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
+        Frost.edge(ctx,x,y,w,corner,alpha,71);
+        ctx.strokeRoundedRect(x, y, w, h, corner, .7f, ColorUtil.scaleAlpha(accent, (.28f + .36f * focus + .35f * (1-pulse)) * alpha));
         float minute = clockReveal.update(dt);
         if (minute < .99f) drawIslandLabel(ctx,lastClockLabel,x-21,cy-5*minute,9.5f,alpha*(1-minute));
         drawIslandLabel(ctx,clockLabel,x-21,cy+5*(1-minute),9.5f,alpha*minute);
@@ -991,13 +994,15 @@ public final class InterfaceModule extends Module {
                     alpha*islandTransition.outgoing(),focus,equalizer,false);
         }
         if (previous.first() != null || current.first() != null) {
-            float right = w * .5f * islandTransition.split();
-            float left = w - right;
-            drawSlotChange(ctx,scheme,previous.first(),current.first(),x,cy,left,now,alpha);
-            if (right > 54) {
-                float fade = alpha * Mth.clamp((right-54)/40,0,1);
-                drawSlotChange(ctx,scheme,previous.second(),current.second(),x+left,cy,right,now,fade);
-                ctx.fillPill(x+left-.5f,cy-10,1,20,ColorUtil.scaleAlpha(0xffffffff,.2f*fade));
+            // The first row stays put as the second unfolds beneath it.
+            float firstY = y + row / 2;
+            drawSlotChange(ctx,scheme,previous.first(),current.first(),x,firstY,w,now,alpha);
+            if (extra > 1) {
+                float fade = alpha * Mth.clamp(extra / 18, 0, 1);
+                ctx.fillPill(x+13,y+row-.4f,w-26,.8f,ColorUtil.scaleAlpha(0xffffffff,.15f*fade));
+                ctx.pushScissor(x+4,y+row+1,w-8,extra-1);
+                drawSlotChange(ctx,scheme,previous.second(),current.second(),x,firstY+row,w,now,fade);
+                ctx.popScissor();
             }
         }
         if (current.first() == null) {
@@ -1091,7 +1096,7 @@ public final class InterfaceModule extends Module {
         ctx.fillPill(x+w-radius-len+1,y+h-.75f,len,1.2f,rim);
         ctx.fillPill(x-.45f,y+h-radius-len,1.2f,len,rim);
         ctx.fillPill(x+w-.75f,y+radius,1.2f,len,rim);
-        Frost.edge(ctx,x,y,w,radius,alpha);
+        Frost.edge(ctx,x,y,w,radius,alpha,Math.round(h * 3 + radius));
     }
 
     private void renderWatermark(
@@ -1153,13 +1158,22 @@ public final class InterfaceModule extends Module {
             var manager=HudDragManager.getInstance();
             float left=manager.resolveX("coordinates",cw*sc,ctx.getLogicalWidth());
             float top=manager.resolveY("coordinates",ch*sc,ctx.getLogicalHeight());
+            if (mc != null && mc.gui != null) {
+                top = manager.avoidChat(left,top,ch*sc,ctx.getLogicalHeight(),ctx.toLogicalY(1),
+                        mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen);
+            }
             manager.recordBounds("coordinates","XYZ / BPS",left,top,cw*sc,ch*sc);
+            // Clip drifting flakes as well as the panel when it sits below a live chat.
+            float boundary = manager.chatBottom(left,ctx.getLogicalHeight(),ctx.toLogicalY(1));
+            boolean clipSnow = boundary > 0 && top > boundary && top - boundary < 40 * sc;
+            if (clipSnow) ctx.pushScissor(0,boundary+1,ctx.getLogicalWidth(),ctx.getLogicalHeight()-boundary-1);
             ctx.pushTransform();
             ctx.scaleAround(left,top,sc,sc);
             hudSurface(ctx,scheme,left,top,cw,ch,6,theme.getEffectiveHudAlpha(),alpha*cVis);
             ctx.drawIcon(dev.workutadlc.render.PulseIcon.MOVEMENT,left+9,top+ch/2,9,ColorUtil.scaleAlpha(scheme.primary(),alpha*cVis));
             ctx.drawText(coordText,left+18,top+(ch-ctx.lineHeight(subSize))/2,subSize,ColorUtil.scaleAlpha(scheme.onSurface(),alpha*cVis));
             ctx.popTransform();
+            if (clipSnow) ctx.popScissor();
         }
         watermarkWidthAnim.setTarget(targetW);
         float totalW = preview ? targetW : Math.max(48.0f, watermarkWidthAnim.update(dt));

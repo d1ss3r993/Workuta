@@ -54,6 +54,17 @@ public final class InspectModule extends Module {
                 && progress(System.nanoTime()) > .001f);
     }
 
+    /** Leave the crosshair alone unless a worn watch is actually raised into the sight line. */
+    public static boolean coversCrosshair() {
+        var inspect = dev.workutadlc.module.ModuleManager.getInstance().getInspect();
+        if (inspect == null || !inspect.visible() || inspect.progress(System.nanoTime()) < .55f) return false;
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        return mc.player != null && mc.options.getCameraType().isFirstPerson()
+                && !mc.player.isInvisible() && !mc.player.isScoping() && !mc.player.isSpectator()
+                && !dev.workutadlc.render.VisualStealth.isWorldVisualSuppressed()
+                && dev.workutadlc.cosmetic.CosmeticCatalog.ownWatch() >= 0;
+    }
+
     public boolean submit(PoseStack stack, SubmitNodeCollector collector, AvatarRenderState avatar) {
         if (avatar.skin == null || avatar.isInvisible) return false;
         long now = System.nanoTime();

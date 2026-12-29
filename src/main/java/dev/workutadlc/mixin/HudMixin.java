@@ -27,7 +27,7 @@ public final class HudMixin {
             return;
         }
         CrosshairModule crosshair = ModuleManager.getInstance().getCrosshair();
-        if (crosshair != null && crosshair.isEnabled()) {
+        if ((crosshair != null && crosshair.isEnabled()) || dev.workutadlc.module.impl.InspectModule.coversCrosshair()) {
             ci.cancel();
         }
     }

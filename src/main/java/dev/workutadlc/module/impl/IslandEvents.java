@@ -78,8 +78,8 @@ final class IslandEvents {
 
     List<Event> history() { return List.copyOf(recent); }
 
-    void dismiss(boolean right, long now) {
-        if (right) second = null;
+    void dismiss(boolean lowerRow, long now) {
+        if (lowerRow) second = null;
         else { first = second; second = null; }
         current(now);
     }

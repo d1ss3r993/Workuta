@@ -144,6 +144,36 @@ public final class HudDragManager {
         renderedBounds.clear();
     }
 
+    // Geometry only, in vanilla GUI units. A hidden or cleared chat stops submitting lines.
+    private float chatRight, chatHeight;
+    private long chatDrawnAt;
+
+    public void noteChat(float right, float height) {
+        chatRight = right;
+        chatHeight = height;
+        chatDrawnAt = System.nanoTime();
+    }
+
+    public float chatBottom(float x, float screenH, float unit) {
+        if (chatHeight <= 0 || System.nanoTime() - chatDrawnAt >= 200_000_000L
+                || x >= chatRight * unit + 4) return 0;
+        return Math.max(0, screenH - 40 * unit);
+    }
+
+    /** Move only the rendered bounds. Never write a temporary offset into the user's anchor. */
+    public float avoidChat(float x, float y, float height, float screenH, float unit, boolean typing) {
+        float limit = screenH - (typing ? 16 * unit : 0) - 4;
+        float top = Math.min(y,limit-height);
+        float bottom = chatBottom(x, screenH, unit);
+        if (bottom > 0 && top < bottom + 8
+                && top + height > bottom - chatHeight * unit - 4) {
+            // Prefer a stable spot under the messages. Leave room for snow and the input line.
+            float below = bottom + 9;
+            top = below + height <= limit ? below : bottom - chatHeight * unit - height - 5;
+        }
+        return Math.max(4,top);
+    }
+
     public void recordBounds(String id, String label, float x, float y, float w, float h) {
         renderedBounds.put(id, new Bounds(id, label, x, y, w, h));
     }

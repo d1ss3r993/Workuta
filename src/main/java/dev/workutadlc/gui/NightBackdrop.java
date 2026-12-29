@@ -48,48 +48,58 @@ final class NightBackdrop {
         int count=Math.clamp((int)(w*h/2700),96,FIELD.length);
         ctx.beginGlowBatch();
         ctx.drawGlowOrb(w*.52f+driftX,h*.31f+driftY,w*.55f,ColorUtil.scaleAlpha(0x18c8d3e2,alpha),2.7f);
-        for(int i=0;i<count;i++) {
+        for(int i=0;i<count/2;i++) {
             Point p=FIELD[i];
             float x=p.u*w+driftX*p.depth, y=p.v*h+driftY*p.depth;
             float blink=.6f+.4f*(float)Math.sin(time*(.8+p.depth)+p.phase);
             int color=ColorUtil.scaleAlpha(0xfff1f6ff,alpha*blink*(.4f+.55f*p.depth));
-            if(i%9==0) {
+            if(i%14==0) {
                 ctx.drawGlowStar(x,y,3+5*blink,color,1.3f);
-                ctx.drawGlowOrb(x,y,13,ColorUtil.scaleAlpha(color,.18f),2);
+                ctx.drawGlowOrb(x,y,10,ColorUtil.scaleAlpha(color,.13f),2);
             } else ctx.drawGlowOrb(x,y,.9f+1.35f*p.depth,color,1.4f);
         }
         ctx.endGlowBatch();
 
         int snow = dev.workutadlc.theme.M3ThemeManager.getInstance().snow();
         if (snow <= 0) return;
-        int flakes = count * snow / 128;
+        int flakes = Math.min(FIELD.length, Math.max(1, count * snow / 94));
         float opacity = alpha * Math.min(1, snow / 30f) * (overlay ? .81f : 1f);
+        // The soft focus layer sits behind the foreground crystals.
+        ctx.beginGlowBatch();
+        for (int i = 3; i < flakes; i += 7) {
+            Point p = FIELD[i];
+            float d = .66f + .34f*p.depth;
+            ctx.drawGlowOrb(snowX(p,w,d),snowY(p,h,d),2 + 5*p.depth,
+                    ColorUtil.scaleAlpha(0xffdeeeff,opacity*(.17f+.25f*p.depth)),1.9f);
+        }
+        ctx.endGlowBatch();
         ctx.beginSdfBatch();
         for (int i = 0; i < flakes; i++) {
-            Point p = FIELD[FIELD.length-1-i];
+            if (i % 7 == 3 || i % 6 == 0) continue;
+            Point p = FIELD[i];
             float d = p.depth*p.depth;
             float x = snowX(p, w, d);
             float y = snowY(p, h, d);
-            ctx.fillCircle(x, y, .43f + d*1.35f, ColorUtil.scaleAlpha(0xfff6f9ff, opacity*(.25f+.54f*d)));
+            ctx.fillCircle(x, y, .55f + d*1.20f, ColorUtil.scaleAlpha(0xfff6f9ff, opacity*(.25f+.54f*d)));
         }
         ctx.endSdfBatch();
         ctx.beginMeshBatch();
-        for (int i = 0; i < flakes; i += 9) {
+        for (int i = 0; i < flakes; i += 6) {
             Point p = FIELD[i];
             float d = .36f + .64f*p.depth;
-            Frost.crystal(ctx, snowX(p,w,d), snowY(p,h,d), 3.6f + 3.2f*p.depth,
-                    time * (.23 + .28*p.depth) + p.phase, ColorUtil.scaleAlpha(0xffe6f3ff,opacity*(.3f+.45f*d)));
+            Frost.crystal(ctx, snowX(p,w,d), snowY(p,h,d), 3.8f + 4.2f*p.depth,
+                    time * (.23 + .28*p.depth) + p.phase, ColorUtil.scaleAlpha(0xffe6f3ff,opacity*(.34f+.53f*d)));
         }
         ctx.endMeshBatch();
     }
 
     private float snowX(Point p, float w, float d) {
         return p.u * (w+48) - 24 + driftX*d + (float)Math.sin(time*(.32+d*.31)+p.phase)*(7+d*18)
-                + (float)Math.sin(time*.49+p.v*3)*d*10;
+                + (float)Math.sin(time*.49+p.v*3)*d*10 + (float)Math.sin(time*.27)*d*16;
     }
 
     private float snowY(Point p, float h, float d) {
-        return (float)((p.v*(h+48)+time*(12+35*d))%(h+48))-24+driftY*d;
+        return (float)((p.v*(h+48)+time*(13+34*d))%(h+48))-24+driftY*d;
     }
 
     private void ribbon(PulseDrawContext ctx,float w,float h,int layer,float alpha) {

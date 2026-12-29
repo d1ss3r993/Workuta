@@ -69,7 +69,7 @@ public final class CrosshairModule extends Module {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gui.screen() != null) {
+        if (mc.player == null || mc.gui.screen() != null || InspectModule.coversCrosshair()) {
             return;
         }
 
