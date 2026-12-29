@@ -213,14 +213,13 @@ public final class UiCheck implements FabricClientGameTest {
             click(ctx,370,787,MOUSE_BUTTON_LEFT);
             shot(ctx,"neuro-paused");
             click(ctx,267,787,MOUSE_BUTTON_LEFT);
-            click(ctx,386,149,MOUSE_BUTTON_LEFT);
-            shot(ctx,"matrix-editor");
-            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Neuro") && !aura.isEnabled()))
-                throw new AssertionError("Preview must not enable or select a rotation");
-            click(ctx,1142,149,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Matrix") && !aura.isEnabled()))
-                throw new AssertionError("Apply Matrix from editor");
-            click(ctx,720,149,MOUSE_BUTTON_LEFT);
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen()==parent,40);
+            ctx.runOnClient(mc -> aura.getRotationSetting().setValueQuiet("Custom"));
+            ctx.waitTicks(14);
+            click(ctx,1038,416,MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> mc.gui.screen()!=parent,40);
+            click(ctx,490,149,MOUSE_BUTTON_LEFT);
             click(ctx,1108,348,MOUSE_BUTTON_LEFT);
             shot(ctx,"custom-controls");
             if (!ctx.computeOnClient(mc -> custom.pointPath().equals("Glide")))
@@ -235,24 +234,20 @@ public final class UiCheck implements FabricClientGameTest {
             click(ctx,1111,100,MOUSE_BUTTON_LEFT);
             if (!ctx.computeOnClient(mc -> custom.matches(dev.workutadlc.module.impl.killaura.CustomRotationProfile.Template.STEADY)))
                 throw new AssertionError("Redo curve edit");
-            click(ctx,534,149,MOUSE_BUTTON_LEFT);
+            click(ctx,295,149,MOUSE_BUTTON_LEFT);
             shot(ctx,"custom-curves");
-            click(ctx,913,148,MOUSE_BUTTON_LEFT);
+            click(ctx,674,148,MOUSE_BUTTON_LEFT);
             click(ctx,897,226,MOUSE_BUTTON_LEFT);
             ctx.waitTicks(42);
             shot(ctx,"compare-modes");
-            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Matrix") && !aura.isEnabled()))
-                throw new AssertionError("Comparison cannot change the active mode");
-            click(ctx,1142,149,MOUSE_BUTTON_LEFT);
             if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Custom") && !aura.isEnabled()))
-                throw new AssertionError("Select the highlighted comparison mode");
-            click(ctx,344,289,MOUSE_BUTTON_LEFT);
-            click(ctx,731,784,MOUSE_BUTTON_LEFT);
-            click(ctx,1151,789,MOUSE_BUTTON_LEFT);
-            click(ctx,1142,149,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Neuro") && !aura.isEnabled()))
-                throw new AssertionError("Open the selected mode from comparison");
-            click(ctx,265,146,MOUSE_BUTTON_LEFT);
+                throw new AssertionError("Comparison changed the active mode");
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen()==parent,40);
+            ctx.runOnClient(mc -> aura.getRotationSetting().setValueQuiet("Neuro"));
+            ctx.waitTicks(14);
+            click(ctx,1038,416,MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> mc.gui.screen()!=parent,40);
             click(ctx,555,100,MOUSE_BUTTON_LEFT);
             click(ctx,1130,328,MOUSE_BUTTON_LEFT);
             click(ctx,386,305,MOUSE_BUTTON_LEFT);
@@ -950,6 +945,30 @@ public final class UiCheck implements FabricClientGameTest {
         }
         if (Boolean.getBoolean("workuta.test.winterOnly")) {
             checkWinter(ctx);
+            return;
+        }
+        if (Boolean.getBoolean("workuta.test.rotationOnly")) {
+            var aura = ModuleManager.getInstance().getKillAura();
+            ctx.runOnClient(mc -> {
+                aura.resetToDefaults();
+                M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.CLASSIC);
+                M3ThemeManager.getInstance().setMenuCategory(dev.workutadlc.module.Category.COMBAT);
+            });
+            ctx.setScreen(PulseClickGuiScreen::new);
+            ctx.waitTicks(20);
+            click(ctx,530,477,MOUSE_BUTTON_RIGHT);
+            var parent = ctx.computeOnClient(mc -> mc.gui.screen());
+            for (String mode : new String[]{"Grim","Matrix","Neuro","Custom"}) {
+                ctx.runOnClient(mc -> aura.getRotationSetting().setValueQuiet(mode));
+                shot(ctx,"drawer-"+mode);
+                if (mode.equals("Grim") || mode.equals("Matrix")) continue;
+                click(ctx,1038,416,MOUSE_BUTTON_LEFT);
+                ctx.waitFor(mc -> mc.gui.screen()!=parent,40);
+                shot(ctx,"editor-"+mode);
+                ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+                ctx.waitFor(mc -> mc.gui.screen()==parent,40);
+            }
+            ctx.setScreen(TitleScreen::new);
             return;
         }
         checkMultiplayer(ctx);

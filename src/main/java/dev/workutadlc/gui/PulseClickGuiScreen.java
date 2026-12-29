@@ -307,11 +307,7 @@ public final class PulseClickGuiScreen extends Screen {
             simulation = new RotationPreview();
             var aura = ModuleManager.getInstance().getKillAura();
             rotationHistory = new RotationEditHistory(aura);
-            rotationWindowTab = switch (aura.getRotationSetting().get()) {
-                case "Matrix" -> 3;
-                case "Custom" -> 0;
-                default -> 2;
-            };
+            rotationWindowTab = aura.getRotationSetting().is("Neuro") ? 2 : 0;
         } else {
             simulation = null;
             rotationHistory = null;
@@ -589,7 +585,7 @@ public final class PulseClickGuiScreen extends Screen {
         PulseIcon icon = rotationDialog ? PulseIcon.AURORA : PulseIcon.PLAYER;
         ctx.drawIcon(icon, x + 21, y + 20, 14,
                 ColorUtil.scaleAlpha(scheme.primary(), alpha));
-        String title = rotationDialog ? PulseLocalization.ui("Редактор ротаций", "Rotation editor")
+        String title = rotationDialog ? PulseLocalization.ui("Редактор · ", "Editor · ") + ModuleManager.getInstance().getKillAura().getRotationSetting().get()
                 : PulseLocalization.ui("Интерфейс", "Interface");
         MenuFrame.label(ctx, title, x + 36, y + 20, 12, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
         if (rotationDialog) {
@@ -597,11 +593,13 @@ public final class PulseClickGuiScreen extends Screen {
                     PulseLocalization.ui("Наборы · Ctrl S","My presets · Ctrl S"),rotationWindowTab==PRESETS_TAB,
                     mx,my,alpha,dt,this::toggleRotationPresets);
             var aura=ModuleManager.getInstance().getKillAura();
-            var training=aura.neuroSettings().training;
-            String titleText=training.teaching() ? PulseLocalization.ui("Запись · ","Recording · ")+DuelPanel.time(training.track(false).size()+training.track(true).size())
-                    : PulseLocalization.ui("Обучение Neuro","Train Neuro");
-            renderRotationPreviewAction(ctx,scheme,x+w-427,y+9,147,22,titleText,rotationWindowTab==TRAINING_TAB || training.teaching(),
-                    mx,my,alpha,dt,()->switchRotationTab(rotationWindowTab==TRAINING_TAB ? beforeTraining : TRAINING_TAB));
+            if (aura.getRotationSetting().is("Neuro")) {
+                var training=aura.neuroSettings().training;
+                String titleText=training.teaching() ? PulseLocalization.ui("Запись · ","Recording · ")+DuelPanel.time(training.track(false).size()+training.track(true).size())
+                        : PulseLocalization.ui("Обучение Neuro","Train Neuro");
+                renderRotationPreviewAction(ctx,scheme,x+w-427,y+9,147,22,titleText,rotationWindowTab==TRAINING_TAB || training.teaching(),
+                        mx,my,alpha,dt,()->switchRotationTab(rotationWindowTab==TRAINING_TAB ? beforeTraining : TRAINING_TAB));
+            }
             drawHistoryButton(ctx,scheme,x+w-272,y+9,mx,my,alpha,dt,false);
             drawHistoryButton(ctx,scheme,x+w-155,y+9,mx,my,alpha,dt,true);
         }
@@ -662,7 +660,6 @@ public final class PulseClickGuiScreen extends Screen {
     private String presetName = "";
     private boolean selectPresetName;
     private static final String[] ROTATION_TYPES = {"Neuro","Matrix","Custom"};
-    private static final int[] ROTATION_TABS = {2,3,0};
     private int rotationWindowTab, selectedTrace;
     private boolean showAllTraces=true;
 
@@ -1626,6 +1623,12 @@ public final class PulseClickGuiScreen extends Screen {
         }
     }
 
+    private static boolean hasRotationEditor(Module module) {
+        if (!(module instanceof KillAuraModule aura)) return false;
+        var mode = aura.getRotationSetting();
+        return mode.is("Neuro") || mode.is("Custom");
+    }
+
     private static float rotationPreviewRowHeight(boolean visible) {
         return visible ? 36.0f : 0.0f;
     }
@@ -1643,10 +1646,12 @@ public final class PulseClickGuiScreen extends Screen {
         ctx.drawIcon(PulseIcon.AURORA, x + 6, y + 18, 13 + t, ColorUtil.scaleAlpha(s.primary(), alpha));
         MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Редактор ротаций", "Rotation editor"), w - 24, 10.0f, false),
                 x + 17, y + 15, 10.0f, ColorUtil.scaleAlpha(s.onSurface(), alpha));
-        MenuFrame.label(ctx, ctx.truncateText(PulseLocalization.ui("Профили, кривые и предпросмотр", "Profiles, curves and preview"), w - 24, 8.0f, false),
+        MenuFrame.label(ctx, ctx.truncateText(ModuleManager.getInstance().getKillAura().getRotationSetting().is("Neuro")
+                ? PulseLocalization.ui("Neuro · Профили и обучение", "Neuro · Profiles and training")
+                : PulseLocalization.ui("Custom · Кривые и точки", "Custom · Curves and points"), w - 24, 8.0f, false),
                 x + 17, y + 26, 8.0f, ColorUtil.scaleAlpha(s.onSurfaceVariant(), alpha));
         hitRects.add(new HitRect(x - 4, y + 2, w + 8, 32, () -> {
-            if (minecraft != null && minecraft.gui != null) {
+            if (minecraft != null && minecraft.gui != null && hasRotationEditor(ModuleManager.getInstance().getKillAura())) {
                 minecraft.gui.setScreen(rotationPreview(this));
             }
             playUiClick();
@@ -1694,7 +1699,7 @@ public final class PulseClickGuiScreen extends Screen {
         hitRects.add(new HitRect(x+w-41,cy-13,41,26,m::toggle,null));
         ctx.fillRect(x+5,cy+21,w-10,.7f,rule);
         float top=cy+27,view=bottom-top,left=x+5,contentW=w-16;
-        boolean rotationPreviewButton = "kill_aura".equals(m.getId());
+        boolean rotationPreviewButton = hasRotationEditor(m);
         float total=rotationPreviewRowHeight(rotationPreviewButton);
         for(var setting:m.getSettings()) if(setting.isVisible()) total+=inspectorRowHeight(ctx,setting,contentW);
         if(total==0) {
@@ -2745,7 +2750,7 @@ public final class PulseClickGuiScreen extends Screen {
             playUiClick();
         }));
         float sy=y+33;
-        if("kill_aura".equals(module.getId())) {
+        if(hasRotationEditor(module)) {
             if(sy+36>top && sy<bottom) {
                 renderRotationPreviewButton(ctx,s,x+8,sy,w-16,mx,my,alpha,dt);
             }
@@ -2762,7 +2767,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private float computeDrawerHeight(Module module, float dt) {
-        float height = rotationPreviewRowHeight("kill_aura".equals(module.getId()));
+        float height = rotationPreviewRowHeight(hasRotationEditor(module));
         for (Setting<?> setting : module.getSettings()) {
             boolean visible = setting.isVisible();
             if (setting instanceof ModeSetting || setting instanceof MultiSelectSetting) {
@@ -3078,11 +3083,14 @@ public final class PulseClickGuiScreen extends Screen {
         int muted = ColorUtil.scaleAlpha(s.onSurfaceVariant(), alpha);
         int accent = ColorUtil.scaleAlpha(s.primary(), alpha);
 
-        renderRotationWindowTab(ctx,s,x,y,82,24,"Neuro",2,mx,my,alpha,dt);
-        renderRotationWindowTab(ctx,s,x+88,y,82,24,"Matrix",3,mx,my,alpha,dt);
-        renderRotationWindowTab(ctx,s,x+176,y,126,24,PulseLocalization.ui("Custom · Кривые","Custom · Curves"),0,mx,my,alpha,dt);
-        renderRotationWindowTab(ctx,s,x+308,y,140,24,PulseLocalization.ui("Custom · Настройки","Custom · Settings"),1,mx,my,alpha,dt);
-        renderRotationWindowTab(ctx,s,x+454,y,134,24,PulseLocalization.ui("Сравнение","Comparison"),COMPARISON_TAB,mx,my,alpha,dt);
+        boolean neuroEditor = aura.getRotationSetting().is("Neuro");
+        if (neuroEditor) {
+            renderRotationWindowTab(ctx,s,x,y,136,24,PulseLocalization.ui("Настройки","Settings"),2,mx,my,alpha,dt);
+        } else {
+            renderRotationWindowTab(ctx,s,x,y,136,24,PulseLocalization.ui("Кривые","Curves"),0,mx,my,alpha,dt);
+            renderRotationWindowTab(ctx,s,x+142,y,136,24,PulseLocalization.ui("Настройки","Settings"),1,mx,my,alpha,dt);
+        }
+        renderRotationWindowTab(ctx,s,x+(neuroEditor ? 142 : 284),y,134,24,PulseLocalization.ui("Сравнение","Comparison"),COMPARISON_TAB,mx,my,alpha,dt);
         if (rotationWindowTab==PRESETS_TAB) {
             renderRotationPreviewAction(ctx,s,x+w-126,y,126,24,PulseLocalization.ui("Назад · Esc","Back · Esc"),
                     false,mx,my,alpha,dt,this::toggleRotationPresets);
@@ -3095,13 +3103,6 @@ public final class PulseClickGuiScreen extends Screen {
             renderTraining(ctx,s,aura,x,y+tabBarH,w,h-tabBarH,mx,my,alpha,dt);
             return y+h;
         }
-        String mode = rotationWindowTab == COMPARISON_TAB ? ROTATION_TYPES[selectedTrace]
-                : rotationWindowTab == 2 ? "Neuro" : rotationWindowTab == 3 ? "Matrix" : "Custom";
-        boolean currentMode = aura.getRotationSetting().is(mode);
-        String select = (currentMode ? PulseLocalization.ui("Выбрано · ","Selected · ") : PulseLocalization.ui("Выбрать ","Use ")) + mode;
-        renderRotationPreviewAction(ctx,s,x+w-126,y,126,24,select,currentMode,mx,my,alpha,dt,
-                () -> aura.getRotationSetting().setValue(mode));
-
         float contentY = y + tabBarH;
         if (rotationWindowTab >= 2) {
             renderTrackingPreview(ctx,s,aura,x,contentY,w,panelsH,mx,my,alpha,dt,viewTop,viewBottom);
@@ -3445,14 +3446,11 @@ public final class PulseClickGuiScreen extends Screen {
         var presets=ModuleManager.getInstance().getKillAura().rotationPresets();
         var saved=presets.slot(index);
         if (saved==null) return;
-        presets.apply(saved);
-        rotationHistory.record(); // Keyboard shortcuts have no mouse-release event.
+        var aura = ModuleManager.getInstance().getKillAura();
+        presets.applyToEditor(saved, aura);
+        rotationHistory.record();
         rotationPreviewLockedPoint=-1;
-        int tab=switch(saved.mode()) {
-            case "Matrix" -> 3;
-            case "Neuro" -> 2;
-            default -> 0;
-        };
+        int tab = aura.getRotationSetting().is("Neuro") ? 2 : 0;
         if (tab==rotationWindowTab) simulation.restart();
         else switchRotationTab(tab);
         PulseConfig.getInstance().markDirty();
@@ -3481,8 +3479,8 @@ public final class PulseClickGuiScreen extends Screen {
         MenuFrame.label(ctx,PulseLocalization.ui("Мои наборы ротаций","My rotation presets"),x+12,y+20,12,ink);
         String current=PulseLocalization.ui("Сейчас выбран ","Active mode · ")+aura.getRotationSetting().get();
         MenuFrame.label(ctx,current,x+w-12-ctx.measureText(current,9.5f),y+20,9.5f,primary);
-        MenuFrame.label(ctx,PulseLocalization.ui("Набор хранит выбранный режим, настройки всех трёх ротаций и кривые Custom.",
-                "A preset stores the selected mode, all three sets of rotation controls and the Custom curves."),x+12,y+42,9,muted);
+        MenuFrame.label(ctx,PulseLocalization.ui("Загрузка применяет только настройки открытого режима.",
+                "Loading applies only the active mode’s settings."),x+12,y+42,9,muted);
         float rowH=(h-134)/RotationPresets.SIZE;
         for (int i=0;i<RotationPresets.SIZE;i++) {
             int index=i;
@@ -3504,9 +3502,8 @@ public final class PulseClickGuiScreen extends Screen {
             }
             String details=empty ? PulseLocalization.ui("Сохрани текущие ротации в этом слоте.",
                     "Save your current rotations in this slot.") :
-                    "Neuro · "+PulseLocalization.optionLabel(saved.neuroStyle())
-                    +"     Matrix · "+PulseLocalization.optionLabel(saved.matrixFocus())
-                    +"     Custom · "+PulseLocalization.optionLabel(saved.customPath());
+                    aura.getRotationSetting().is("Neuro") ? "Neuro · "+PulseLocalization.optionLabel(saved.neuroStyle())
+                    : "Custom · "+PulseLocalization.optionLabel(saved.customPath());
             MenuFrame.label(ctx,ctx.truncateText(details,w-404,8.6f,false),x+68,mid+12,8.6f,muted);
             if (!empty) {
                 renderRotationPreviewAction(ctx,s,x+w-322,mid-13,92,26,PulseLocalization.ui("Загрузить","Load"),
@@ -3612,8 +3609,8 @@ public final class PulseClickGuiScreen extends Screen {
             renderRotationPreviewAction(ctx,s,x+320,y+h+8,139,26,
                     PulseLocalization.ui("Все траектории","All trails"),showAllTraces,mx,my,a,dt,()->showAllTraces=!showAllTraces);
             renderRotationPreviewAction(ctx,s,x+w-147,y+h+8,147,26,
-                    PulseLocalization.ui("Настроить ","Edit ")+ROTATION_TYPES[selectedTrace],false,
-                    mx,my,a,dt,()->switchRotationTab(ROTATION_TABS[selectedTrace]));
+                    PulseLocalization.ui("К настройкам","Back to editor"),false,
+                    mx,my,a,dt,()->switchRotationTab(aura.getRotationSetting().is("Neuro") ? 2 : 0));
             return;
         }
         boolean comparing = simulation.baseline()!=null;

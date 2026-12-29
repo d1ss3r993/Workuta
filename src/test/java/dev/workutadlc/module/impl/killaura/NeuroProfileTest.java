@@ -18,7 +18,9 @@ class NeuroProfileTest {
         settings.edit(settings.controls.getFirst(), 18);
         assertEquals(18, settings.profile().yaw());
         assertEquals(NeuroProfile.SHARP.pitch(), settings.profile().pitch());
-        assertTrue(settings.controls.stream().allMatch(c -> c.setting().isVisible()));
+        assertTrue(settings.controls.stream().noneMatch(c -> c.setting().isVisible()));
+        assertFalse(settings.reaction.isVisible());
+        assertFalse(settings.missChance.isVisible());
         settings.style.setValueQuiet("Sharp");
         assertSame(NeuroProfile.SHARP, settings.profile());
         settings.style.setValueQuiet("Manual");

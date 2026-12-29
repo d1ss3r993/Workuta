@@ -53,6 +53,22 @@ public final class RotationPresets {
         return new Snapshot(data);
     }
 
+    public void applyToEditor(Snapshot snapshot, KillAuraModule aura) {
+        if (aura.getRotationSetting().is("Custom")) {
+            CustomRotationProfile.get().fromJson(snapshot.data.getAsJsonObject(CUSTOM));
+        } else if (aura.getRotationSetting().is("Neuro")) {
+            var neuro = aura.neuroSettings();
+            for (var mode : List.of(neuro.style, neuro.focus))
+                mode.setValueQuiet(snapshot.data.get(mode.getName()).getAsString());
+            for (var slider : List.of(neuro.reaction, neuro.missChance))
+                slider.setValueQuiet(snapshot.data.get(slider.getName()).getAsDouble());
+            for (var control : neuro.controls) {
+                var slider = control.setting();
+                slider.setValueQuiet(snapshot.data.get(slider.getName()).getAsDouble());
+            }
+        }
+    }
+
     public void apply(Snapshot snapshot) {
         for (var mode : modes) mode.setValueQuiet(snapshot.data.get(mode.getName()).getAsString());
         for (var slider : sliders) slider.setValueQuiet(snapshot.data.get(slider.getName()).getAsDouble());

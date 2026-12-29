@@ -72,10 +72,11 @@ public final class KillAuraModule extends Module {
         for (var control : matrix.controls) addSetting(control, () -> rotation.is("Matrix"));
         addSetting(neuro.style, () -> rotation.is("Neuro"));
         addSetting(neuro.focus, () -> rotation.is("Neuro"));
-        addSetting(neuro.reaction, () -> rotation.is("Neuro"));
-        addSetting(neuro.missChance, () -> rotation.is("Neuro"));
+        // Persist editor sliders in configs without duplicating them in the module list.
+        addSetting(neuro.reaction, () -> false);
+        addSetting(neuro.missChance, () -> false);
         for (var control : neuro.controls) {
-            addSetting(control.setting(), () -> rotation.is("Neuro") && neuro.style.is("Manual"));
+            addSetting(control.setting(), () -> false);
         }
     }
     private boolean missedLastSwing;
