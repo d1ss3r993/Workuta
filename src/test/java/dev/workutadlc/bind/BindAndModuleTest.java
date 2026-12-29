@@ -77,7 +77,7 @@ class BindAndModuleTest {
             assertFalse(list.isEmpty(), "Expected at least 1 module in category " + category);
         }
         ModuleManager mm = ModuleManager.getInstance();
-        assertEquals(107, mm.getModules().size());
+        assertEquals(104, mm.getModules().size());
         assertEquals(35, mm.getModules(Category.RENDER).size());
         assertNotNull(mm.getScaffold());
         assertNotNull(mm.getAimAssist());
@@ -103,7 +103,6 @@ class BindAndModuleTest {
         assertNotNull(mm.getNoPush());
         assertNotNull(mm.getAirStuck());
         assertNotNull(mm.getElytraBooster());
-        assertNotNull(mm.getTargetPearl());
         assertNotNull(mm.getNoWeb());
         assertNotNull(mm.getPulseEmu());
         assertNull(mm.getById("up_wind"));
@@ -407,17 +406,16 @@ class BindAndModuleTest {
         assertTrue(shortFall < 2.0, "Short fall should be < 2.0s, was " + shortFall);
         assertTrue(longFall >= 2.0, "Long fall should be >= 2.0s, was " + longFall);
 
-        assertEquals(5.0, MaceHelperModule.MIN_MACE_HEIGHT, 1e-6);
+        assertEquals(3.0, MaceHelperModule.MIN_MACE_HEIGHT, 1e-6);
         assertEquals(3.5, MaceHelperModule.heightAboveTarget(67.5, 64.0), 1e-6);
         assertEquals(0.0, MaceHelperModule.heightAboveTarget(50.0, 64.0), 1e-6);
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(true, false, false, 6.0, 6.0));
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, true, false, 6.0, 6.0));
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, true, 6.0, 6.0));
-        assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 2.5, 4.9));
+        assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 2.5, 2.9));
         assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 15.0, 0.0));
-        assertFalse(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 15.0, 4.9));
-        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 0.2, 5.0));
-        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 4.5, 6.2));
+        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 0.2, 3.0));
+        assertTrue(MaceHelperModule.hasRequiredMaceHeight(false, false, false, 4.5, 1.0));
 
         assertTrue(MaceHelperModule.shouldSwapBeforeAttack(true, true, false, false, false, true));
         assertTrue(MaceHelperModule.shouldSwapBeforeAttack(true, true, false, true, false, true));
@@ -2583,7 +2581,45 @@ class BindAndModuleTest {
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("Matrix", "Neuro", "Custom"), ka.getRotationSetting().getModes());
+        assertEquals(List.of("Grim", "Matrix", "Shard", "Spooky", "Funtime", "Smooth", "Neuro", "Custom"), ka.getRotationSetting().getModes());
+        for (String mode : ka.getRotationSetting().getModes()) {
+            assertEquals(mode, dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.savedMode(mode));
+        }
+
+        double sVal = Math.clamp(0.5, 0.05, 2.0) * 0.6 + 0.2;
+        double expectedGcd = sVal * sVal * sVal * 1.2;
+        for (String rotMode : ka.getRotationSetting().getModes().subList(0, 6)) {
+            float[] step = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
+                    rotMode, 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+            );
+            assertTrue(Float.isFinite(step[0]) && Float.isFinite(step[1]));
+            assertTrue(step[0] > 10.0f, "Expected yaw to converge right for mode " + rotMode);
+            assertTrue(step[1] > 5.0f && step[1] <= 89.5f, "Expected pitch to converge down for mode " + rotMode);
+            double remYaw = Math.abs((step[0] - 10.0f) % expectedGcd);
+            assertTrue(remYaw < 1e-3 || Math.abs(remYaw - expectedGcd) < 1e-3, "Expected GCD-quantized step for " + rotMode);
+        }
+
+        // Grim snap flick locks in 1 tick on attackStrength >= 0.85
+        float[] grimSnap = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
+                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+        );
+        assertEquals(60.0f, grimSnap[0], 1.0f);
+        assertEquals(25.0f, grimSnap[1], 1.0f);
+
+        // Matrix full lock snaps in 1 tick regardless of cooldown
+        float[] matrixLock = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
+                "Matrix", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5, 17L
+        );
+        assertEquals(60.0f, matrixLock[0], 1.0f);
+        assertEquals(25.0f, matrixLock[1], 1.0f);
+
+        // Smooth keeps small bounded per-tick steps
+        float[] smoothStep = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
+                "Smooth", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+        );
+        assertTrue(smoothStep[0] - 10.0f <= 34.5f);
+        assertTrue(smoothStep[1] - 5.0f <= 22.5f);
+
         assertEquals(List.of("Instant", "Camera", "Smooth"), ka.getReturnModeSetting().getModes());
         assertEquals("Smooth", ka.getReturnModeSetting().get());
         assertTrue(dev.workutadlc.module.impl.KillAuraModule.resolveReturnSmoothParams("Matrix")[0]
@@ -2595,8 +2631,8 @@ class BindAndModuleTest {
         ka.getRotationSetting().setValue("Neuro");
         // Rotation engine accepts legacy aliases for the ported Celestial strategies
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Matrix"));
-        assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
-        assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
+        assertEquals("funtime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
+        assertEquals("spooky", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
         assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpaceTime"));
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Snap"));
 
@@ -2773,9 +2809,9 @@ class BindAndModuleTest {
 
         // 12. Legit / Rage separation, Work In GUI, Recast keep-alive, Mace altitude, standalone AutoMace, MoveFix & Localization
         assertEquals(74, mm.getModules(dev.workutadlc.module.ModuleTier.LEGIT).size());
-        assertEquals(33, mm.getModules(dev.workutadlc.module.ModuleTier.RAGE).size());
+        assertEquals(30, mm.getModules(dev.workutadlc.module.ModuleTier.RAGE).size());
         assertEquals(6, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.LEGIT).size());
-        assertEquals(11, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.RAGE).size());
+        assertEquals(8, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.RAGE).size());
         var am = mm.getAutoMace();
         assertNotNull(am);
         assertEquals(Category.COMBAT, am.getCategory());
@@ -2792,7 +2828,7 @@ class BindAndModuleTest {
         assertEquals(dev.workutadlc.module.ModuleTier.LEGIT, mm.getAimAssist().getTier());
         assertEquals(dev.workutadlc.module.ModuleTier.LEGIT, mm.getMaceHelper().getTier());
 
-        assertEquals(17, mm.getModules(Category.COMBAT).size());
+        assertEquals(14, mm.getModules(Category.COMBAT).size());
         List<String> names = mm.getModules().stream().map(Module::getName).toList();
         assertEquals(names.stream().sorted(String.CASE_INSENSITIVE_ORDER).toList(), names);
         for (Category category : Category.values()) {
@@ -2847,7 +2883,7 @@ class BindAndModuleTest {
         assertTrue(Float.isFinite(autoMaceGlide[0]) && autoMaceGlide[1] > 30.0f);
 
         // AutoMace SpearMace mode & dash / auto-wind helpers
-        assertEquals(List.of("Auto", "SpearMace", "Elytra", "Mace Spam"), am.getModeSetting().getModes());
+        assertEquals(List.of("Auto", "SpearMace", "Elytra"), am.getModeSetting().getModes());
         assertEquals("Auto", am.getModeSetting().get());
         assertNotNull(am.getSettings().stream().filter(s -> s.getName().equals("Auto Wind")).findFirst().orElse(null));
         assertNotNull(am.getSettings().stream().filter(s -> s.getName().equals("Spear Dash")).findFirst().orElse(null));
@@ -3046,7 +3082,7 @@ class BindAndModuleTest {
                 new ExpectedMulti(mm.getKillAura(), "Targets", List.of("Players", "Ignore Friends")),
                 new ExpectedMulti(mm.getKillAura(), "Options", List.of("Raytrace Check", "Shield Break")),
                 new ExpectedMulti(mm.getAutoMace(), "Targets", List.of("Players", "Ignore Friends")),
-                new ExpectedMulti(mm.getAutoMace(), "Options", List.of("Shield Break")),
+                new ExpectedMulti(mm.getAutoMace(), "Options", List.of("Shield Break", "Sprint Reset")),
                 new ExpectedMulti(mm.getElytraTarget(), "Options", List.of("Defend Evasion", "Render")),
                 new ExpectedMulti(mm.getParticles(), "Effects", List.of("Hit Burst", "Glow")),
                 new ExpectedMulti(mm.getTrajectories(), "Projectiles", List.of("Pearls", "Arrows")),
@@ -3826,44 +3862,6 @@ class BindAndModuleTest {
         assertTrue(diving && diveRocketFired, "Expected climb to enter downward rocket dive");
         assertTrue(reachedSmash, "Expected straight dive to reach smash window with Spear armed & lethal fallDist");
         assertTrue(maxZDeviation < 0.5, "Expected straight climb/dive trajectory with minimal lateral drift, z=" + maxZDeviation);
-    }
-
-    @Test
-    void elytraTargetCombatAimPointPrioritizesLethalMaceAndSpearFlight() {
-        Vec3 eye = new Vec3(0.0, 71.62, 0.0);
-        Vec3 target = new Vec3(10.0, 64.0, 0.0);
-        Vec3 targetVel = new Vec3(0.3, 0.0, 0.0);
-
-        // Climb directly above the moving target to the lethal Mace fall altitude,
-        // with lead capped by the configured lag distance.
-        Vec3 climb = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
-                eye, Vec3.ZERO, target, 1.8, targetVel, true, true, true, 10.0, 18.0, 7.0);
-        assertEquals(82.0, climb.y, 0.01);
-        assertTrue(climb.x > target.x && climb.x <= target.x + 7.0);
-        assertEquals(0.0, climb.z, 0.01);
-
-        // Dive phase: once above the climb altitude inside the dive cone, aim at the
-        // target chest with a short velocity lead instead of flying past it.
-        Vec3 highEye = new Vec3(-0.5, 84.0, 0.0);
-        Vec3 dive = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
-                highEye, new Vec3(0.0, -0.4, 0.0), new Vec3(0.0, 64.0, 0.0), 1.8, targetVel,
-                true, true, true, 10.0, 18.0, 7.0);
-        assertEquals(64.9, dive.y, 0.01);
-        assertTrue(dive.x > 0.0 && dive.x < 0.5);
-
-        // Spear setup: intercept upper torso/chest with lead, not a side/behind orbit point.
-        Vec3 spear = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
-                new Vec3(0.0, 65.62, 0.0), Vec3.ZERO, new Vec3(2.0, 64.0, 0.0), 1.8, targetVel,
-                false, true, true, 0.0, 0.0, 7.0);
-        assertEquals(65.646, spear.y, 0.01);
-        assertTrue(spear.x > 2.0 && spear.x < 2.5);
-        assertEquals(0.0, spear.z, 0.01);
-
-        // Disabling lag/pursuit prediction (maxLead=0) targets the exact current position.
-        Vec3 noLag = dev.workutadlc.module.impl.ElytraTargetModule.computeCombatAimPoint(
-                new Vec3(0.0, 65.62, 0.0), Vec3.ZERO, new Vec3(2.0, 64.0, 0.0), 1.8, targetVel,
-                false, true, true, 0.0, 0.0, 0.0);
-        assertEquals(2.0, noLag.x, 0.01);
     }
 
     @Test

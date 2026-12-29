@@ -17,6 +17,13 @@ public final class MatrixSettings {
     public final NumberSetting sway = new NumberSetting("Matrix sway", "Movement between swings", 0, 150, 5, 100, "%");
     public final List<NumberSetting> controls = List.of(yaw, pitch, brake, sway);
 
+    /** An untouched Matrix profile uses the original full-lock rotation. */
+    public boolean isTuned() {
+        if (!focus.is(focus.getDefaultValue())) return true;
+        for (var control : controls) if (!control.getDefaultValue().equals(control.get())) return true;
+        return false;
+    }
+
     public void reset() {
         focus.setValue(focus.getDefaultValue());
         for (var control : controls) control.setValue(control.getDefaultValue());

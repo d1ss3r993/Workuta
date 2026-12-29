@@ -1,10 +1,8 @@
 package dev.workutadlc.util;
 
 import dev.workutadlc.module.ModuleManager;
-import dev.workutadlc.module.impl.AimBotModule;
 import dev.workutadlc.module.impl.AutoMaceModule;
 import dev.workutadlc.module.impl.AutoPotionModule;
-import dev.workutadlc.module.impl.WebTrapModule;
 import dev.workutadlc.module.impl.CrystalAuraModule;
 import dev.workutadlc.module.impl.ElytraTargetModule;
 import dev.workutadlc.module.impl.FuntimeHelperModule;
@@ -42,14 +40,6 @@ public final class SilentRotationManager {
      */
     public static float[] resolveActiveRotation(LocalPlayer player) {
         ModuleManager mm = ModuleManager.getInstance();
-        AimBotModule aimBot = mm.getAimBot();
-        if (aimBot != null && aimBot.isSilentRotationActive()) {
-            return new float[]{aimBot.getSilentYaw(), aimBot.getSilentPitch()};
-        }
-        WebTrapModule webTrap = mm.getWebTrap();
-        if (webTrap != null && webTrap.isSilentRotationActive()) {
-            return new float[]{webTrap.getSilentYaw(), webTrap.getSilentPitch()};
-        }
         AutoPotionModule autoPotion = mm.getAutoPotion();
         if (autoPotion != null && autoPotion.isSilentRotationActive()) {
             return new float[]{autoPotion.getSilentYaw(), autoPotion.getSilentPitch()};
@@ -92,10 +82,6 @@ public final class SilentRotationManager {
         if (jesus != null && jesus.isSilentRotationActive()) {
             return new float[]{jesus.getSilentYaw(), jesus.getSilentPitch()};
         }
-        dev.workutadlc.module.impl.TargetPearlModule targetPearl = mm.getTargetPearl();
-        if (targetPearl != null && targetPearl.isSilentRotationActive()) {
-            return new float[]{targetPearl.getSilentYaw(), targetPearl.getSilentPitch()};
-        }
         dev.workutadlc.module.impl.ElytraBoosterModule booster = mm.getElytraBooster();
         if (booster != null && booster.isSilentRotationActive()) {
             return new float[]{booster.getSilentYaw(), booster.getSilentPitch()};
@@ -135,10 +121,6 @@ public final class SilentRotationManager {
         if (jesus != null && jesus.isSilentRotationActive()) {
             return new float[]{jesus.getSilentYaw(), jesus.getSilentPitch()};
         }
-        dev.workutadlc.module.impl.TargetPearlModule targetPearl = mm.getTargetPearl();
-        if (targetPearl != null && targetPearl.isSilentRotationActive()) {
-            return new float[]{targetPearl.getSilentYaw(), targetPearl.getSilentPitch()};
-        }
         dev.workutadlc.module.impl.ElytraBoosterModule booster = mm.getElytraBooster();
         if (booster != null && booster.isSilentRotationActive()) {
             return new float[]{booster.getSilentYaw(), booster.getSilentPitch()};
@@ -175,14 +157,6 @@ public final class SilentRotationManager {
      */
     public static boolean hasHigherPriorityRotationThanScaffold() {
         ModuleManager mm = ModuleManager.getInstance();
-        AimBotModule aimBot = mm.getAimBot();
-        if (aimBot != null && aimBot.isSilentRotationActive()) {
-            return true;
-        }
-        WebTrapModule webTrap = mm.getWebTrap();
-        if (webTrap != null && webTrap.isSilentRotationActive()) {
-            return true;
-        }
         AutoPotionModule autoPotion = mm.getAutoPotion();
         if (autoPotion != null && autoPotion.isSilentRotationActive()) {
             return true;

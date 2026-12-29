@@ -325,6 +325,9 @@ public final class PulseConfig {
         root.addProperty("language", PulseLocalization.getLanguage().name());
         root.addProperty("performanceMode", HardwareProfile.getInstance().getMode().name());
         if (includeClickGuiKey) {
+            // Personal presets belong to this installation. Shared configs contain only the current tuning.
+            var aura = ModuleManager.getInstance().getKillAura();
+            if (aura != null) root.add("rotationPresets", aura.rotationPresets().toJson());
             DiscordRpcModule rpc = ModuleManager.getInstance().getDiscordRpc();
             if (rpc != null) {
                 root.addProperty("discordClientId", rpc.getCustomClientId());
@@ -562,6 +565,17 @@ public final class PulseConfig {
                     }
                     for (Setting<?> s : module.getSettings()) {
                         JsonElement val = sObj.get(s.getName());
+                        // Previous clients stored the aura sprint option as a separate switch or mode.
+                        if ("kill_aura".equals(module.getId()) && "Options".equals(s.getName())
+                                && val != null && val.isJsonArray() && sObj.has("Sprint Reset")
+                                && sObj.get("Sprint Reset").isJsonPrimitive()) {
+                            var selected = val.getAsJsonArray().deepCopy();
+                            var key = new com.google.gson.JsonPrimitive("Sprint Reset");
+                            String reset = sObj.get("Sprint Reset").getAsString();
+                            selected.remove(key);
+                            if ("Rage".equals(reset) || "Legit".equals(reset) || "true".equals(reset)) selected.add(key);
+                            val = selected;
+                        }
                         if ((val == null || val.isJsonNull()) && s instanceof MultiSelectSetting mss) {
                             boolean anyLegacy = false;
                             List<String> migrated = new ArrayList<>();
@@ -676,6 +690,10 @@ public final class PulseConfig {
             }
         }
 
+        if (applyClickGuiKey) {
+            var aura = ModuleManager.getInstance().getKillAura();
+            if (aura != null) aura.rotationPresets().fromJson(root.get("rotationPresets"));
+        }
         if (root.has("customRotation") && root.get("customRotation").isJsonObject()) {
             try {
                 CustomRotationProfile.get().fromJson(root.getAsJsonObject("customRotation"));

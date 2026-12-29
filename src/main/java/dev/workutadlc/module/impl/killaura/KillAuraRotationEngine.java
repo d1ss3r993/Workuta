@@ -24,9 +24,14 @@ public final class KillAuraRotationEngine {
     public static String savedMode(String mode) {
         String key = mode == null ? "" : mode.strip().toLowerCase(Locale.ROOT);
         return switch (key) {
-            case "matrix", "плавная", "shard", "snap" -> "Matrix";
+            case "grim" -> "Grim";
+            case "matrix", "snap" -> "Matrix";
+            case "shard" -> "Shard";
+            case "spooky", "spookytime" -> "Spooky";
+            case "funtime" -> "Funtime";
+            case "smooth", "плавная" -> "Smooth";
             case "custom", "кастомная" -> "Custom";
-            // Includes the old FunTime default and the two tracking variants.
+            // Keep profiles from earlier Neuro builds readable.
             default -> "Neuro";
         };
     }

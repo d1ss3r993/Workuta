@@ -13,6 +13,7 @@ import dev.workutadlc.module.impl.KillAuraModule;
 import dev.workutadlc.module.impl.killaura.CustomRotationProfile;
 import dev.workutadlc.module.impl.killaura.Rotation;
 import dev.workutadlc.module.impl.killaura.RotationPreview;
+import dev.workutadlc.module.impl.killaura.RotationPresets;
 import dev.workutadlc.module.impl.killaura.RotationSmoother;
 import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ColorSetting;
@@ -302,8 +303,8 @@ public final class PulseClickGuiScreen extends Screen {
             rotationHistory = new RotationEditHistory(aura);
             rotationWindowTab = switch (aura.getRotationSetting().get()) {
                 case "Matrix" -> 3;
-                case "Neuro" -> 2;
-                default -> 0;
+                case "Custom" -> 0;
+                default -> 2;
             };
         } else {
             simulation = null;
@@ -332,14 +333,14 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     public boolean isTypingOrBinding() {
-        return searchFocused || configInputFocused
+        return searchFocused || configInputFocused || editingSlot>=0
                 || listeningModule != null || listeningKeybindSetting != null || listeningClickGuiKey;
     }
 
     private boolean hasFocusedTextField() {
         return !closing
                 && listeningModule == null && listeningKeybindSetting == null && !listeningClickGuiKey
-                && (searchFocused || configInputFocused);
+                && (searchFocused || configInputFocused || editingSlot>=0);
     }
 
     private void syncTextInputFocus() {
@@ -363,6 +364,7 @@ public final class PulseClickGuiScreen extends Screen {
             }
             activeDrag = null;
             draggingSliderKey = null;
+            finishPresetName(true);
             closing = true;
             listeningModule = null;
             listeningKeybindSetting = null;
@@ -379,6 +381,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     @Override
     public void removed() {
+        finishPresetName(true);
         searchFocused = false;
         configInputFocused = false;
         syncTextInputFocus();
@@ -564,6 +567,9 @@ public final class PulseClickGuiScreen extends Screen {
                 : PulseLocalization.ui("Управление конфигами", "Manage configs");
         MenuFrame.label(ctx, title, x + 36, y + 20, 12, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
         if (rotationDialog) {
+            renderRotationPreviewAction(ctx,scheme,x+w-570,y+9,132,22,
+                    PulseLocalization.ui("Наборы · Ctrl S","My presets · Ctrl S"),rotationWindowTab==PRESETS_TAB,
+                    mx,my,alpha,dt,this::toggleRotationPresets);
             var aura=ModuleManager.getInstance().getKillAura();
             var training=aura.neuroSettings().training;
             String titleText=training.teaching() ? PulseLocalization.ui("Запись · ","Recording · ")+DuelPanel.time(training.track(false).size()+training.track(true).size())
@@ -626,10 +632,15 @@ public final class PulseClickGuiScreen extends Screen {
     private static final CustomRotationProfile.Template[] TEMPLATES = CustomRotationProfile.Template.values();
     private int rotationPreviewLockedPoint = -1;
     private float rotationPreviewOrbit;
-    private static final int COMPARISON_TAB = 4, TRAINING_TAB = 5;
+    private static final int COMPARISON_TAB = 4, PRESETS_TAB = 5, TRAINING_TAB = 6;
     private boolean maceData;
     private long confirmClear;
     private int beforeTraining;
+    private int tabBeforePresets, pendingSlotAction = -1;
+    private long slotConfirmUntil;
+    private int editingSlot = -1;
+    private String presetName = "";
+    private boolean selectPresetName;
     private static final String[] ROTATION_TYPES = {"Neuro","Matrix","Custom"};
     private static final int[] ROTATION_TABS = {2,3,0};
     private int rotationWindowTab, selectedTrace;
@@ -2836,6 +2847,12 @@ public final class PulseClickGuiScreen extends Screen {
         renderRotationWindowTab(ctx,s,x+176,y,126,24,PulseLocalization.ui("Custom · Кривые","Custom · Curves"),0,mx,my,alpha,dt);
         renderRotationWindowTab(ctx,s,x+308,y,140,24,PulseLocalization.ui("Custom · Настройки","Custom · Settings"),1,mx,my,alpha,dt);
         renderRotationWindowTab(ctx,s,x+454,y,134,24,PulseLocalization.ui("Сравнение","Comparison"),COMPARISON_TAB,mx,my,alpha,dt);
+        if (rotationWindowTab==PRESETS_TAB) {
+            renderRotationPreviewAction(ctx,s,x+w-126,y,126,24,PulseLocalization.ui("Назад · Esc","Back · Esc"),
+                    false,mx,my,alpha,dt,this::toggleRotationPresets);
+            renderRotationPresets(ctx,s,aura,x,y+tabBarH,w,h-tabBarH,mx,my,alpha,dt);
+            return y+h;
+        }
         if (rotationWindowTab==TRAINING_TAB) {
             renderRotationPreviewAction(ctx,s,x+w-126,y,126,24,PulseLocalization.ui("Назад · Esc","Back · Esc"),
                     false,mx,my,alpha,dt,()->switchRotationTab(beforeTraining));
@@ -3142,6 +3159,139 @@ public final class PulseClickGuiScreen extends Screen {
         }
     }
 
+    private void appendPresetName(String text) {
+        String suffix=RotationPresets.label(text);
+        if (suffix.isEmpty()) return;
+        presetName=RotationPresets.label((selectPresetName ? "" : presetName)+suffix);
+        selectPresetName=false;
+    }
+
+    private void finishPresetName(boolean save) {
+        if (editingSlot<0) return;
+        if (save) {
+            ModuleManager.getInstance().getKillAura().rotationPresets().rename(editingSlot,presetName);
+            PulseConfig.getInstance().markDirty();
+        }
+        editingSlot=-1;
+        selectPresetName=false;
+    }
+
+    private void renderPresetName(PulseDrawContext ctx, M3ColorScheme s, RotationPresets presets, int index,
+                                  float x, float y, float w, float mx, float my, float a, float dt) {
+        boolean focused=editingSlot==index;
+        float hover=updateUiHover("preset-name:"+index,mx>=x && mx<x+w && my>=y && my<y+26,dt);
+        int accent=ColorUtil.scaleAlpha(s.primary(),a);
+        String value=focused ? presetName : presets.name(index);
+        boolean hint=value.isEmpty() && !focused;
+        String label=hint ? PulseLocalization.ui("Назвать набор…","Name this preset…") : fieldText(ctx,value,w-20,focused);
+        ctx.fillRoundedRect(x,y,w,26,5,ColorUtil.scaleAlpha(s.surfaceContainerLowest(),a*(.52f+.17f*hover)));
+        ctx.strokeRoundedRect(x,y,w,26,5,.8f,focused ? accent : ColorUtil.scaleAlpha(s.outlineVariant(),a*(.42f+.4f*hover)));
+        float width=ctx.measureText(label,9);
+        if (focused && selectPresetName) ctx.fillRoundedRect(x+7,y+5,width+4,16,3,ColorUtil.scaleAlpha(accent,.34f));
+        MenuFrame.label(ctx,label,x+9,y+13,9,ColorUtil.scaleAlpha(hint?s.onSurfaceVariant():s.onSurface(),a));
+        if (focused && !selectPresetName && (lastFrameNanos/500_000_000L)%2==0) {
+            ctx.fillPill(x+10+width,y+6,1,14,accent);
+        }
+        hitRects.add(new HitRect(x,y,w,26,()->{
+            editingSlot=index;
+            presetName=presets.name(index);
+            selectPresetName=!presetName.isEmpty();
+            pendingSlotAction=-1;
+        },null));
+    }
+
+    private void toggleRotationPresets() {
+        switchRotationTab(rotationWindowTab==PRESETS_TAB ? tabBeforePresets : PRESETS_TAB);
+    }
+
+    private void loadRotationPreset(int index) {
+        if (activeDrag!=null) return;
+        var presets=ModuleManager.getInstance().getKillAura().rotationPresets();
+        var saved=presets.slot(index);
+        if (saved==null) return;
+        presets.apply(saved);
+        rotationHistory.record(); // Keyboard shortcuts have no mouse-release event.
+        rotationPreviewLockedPoint=-1;
+        int tab=switch(saved.mode()) {
+            case "Matrix" -> 3;
+            case "Neuro" -> 2;
+            default -> 0;
+        };
+        if (tab==rotationWindowTab) simulation.restart();
+        else switchRotationTab(tab);
+        PulseConfig.getInstance().markDirty();
+    }
+
+    private void updateRotationPreset(RotationPresets presets, int index, boolean remove) {
+        int action=index+(remove ? RotationPresets.SIZE : 0);
+        if (presets.slot(index)!=null && (action!=pendingSlotAction || lastFrameNanos>slotConfirmUntil)) {
+            pendingSlotAction=action;
+            slotConfirmUntil=lastFrameNanos+3_000_000_000L;
+            return;
+        }
+        pendingSlotAction=-1;
+        if (remove) presets.clear(index);
+        else presets.save(index);
+        PulseConfig.getInstance().markDirty();
+    }
+
+    private void renderRotationPresets(PulseDrawContext ctx, M3ColorScheme s, KillAuraModule aura,
+                                       float x, float y, float w, float h, float mx, float my, float a, float dt) {
+        var presets=aura.rotationPresets();
+        if (lastFrameNanos>slotConfirmUntil) pendingSlotAction=-1;
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),a);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),a);
+        int primary=ColorUtil.scaleAlpha(s.primary(),a);
+        MenuFrame.label(ctx,PulseLocalization.ui("Мои наборы ротаций","My rotation presets"),x+12,y+20,12,ink);
+        String current=PulseLocalization.ui("Сейчас выбран ","Active mode · ")+aura.getRotationSetting().get();
+        MenuFrame.label(ctx,current,x+w-12-ctx.measureText(current,9.5f),y+20,9.5f,primary);
+        MenuFrame.label(ctx,PulseLocalization.ui("Набор хранит выбранный режим, настройки всех трёх ротаций и кривые Custom.",
+                "A preset stores the selected mode, all three sets of rotation controls and the Custom curves."),x+12,y+42,9,muted);
+        float rowH=(h-134)/RotationPresets.SIZE;
+        for (int i=0;i<RotationPresets.SIZE;i++) {
+            int index=i;
+            float top=y+60+(rowH+9)*i;
+            float mid=top+rowH/2;
+            var saved=presets.slot(i);
+            boolean empty=saved==null;
+            boolean overwrite=pendingSlotAction==i, remove=pendingSlotAction==i+RotationPresets.SIZE;
+            int tone=empty ? s.onSurfaceVariant() : s.primary();
+            ctx.fillRoundedRect(x,top,w,rowH,10,ColorUtil.scaleAlpha(s.surfaceContainer(),a*.68f));
+            ctx.strokeRoundedRect(x,top,w,rowH,10,.8f,ColorUtil.scaleAlpha(tone,a*(empty?.17f:.38f)));
+            ctx.fillRoundedRect(x+14,mid-20,40,40,9,ColorUtil.scaleAlpha(tone,a*.14f));
+            ctx.drawCenteredText("0"+(i+1),x+34,mid,12,empty?muted:primary,true);
+            if (empty) {
+                MenuFrame.label(ctx,PulseLocalization.ui("Свободный слот","Empty slot"),x+68,mid-12,10.5f,ink);
+            } else {
+                renderPresetName(ctx,s,presets,i,x+68,mid-27,218,mx,my,a,dt);
+                MenuFrame.label(ctx,saved.mode()+"   ·   Ctrl + "+(i+1),x+302,mid-14,9.4f,ink);
+            }
+            String details=empty ? PulseLocalization.ui("Сохрани текущие ротации в этом слоте.",
+                    "Save your current rotations in this slot.") :
+                    "Neuro · "+PulseLocalization.optionLabel(saved.neuroStyle())
+                    +"     Matrix · "+PulseLocalization.optionLabel(saved.matrixFocus())
+                    +"     Custom · "+PulseLocalization.optionLabel(saved.customPath());
+            MenuFrame.label(ctx,ctx.truncateText(details,w-404,8.6f,false),x+68,mid+12,8.6f,muted);
+            if (!empty) {
+                renderRotationPreviewAction(ctx,s,x+w-322,mid-13,92,26,PulseLocalization.ui("Загрузить","Load"),
+                        true,mx,my,a,dt,()->loadRotationPreset(index),"load-slot"+i);
+            }
+            String save=overwrite ? PulseLocalization.ui("Подтвердить","Confirm")
+                    : empty ? PulseLocalization.ui("Сохранить","Save") : PulseLocalization.ui("Заменить","Replace");
+            renderRotationPreviewAction(ctx,s,x+w-(empty?130:223),mid-13,115,26,save,empty||overwrite,
+                    mx,my,a,dt,()->updateRotationPreset(presets,index,false),"save-slot"+i);
+            if (!empty) {
+                String action=remove ? PulseLocalization.ui("Точно?","Confirm") : PulseLocalization.ui("Очистить","Clear");
+                renderRotationPreviewAction(ctx,s,x+w-101,mid-13,86,26,action,remove,mx,my,a,dt,
+                        ()->updateRotationPreset(presets,index,true),"clear-slot"+i);
+            }
+        }
+        MenuFrame.label(ctx,PulseLocalization.ui("Наборы хранятся на этом устройстве. Смена конфига их не затронет.",
+                "Presets stay on this device when you switch configs."),x+12,y+h-36,8.8f,muted);
+        MenuFrame.label(ctx,PulseLocalization.ui("Ctrl + 1 / 2 / 3 загружает набор в редакторе. Ctrl + Z отменяет загрузку.",
+                "Ctrl + 1 / 2 / 3 loads a preset in the editor. Ctrl + Z undoes the load."),x+12,y+h-17,8.8f,muted);
+    }
+
     private void drawHistoryButton(PulseDrawContext ctx, M3ColorScheme s, float x, float y,
                                    float mx, float my, float a, float dt, boolean forward) {
         boolean enabled = forward ? rotationHistory.canRedo() : rotationHistory.canUndo();
@@ -3155,6 +3305,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void moveHistory(boolean forward) {
         if (activeDrag != null || !rotationHistory.move(forward)) return;
+        pendingSlotAction=-1;
         rotationPreviewLockedPoint = -1;
         simulation.restart();
         PulseConfig.getInstance().markDirty();
@@ -3388,9 +3539,13 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void switchRotationTab(int tab) {
         if (rotationWindowTab == tab) return;
-        if (tab==TRAINING_TAB) beforeTraining=rotationWindowTab;
+        if (tab==TRAINING_TAB) beforeTraining=rotationWindowTab==PRESETS_TAB ? tabBeforePresets : rotationWindowTab;
+        if (tab==PRESETS_TAB) tabBeforePresets=rotationWindowTab==TRAINING_TAB ? beforeTraining : rotationWindowTab;
         confirmClear=0;
-        if (tab==COMPARISON_TAB) selectedTrace=rotationWindowTab==2 ? 0 : rotationWindowTab==3 ? 1 : 2;
+        if (tab==COMPARISON_TAB && rotationWindowTab!=PRESETS_TAB) {
+            selectedTrace=rotationWindowTab==2 ? 0 : rotationWindowTab==3 ? 1 : 2;
+        }
+        pendingSlotAction=-1;
         rotationWindowTab = tab;
         simulation.restart();
         targetScroll = 0;
@@ -3613,8 +3768,15 @@ public final class PulseClickGuiScreen extends Screen {
             PulseDrawContext ctx, M3ColorScheme s, float x, float y, float w, float h,
             String label, boolean active, float mx, float my, float alpha, float dt, Runnable action
     ) {
+        renderRotationPreviewAction(ctx,s,x,y,w,h,label,active,mx,my,alpha,dt,action,label);
+    }
+
+    private void renderRotationPreviewAction(
+            PulseDrawContext ctx, M3ColorScheme s, float x, float y, float w, float h,
+            String label, boolean active, float mx, float my, float alpha, float dt, Runnable action, String key
+    ) {
         boolean hover = mx >= x && mx <= x + w && my >= y && my <= y + h;
-        float t = updateUiHover("rotation-preview-action:" + label, hover, dt);
+        float t = updateUiHover("rotation-preview-action:" + key, hover, dt);
         int fill = active ? s.primary() : s.surfaceContainerHigh();
         ctx.fillRoundedRect(x, y, w, h, 7.0f, ColorUtil.scaleAlpha(fill, alpha * (active ? 0.26f + 0.08f * t : 0.32f + 0.10f * t)));
         ctx.strokeRoundedRect(x, y, w, h, 7.0f, 0.7f,
@@ -4587,6 +4749,7 @@ public final class PulseClickGuiScreen extends Screen {
         float mx = transform.localX(event.x());
         float my = transform.localY(event.y());
         int button = event.button();
+        if (editingSlot>=0) finishPresetName(true);
 
         if (listeningModule != null) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -4769,16 +4932,37 @@ public final class PulseClickGuiScreen extends Screen {
             return true;
         }
         int keyCode = event.key();
+        if (editingSlot>=0) {
+            if (keyCode==InputConstants.KEY_ESCAPE) finishPresetName(false);
+            else if (keyCode==InputConstants.KEY_RETURN || keyCode==InputConstants.KEY_NUMPADENTER) finishPresetName(true);
+            else if (event.hasControlDown() && keyCode==InputConstants.KEY_A) selectPresetName=!presetName.isEmpty();
+            else if (keyCode==InputConstants.KEY_BACKSPACE || (selectPresetName && keyCode==InputConstants.KEY_DELETE)) {
+                presetName=MenuSearch.backspace(presetName,selectPresetName || event.hasControlDown());
+                selectPresetName=false;
+            } else if (event.isPaste()) {
+                appendPresetName(appendClipboardText("",96,false));
+            }
+            return true;
+        }
         if (simulation != null) {
             if (event.hasControlDown() && (keyCode == InputConstants.KEY_Z || keyCode == InputConstants.KEY_Y)) {
                 moveHistory(keyCode == InputConstants.KEY_Y || event.hasShiftDown());
+                return true;
+            }
+            if (event.hasControlDown() && keyCode>=InputConstants.KEY_1 && keyCode<=InputConstants.KEY_3) {
+                loadRotationPreset(keyCode-InputConstants.KEY_1);
+                return true;
+            }
+            if ((keyCode==InputConstants.KEY_S && event.hasControlDown())
+                    || (keyCode==InputConstants.KEY_ESCAPE && rotationWindowTab==PRESETS_TAB)) {
+                if (activeDrag==null) toggleRotationPresets();
                 return true;
             }
             if (rotationWindowTab==TRAINING_TAB && keyCode==InputConstants.KEY_ESCAPE) {
                 switchRotationTab(beforeTraining);
                 return true;
             }
-            if (!event.hasControlDown() && rotationWindowTab != 1 && rotationWindowTab!=TRAINING_TAB) {
+            if (!event.hasControlDown() && rotationWindowTab != 1 && rotationWindowTab != PRESETS_TAB && rotationWindowTab != TRAINING_TAB) {
                 switch (keyCode) {
                     case InputConstants.KEY_SPACE -> { simulation.play(!simulation.playing()); return true; }
                     case InputConstants.KEY_RIGHT -> { simulation.singleStep(); return true; }
@@ -5016,6 +5200,10 @@ public final class PulseClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (editingSlot>=0) {
+            if (event.isAllowedChatCharacter()) appendPresetName(event.codepointAsString());
+            return true;
+        }
         if (configInputFocused && listeningModule == null && listeningKeybindSetting == null
                 && !listeningClickGuiKey && event.isAllowedChatCharacter()) {
             String cp = event.codepointAsString();

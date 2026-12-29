@@ -9,12 +9,9 @@ import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ModeSetting;
 import dev.workutadlc.render.EntityCache;
 import dev.workutadlc.util.ElytraArmorUtil;
-import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -24,10 +21,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.MaceItem;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import java.util.List;
 
@@ -37,14 +30,14 @@ import java.util.List;
 public final class MaceHelperModule extends Module {
     public static final int FUNTIME_DELAY_MS = 60;
     public static final double FUNTIME_DELAY_SECONDS = FUNTIME_DELAY_MS / 1000.0;
-    public static final double MIN_MACE_HEIGHT = 5.0;
+    public static final double MIN_MACE_HEIGHT = 3.0;
     public static final double ELY_HELPER_MAX_HEIGHT = 3.0;
     public static final double ELY_HELPER_MAX_XZ = 1.5;
     public static final long LAST_ATTACK_TIMEOUT_MS = 8000L;
     public static final double MAX_TARGET_RANGE = 20.0;
 
     private final ModeSetting mode = addSetting(new ModeSetting(
-            "Mode", "Funtime: equips Mace on 5+ blocks above target Y & >= 60ms fall; Other: swap for every available smash (fall > 1.5 blocks), including after an axe shield break",
+            "Mode", "Funtime: equips Mace on 3+ blocks above target Y & >= 60ms fall; Other: 1-tick Mace swap & Axe StunSlam on 3+ blocks above target Y",
             List.of("Funtime", "Other"), "Funtime"
     ));
     private final BooleanSetting swapBack = addSetting(new BooleanSetting(
@@ -53,9 +46,6 @@ public final class MaceHelperModule extends Module {
     private final BooleanSetting elyHelper = addSetting(new BooleanSetting(
             "Ely Helper", "When wearing Elytra within 3 blocks above & 1.5 blocks X/Z of an enemy, swap to Chestplate, hit with Mace, and re-equip Elytra on lift-off", true
     ));
-    private final BooleanSetting predictTarget = addSetting(new BooleanSetting(
-            "Predict Target", "Lead vertically moving targets when timing the Funtime Mace swap", true
-    ), () -> mode.is("Funtime"));
 
     private boolean equippedMaceForFall;
     private int savedHotbarSlot = -1;
@@ -63,8 +53,6 @@ public final class MaceHelperModule extends Module {
     private int groundGraceTicks;
     private long airborneStartMs;
     private double peakHeightAboveTarget;
-    private double actualPeakAboveTarget;
-    private int lastHeightTargetId = -1;
 
     private boolean inStunSlam;
 
@@ -105,8 +93,8 @@ public final class MaceHelperModule extends Module {
         return isEnabled()
                 && player != null
                 && target != null
-                && canSmashForMode(player, target)
-                && ElytraArmorUtil.findAnyItem(player.getInventory(), Items.MACE) >= 0;
+                && ElytraArmorUtil.findAnyItem(player.getInventory(), Items.MACE) >= 0
+                && hasRequiredMaceHeight(player, target);
     }
 
     @Override
@@ -119,8 +107,6 @@ public final class MaceHelperModule extends Module {
         inStunSlam = false;
         airborneStartMs = 0L;
         peakHeightAboveTarget = 0.0;
-        actualPeakAboveTarget = 0.0;
-        lastHeightTargetId = -1;
         lastAttackedTarget = null;
         lastAttackedMs = 0L;
         lastPlayer = null;
@@ -134,8 +120,6 @@ public final class MaceHelperModule extends Module {
         groundGraceTicks = 0;
         airborneStartMs = 0L;
         peakHeightAboveTarget = 0.0;
-        actualPeakAboveTarget = 0.0;
-        lastHeightTargetId = -1;
         inStunSlam = false;
         lastAttackedTarget = null;
         lastAttackedMs = 0L;
@@ -184,11 +168,16 @@ public final class MaceHelperModule extends Module {
             resetElyHelperState();
         }
 
+        if (!mode.is("Funtime")) {
+            if (equippedMaceForFall) {
+                restoreMace(mc);
+            }
+            return;
+        }
+
         if (shouldResetFuntimeForState(player.onGround(), player.isInWater(), player.onClimbable(), player.isFallFlying())) {
             airborneStartMs = 0L;
             peakHeightAboveTarget = 0.0;
-            actualPeakAboveTarget = 0.0;
-            lastHeightTargetId = -1;
             if (equippedMaceForFall) {
                 if (player.isFallFlying() || groundGraceTicks <= 0) {
                     restoreMace(mc);
@@ -203,46 +192,20 @@ public final class MaceHelperModule extends Module {
         if (airborneStartMs == 0L) {
             airborneStartMs = nowMs;
             peakHeightAboveTarget = 0.0;
-            actualPeakAboveTarget = 0.0;
-            lastHeightTargetId = -1;
         }
 
         groundGraceTicks = 4;
         LivingEntity target = findTargetForHeight(mc, player, nowMs);
         if (target == null) {
-            peakHeightAboveTarget = 0.0;
-            actualPeakAboveTarget = 0.0;
-            lastHeightTargetId = -1;
             if (equippedMaceForFall) {
                 restoreMace(mc);
             }
             return;
         }
 
-        if (target.getId() != lastHeightTargetId) {
-            lastHeightTargetId = target.getId();
-            peakHeightAboveTarget = 0.0;
-            actualPeakAboveTarget = 0.0;
-        }
-
-        double actualHeightAboveEnemy = heightAboveTarget(player.getY(), target.getY());
-        actualPeakAboveTarget = Math.max(actualPeakAboveTarget, actualHeightAboveEnemy);
-
-        if (!mode.is("Funtime")) {
-            if (equippedMaceForFall) {
-                restoreMace(mc);
-            }
-            return;
-        }
-
-        double targetY = target.getY();
-        if (predictTarget.get()) {
-            double fallSeconds = predictFallTimeSeconds(player.getY(), player.getDeltaMovement().y, targetY);
-            targetY = predictVerticalEntityY(targetY, target.getDeltaMovement().y, target.onGround(), fallSeconds * 20.0);
-        }
-        double heightAboveEnemy = heightAboveTarget(player.getY(), targetY);
+        double heightAboveEnemy = heightAboveTarget(player.getY(), target.getY());
         double apexY = predictApexY(player.getY(), player.getDeltaMovement().y);
-        double effectiveHeight = Math.max(peakHeightAboveTarget, Math.max(heightAboveEnemy, heightAboveTarget(apexY, targetY)));
+        double effectiveHeight = Math.max(peakHeightAboveTarget, Math.max(heightAboveEnemy, heightAboveTarget(apexY, target.getY())));
         peakHeightAboveTarget = effectiveHeight;
 
         if (equippedMaceForFall) {
@@ -262,29 +225,12 @@ public final class MaceHelperModule extends Module {
             return;
         }
         double elapsedAirSec = Math.max(0.0, (nowMs - airborneStartMs) / 1000.0);
-        double totalLoopSec = computeTotalLoopSeconds(elapsedAirSec, player.getY(), player.getDeltaMovement().y, targetY);
-        if (actualPeakAboveTarget >= MIN_MACE_HEIGHT
-                && player.getY() >= targetY - 0.5
+        double totalLoopSec = computeTotalLoopSeconds(elapsedAirSec, player.getY(), player.getDeltaMovement().y, target.getY());
+        if (effectiveHeight >= MIN_MACE_HEIGHT
+                && player.getY() >= target.getY() - 0.5
                 && totalLoopSec >= FUNTIME_DELAY_SECONDS) {
             equipMace(mc);
         }
-    }
-
-    /**
-     * Predicts a target's Y position after {@code ticks} of vertical player-like gravity.
-     */
-    public static double predictVerticalEntityY(double startY, double vy, boolean onGround, double ticks) {
-        if (onGround || ticks <= 0.0) {
-            return startY;
-        }
-        double y = startY;
-        double velY = vy;
-        int steps = (int) Math.ceil(ticks);
-        for (int i = 0; i < steps && i < 240; i++) {
-            velY = (velY - 0.08) * 0.98;
-            y += velY;
-        }
-        return y;
     }
 
     /**
@@ -477,24 +423,26 @@ public final class MaceHelperModule extends Module {
 
     private void equipElyHelperMace(Minecraft mc, LocalPlayer player) {
         Inventory inv = player.getInventory();
-        int best = findBestMaceSlot(inv);
-        if (best < 0) {
+        if (inv.getSelectedItem().is(Items.MACE)) {
             return;
         }
         int cur = inv.getSelectedSlot();
-        if (best == cur && inv.getSelectedItem().is(Items.MACE)) {
-            return;
-        }
-        if (best < 9) {
+        int hotbar = findHotbarItem(inv, Items.MACE);
+        if (hotbar >= 0) {
             elySavedHotbar = cur;
             elySavedInv = -1;
-            inv.setSelectedSlot(best);
+            inv.setSelectedSlot(hotbar);
             return;
         }
         if (mc.gameMode != null && player.containerMenu == player.inventoryMenu) {
-            performImmediateSwap(mc, player, best, cur);
-            elySavedHotbar = cur;
-            elySavedInv = best;
+            for (int s = 9; s < 36; s++) {
+                if (inv.getItem(s).is(Items.MACE)) {
+                    performImmediateSwap(mc, player, s, cur);
+                    elySavedHotbar = cur;
+                    elySavedInv = s;
+                    return;
+                }
+            }
         }
     }
 
@@ -531,28 +479,21 @@ public final class MaceHelperModule extends Module {
     public static boolean hasRequiredMaceHeight(
             boolean onGround, boolean inWater, boolean onClimbable, double fallDistance, double heightAboveTarget
     ) {
-        if (onGround || inWater || onClimbable) {
+        if (onGround || inWater || onClimbable || heightAboveTarget <= 0.0) {
             return false;
         }
-        return heightAboveTarget >= MIN_MACE_HEIGHT;
+        return Math.max(fallDistance, heightAboveTarget) >= MIN_MACE_HEIGHT;
     }
 
-    private boolean canSmashForMode(LocalPlayer player, LivingEntity target) {
-        // Other depends on the actual fall, even if the target was just acquired.
-        if (isOtherMode()) {
-            return MaceItem.canSmashAttack(player);
-        }
+    private static boolean hasRequiredMaceHeight(LocalPlayer player, LivingEntity target) {
         if (target == null || player.onGround() || player.isInWater() || player.onClimbable() || player.isFallFlying()) {
             return false;
         }
-        double actualHeight = heightAboveTarget(player.getY(), target.getY());
-        double effectiveHeight = target.getId() == lastHeightTargetId
-                ? Math.max(actualHeight, actualPeakAboveTarget)
-                : actualHeight;
+        double heightAboveEnemy = heightAboveTarget(player.getY(), target.getY());
         if (player.fallDistance <= 1.5 && player.getDeltaMovement().y >= -0.08) {
             return false;
         }
-        return hasRequiredMaceHeight(false, false, false, false, player.fallDistance, effectiveHeight);
+        return hasRequiredMaceHeight(false, false, false, false, player.fallDistance, heightAboveEnemy);
     }
 
     private static boolean isValidEnemy(LocalPlayer self, LivingEntity living) {
@@ -644,9 +585,9 @@ public final class MaceHelperModule extends Module {
 
     public static boolean shouldSwapBeforeAttack(
             boolean enabled, boolean isOtherMode, boolean holdingMace,
-            boolean holdingAxe, boolean targetBlocking, boolean smashReady
+            boolean holdingAxe, boolean targetBlocking, boolean hasRequiredHeight
     ) {
-        if (!enabled || !isOtherMode || holdingMace || !smashReady) {
+        if (!enabled || !isOtherMode || holdingMace || !hasRequiredHeight) {
             return false;
         }
         return !(holdingAxe && targetBlocking);
@@ -675,7 +616,8 @@ public final class MaceHelperModule extends Module {
         }
         boolean holdingAxe = held.is(ItemTags.AXES);
         boolean targetBlocking = isTargetBlocking(living);
-        if (!shouldSwapBeforeAttack(true, true, false, holdingAxe, targetBlocking, canSmashForMode(player, living))) {
+        boolean hasHeight = hasRequiredMaceHeight(player, living);
+        if (!shouldSwapBeforeAttack(true, true, false, holdingAxe, targetBlocking, hasHeight)) {
             return;
         }
         equipMaceForOtherTick(mc, player);
@@ -699,7 +641,7 @@ public final class MaceHelperModule extends Module {
         if (held.is(Items.MACE) || !held.is(ItemTags.AXES) || !isTargetBlocking(living)) {
             return;
         }
-        if (!canSmashForMode(player, living)) {
+        if (!hasRequiredMaceHeight(player, living)) {
             return;
         }
 
@@ -723,36 +665,37 @@ public final class MaceHelperModule extends Module {
 
     private boolean equipMaceForOtherTick(Minecraft mc, LocalPlayer player) {
         Inventory inv = player.getInventory();
-        int best = findBestMaceSlot(inv);
-        if (best < 0) {
-            return false;
-        }
-        int cur = inv.getSelectedSlot();
-        if (best == cur && inv.getSelectedItem().is(Items.MACE)) {
+        if (inv.getSelectedItem().is(Items.MACE)) {
             if (otherRestorePending) {
                 otherSwapTick = player.tickCount;
             }
             return true;
         }
-        if (best < 9) {
+        int cur = inv.getSelectedSlot();
+        int hotbar = findHotbarItem(inv, Items.MACE);
+        if (hotbar >= 0) {
             if (!otherRestorePending) {
                 otherSavedHotbar = cur;
                 otherSavedInv = -1;
             }
-            inv.setSelectedSlot(best);
+            inv.setSelectedSlot(hotbar);
             otherRestorePending = true;
             otherSwapTick = player.tickCount;
             return true;
         }
         if (mc.gameMode != null && player.containerMenu == player.inventoryMenu) {
-            if (!otherRestorePending) {
-                otherSavedHotbar = cur;
-                otherSavedInv = best;
+            for (int s = 9; s < 36; s++) {
+                if (inv.getItem(s).is(Items.MACE)) {
+                    if (!otherRestorePending) {
+                        otherSavedHotbar = cur;
+                        otherSavedInv = s;
+                    }
+                    performImmediateSwap(mc, player, s, cur);
+                    otherRestorePending = true;
+                    otherSwapTick = player.tickCount;
+                    return true;
+                }
             }
-            performImmediateSwap(mc, player, best, cur);
-            otherRestorePending = true;
-            otherSwapTick = player.tickCount;
-            return true;
         }
         return false;
     }
@@ -786,59 +729,30 @@ public final class MaceHelperModule extends Module {
             return;
         }
         Inventory inv = player.getInventory();
-        int best = findBestMaceSlot(inv);
-        if (best < 0) {
-            return;
-        }
-        int cur = inv.getSelectedSlot();
-        if (best == cur && inv.getSelectedItem().is(Items.MACE)) {
+        if (inv.getSelectedItem().is(Items.MACE)) {
             equippedMaceForFall = true;
             return;
         }
-        if (best < 9) {
+        int cur = inv.getSelectedSlot();
+        int hotbar = findHotbarItem(inv, Items.MACE);
+        if (hotbar >= 0) {
             savedHotbarSlot = cur;
             savedInvSlot = -1;
-            inv.setSelectedSlot(best);
+            inv.setSelectedSlot(hotbar);
             equippedMaceForFall = true;
             return;
         }
         if (mc.gameMode != null && player.containerMenu == player.inventoryMenu) {
-            performImmediateSwap(mc, player, best, cur);
-            savedHotbarSlot = cur;
-            savedInvSlot = best;
-            equippedMaceForFall = true;
-        }
-    }
-
-    /**
-     * Selects the strongest Mace by Density/Breach enchantments, preferring the hotbar on ties.
-     */
-    private static int findBestMaceSlot(Inventory inv) {
-        if (inv == null) {
-            return -1;
-        }
-        int bestSlot = -1;
-        int bestScore = Integer.MIN_VALUE;
-        for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = inv.getItem(slot);
-            if (!stack.is(Items.MACE)) {
-                continue;
-            }
-            int score = (slot < 9 ? 40 : 0);
-            ItemEnchantments enchants = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
-            for (Object2IntMap.Entry<Holder<Enchantment>> entry : enchants.entrySet()) {
-                if (entry.getKey().is(Enchantments.DENSITY)) {
-                    score += entry.getIntValue() * 100;
-                } else if (entry.getKey().is(Enchantments.BREACH)) {
-                    score += entry.getIntValue() * 60;
+            for (int s = 9; s < 36; s++) {
+                if (inv.getItem(s).is(Items.MACE)) {
+                    performImmediateSwap(mc, player, s, cur);
+                    savedHotbarSlot = cur;
+                    savedInvSlot = s;
+                    equippedMaceForFall = true;
+                    return;
                 }
             }
-            if (score > bestScore) {
-                bestScore = score;
-                bestSlot = slot;
-            }
         }
-        return bestSlot;
     }
 
     private void restoreMace(Minecraft mc) {

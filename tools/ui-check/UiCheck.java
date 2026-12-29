@@ -257,22 +257,35 @@ public final class UiCheck implements FabricClientGameTest {
                 && mc.level.getBlockState(base.above()).equals(top), 100);
     }
 
+    private static void editorShortcut(ClientGameTestContext ctx, int key) {
+        // TestInput.pressKey builds KeyEvents with zero modifiers. Pass the real Ctrl bit to the screen.
+        ctx.runOnClient(mc -> {
+            var event = new net.minecraft.client.input.KeyEvent(key,0,InputConstants.MOD_CONTROL);
+            if (!mc.gui.screen().keyPressed(event)) throw new AssertionError("Editor shortcut " + key);
+            mc.gui.screen().keyReleased(event);
+        });
+        ctx.waitTicks(4);
+    }
+
     private static void checkRotationEditor(ClientGameTestContext ctx) {
         var aura = ModuleManager.getInstance().getKillAura();
         var custom = dev.workutadlc.module.impl.killaura.CustomRotationProfile.get();
         var saved = ctx.computeOnClient(mc -> custom.toJson());
+        var savedPresets = ctx.computeOnClient(mc -> aura.rotationPresets().toJson());
         var originalLanguage = ctx.computeOnClient(mc -> PulseLocalization.getLanguage());
         try {
             ctx.runOnClient(mc -> {
                 aura.resetToDefaults();
+                aura.getRotationSetting().setValueQuiet("Neuro");
                 custom.resetAll();
+                aura.rotationPresets().fromJson(null);
                 M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.CLASSIC);
             });
             ctx.setScreen(PulseClickGuiScreen::new);
             ctx.waitTicks(14);
             click(ctx,245,241,MOUSE_BUTTON_LEFT);
             var parent = ctx.computeOnClient(mc -> mc.gui.screen());
-            click(ctx,952,477,MOUSE_BUTTON_RIGHT);
+            click(ctx,530,477,MOUSE_BUTTON_RIGHT);
             shot(ctx,"rotation-entry");
             click(ctx,1038,416,MOUSE_BUTTON_LEFT);
             shot(ctx,"neuro-editor");
@@ -356,6 +369,51 @@ public final class UiCheck implements FabricClientGameTest {
             if (!ctx.computeOnClient(mc -> aura.getRotationSetting().is("Neuro") && !aura.isEnabled()))
                 throw new AssertionError("Open the selected mode from comparison");
             click(ctx,265,146,MOUSE_BUTTON_LEFT);
+            click(ctx,555,100,MOUSE_BUTTON_LEFT);
+            click(ctx,1130,328,MOUSE_BUTTON_LEFT);
+            click(ctx,386,305,MOUSE_BUTTON_LEFT);
+            ctx.getInput().typeChars("Air Rush");
+            ctx.getInput().pressKey(InputConstants.KEY_RETURN);
+            if (!ctx.computeOnClient(mc -> aura.rotationPresets().name(0).equals("Air Rush")))
+                throw new AssertionError("Rename a preset");
+            click(ctx,386,305,MOUSE_BUTTON_LEFT);
+            ctx.getInput().typeChars("Cancelled");
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            if (!ctx.computeOnClient(mc -> aura.rotationPresets().name(0).equals("Air Rush")))
+                throw new AssertionError("Cancel editing without leaving the preset list");
+            shot(ctx,"rotation-presets");
+            if (!ctx.computeOnClient(mc -> aura.rotationPresets().slot(0)!=null
+                    && aura.rotationPresets().slot(0).neuroStyle().equals("Manual")))
+                throw new AssertionError("Save an independent local rotation preset");
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitTicks(6);
+            click(ctx,277,226,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Balanced")))
+                throw new AssertionError("Return from presets without leaving the editor");
+            click(ctx,555,100,MOUSE_BUTTON_LEFT);
+            click(ctx,853,328,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual") && !aura.isEnabled()))
+                throw new AssertionError("Reload rotations without enabling a module");
+            click(ctx,950,100,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Balanced")))
+                throw new AssertionError("A preset load should undo as one edit");
+            editorShortcut(ctx,InputConstants.KEY_1);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual")))
+                throw new AssertionError("Load preset using Ctrl+1");
+            editorShortcut(ctx,InputConstants.KEY_Z);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Balanced")))
+                throw new AssertionError("Undo preset using Ctrl+Z");
+            editorShortcut(ctx,InputConstants.KEY_Y);
+            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual")))
+                throw new AssertionError("Redo preset using Ctrl+Y");
+            editorShortcut(ctx,InputConstants.KEY_S);
+            click(ctx,1147,328,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.rotationPresets().slot(0)!=null))
+                throw new AssertionError("Clear requires confirmation");
+            click(ctx,1147,328,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> aura.rotationPresets().slot(0)==null))
+                throw new AssertionError("Clear the selected preset only");
+            click(ctx,555,100,MOUSE_BUTTON_LEFT);
             ctx.runOnClient(mc -> PulseLocalization.setLanguageQuiet(PulseLocalization.Language.EN));
             ctx.getInput().resizeWindow(1024,648);
             ctx.waitTicks(12);
@@ -367,11 +425,12 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitTicks(8);
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitFor(mc -> mc.gui.screen()==parent,40);
-            System.out.println("UI CHECK rotation editor: open, edit, simulate, apply, curves, return");
+            System.out.println("UI CHECK rotation editor: open, edit, simulate, compare, apply, curves, presets, shortcuts, return");
         } finally {
             ctx.runOnClient(mc -> {
                 PulseLocalization.setLanguageQuiet(originalLanguage);
                 custom.fromJson(saved);
+                aura.rotationPresets().fromJson(savedPresets);
                 aura.resetToDefaults();
                 mc.gui.setScreen(null);
             });
@@ -441,6 +500,7 @@ public final class UiCheck implements FabricClientGameTest {
             var inv = player.getInventory();
             int selected = inv.getSelectedSlot(), slot = (selected + 1) % 9;
             var original = inv.getItem(slot);
+            double originalY = player.getY();
             double fall = player.fallDistance;
             boolean grounded = player.onGround();
             try {
@@ -451,28 +511,30 @@ public final class UiCheck implements FabricClientGameTest {
                 for (var entity : mc.level.entitiesForRendering()) {
                     if (!(entity instanceof net.minecraft.world.entity.LivingEntity target)
                             || !dev.workutadlc.module.impl.FakePlayerModule.isFakePlayer(target)) continue;
+                    player.setPos(player.getX(), target.getY() + 1.0, player.getZ());
                     player.fallDistance = 2.0;
                     if (helper.isReadyForKillAuraSmash(player, target))
                         throw new AssertionError("Funtime lost its height requirement");
                     mode.setValueQuiet("Other");
-                    player.fallDistance = 1.5;
+                    player.fallDistance = 2.99;
                     helper.onPreAttack(player, target);
                     if (helper.isReadyForKillAuraSmash(player, target) || inv.getSelectedSlot() != selected)
-                        throw new AssertionError("Other swapped before the vanilla smash threshold");
-                    player.fallDistance = 1.501;
+                        throw new AssertionError("Other swapped before the classic threshold");
+                    player.fallDistance = 3.0;
                     if (!helper.isReadyForKillAuraSmash(player, target))
-                        throw new AssertionError("Other ignored a short fall");
+                        throw new AssertionError("Other ignored the three-block threshold");
                     helper.onPreAttack(player, target);
                     if (inv.getSelectedSlot() != slot || !helper.isOtherRestorePending())
                         throw new AssertionError("Other failed to equip mace on attack");
                     helper.setEnabledQuiet(false);
                     if (inv.getSelectedSlot() != selected) throw new AssertionError("Mace slot not restored");
-                    System.out.println("UI CHECK MaceHelper Other short fall, swap and restore passed");
+                    System.out.println("UI CHECK MaceHelper Other classic threshold, swap and restore passed");
                     return;
                 }
                 throw new AssertionError("Missing local dummy");
             } finally {
                 helper.resetToDefaults();
+                player.setPos(player.getX(), originalY, player.getZ());
                 player.setOnGround(grounded);
                 player.fallDistance = fall;
                 inv.setSelectedSlot(selected);
@@ -498,6 +560,7 @@ public final class UiCheck implements FabricClientGameTest {
                 if (mc.getSingleplayerServer() == null) throw new AssertionError("Expected local test world");
                 aura.resetToDefaults();
                 dummy.resetToDefaults();
+                aura.getRotationSetting().setValueQuiet("Neuro");
                 aura.getReturnModeSetting().setValueQuiet("Instant");
                 mc.player.setYRot(yaw);
                 dummy.setEnabledQuiet(true);
@@ -645,6 +708,18 @@ public final class UiCheck implements FabricClientGameTest {
                 System.out.println("UI CHECK "+mode+": ignored solid cover and reacquired dummy through slab gap");
             }
             placeCover(ctx,base,air,air);
+            for (String mode : java.util.List.of("Grim","Matrix","Shard","Spooky","Funtime","Smooth")) {
+                ctx.runOnClient(mc -> {
+                    aura.setEnabledQuiet(false);
+                    aura.resetRotationTuningQuiet();
+                    aura.getRotationSetting().setValueQuiet(mode);
+                    mc.player.setYRot(yaw+40);
+                });
+                ctx.waitTicks(14);
+                ctx.runOnClient(mc -> aura.setEnabledQuiet(true));
+                ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.getActiveTarget().hurtTime>0,100);
+                System.out.println("UI CHECK classic attack " + mode);
+            }
         } finally {
             ctx.runOnClient(mc -> {
                 mm.getFreecam().setEnabledQuiet(false);

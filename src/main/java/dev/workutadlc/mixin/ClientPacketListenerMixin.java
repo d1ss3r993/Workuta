@@ -1,6 +1,5 @@
 package dev.workutadlc.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.workutadlc.config.ConfigManager;
 import dev.workutadlc.friend.FriendManager;
 import dev.workutadlc.module.ModuleManager;
@@ -18,7 +17,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
@@ -29,8 +27,6 @@ import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.Vec3;
-import java.util.Optional;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -73,24 +69,6 @@ public abstract class ClientPacketListenerMixin {
                 ci.cancel();
             }
         }
-    }
-
-    @ModifyExpressionValue(
-            method = "handleExplosion",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/network/protocol/game/ClientboundExplodePacket;playerKnockback()Ljava/util/Optional;"
-            )
-    )
-    private Optional<Vec3> pulse$velocityExplosionKnockback(Optional<Vec3> knockback) {
-        if (PanicManager.isPanicked()) {
-            return knockback;
-        }
-        VelocityModule velocity = ModuleManager.getInstance().getVelocity();
-        if (velocity != null && velocity.shouldCancelCrystalKnockback()) {
-            return Optional.empty();
-        }
-        return knockback;
     }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"))

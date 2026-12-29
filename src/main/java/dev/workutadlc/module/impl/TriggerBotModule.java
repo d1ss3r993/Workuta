@@ -39,7 +39,7 @@ import net.minecraft.world.item.ShearsItem;
 import net.minecraft.world.item.SnowballItem;
 import net.minecraft.world.item.ThrowablePotionItem;
 import net.minecraft.world.item.WindChargeItem;
-import dev.workutadlc.mixin.MinecraftAttackInvoker;
+import net.minecraft.world.item.component.PiercingWeapon;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -58,9 +58,6 @@ public final class TriggerBotModule extends Module {
     ));
     private final NumberSetting delay = addSetting(new NumberSetting(
             "Delay", "Attack cooldown offset in ticks (-5 to +5)", -5.0, 5.0, 1.0, 0.0, "t"
-    ));
-    private final BooleanSetting fullCharge = addSetting(new BooleanSetting(
-            "Full Charge on Servers", "Wait for full attack charge in multiplayer, including maces and negative delays", false
     ));
     private final BooleanSetting playersOnly = addSetting(new BooleanSetting(
             "Players Only", "Only attack other players", false
@@ -189,7 +186,7 @@ public final class TriggerBotModule extends Module {
         Vec3 eye = player.getEyePosition();
         double hitDist = entityHit.getLocation().distanceTo(eye);
         double boxDist = distanceToBox(eye, target.getBoundingBox());
-        double reach = player.entityInteractionRange();
+        double reach = Math.max(MAX_REACH, player.entityInteractionRange());
         if (!isWithinReach(hitDist, boxDist, reach)) {
             extraWaitTicks = 0;
             return;
@@ -205,13 +202,16 @@ public final class TriggerBotModule extends Module {
 
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
         boolean holdingMace = held.is(Items.MACE);
-        boolean waitForCharge = fullCharge.get() && !mc.hasSingleplayerServer();
-        boolean bypassCooldown = !waitForCharge && holdingMace && ignoreMaceCooldown.get();
+        boolean bypassCooldown = holdingMace && ignoreMaceCooldown.get();
+
         int delayTicks = delay.getInt();
-        // The module runs before the player tick. Do not count a partial tick as elapsed charge.
-        float strength = player.getAttackStrengthScale(waitForCharge ? 0f : .5f);
-        if (!readyForSwing(waitForCharge, holdingMace, ignoreMaceCooldown.get(), strength,
-                delayTicks, player.getCurrentItemAttackStrengthDelay()) || !canUseWeapon(mc, player, held, entityHit)) {
+        float cooldownPeriod = Math.max(1.0f, player.getCurrentItemAttackStrengthDelay());
+        float requiredStrength = delayTicks < 0
+                ? Math.max(0.55f, 1.0f - (Math.abs(delayTicks) / cooldownPeriod))
+                : 0.96f;
+
+        float strength = player.getAttackStrengthScale(0.5f);
+        if (!isAttackCooldownReady(holdingMace, ignoreMaceCooldown.get(), strength, requiredStrength)) {
             extraWaitTicks = 0;
             return;
         }
@@ -237,33 +237,17 @@ public final class TriggerBotModule extends Module {
             }
         }
         try {
-            if (axeSwap != null && !canUseWeapon(mc, player, held, entityHit)) {
-                extraWaitTicks = 0;
-                return;
-            }
-            // Use the same input path as a manual click. Minecraft owns the swing,
-            // piercing dispatch and attack completion. Its return value is not a hit receipt.
-            if (mc.hitResult == entityHit) {
-                ((MinecraftAttackInvoker) (Object) mc).workutadlc$invokeStartAttack();
+            PiercingWeapon pw = held.get(DataComponents.PIERCING_WEAPON);
+            if (pw != null && !player.getCooldowns().isOnCooldown(held)) {
+                mc.gameMode.piercingAttack(held.getAttackAnimation(), pw);
+            } else {
+                mc.gameMode.attack(player, target);
+                player.swing(InteractionHand.MAIN_HAND, held.getAttackAnimation(), false);
             }
         } finally {
             ElytraArmorUtil.restoreAfterAxeSwap(mc, player, axeSwap);
         }
         extraWaitTicks = 0;
-    }
-
-    private static boolean canUseWeapon(Minecraft mc, LocalPlayer player, ItemStack stack, EntityHitResult hit) {
-        if (!stack.isItemEnabled(mc.level.enabledFeatures()) || player.cannotAttackWithItem(stack, 0)
-                || player.getCooldowns().isOnCooldown(stack)) return false;
-        var range = stack.get(DataComponents.ATTACK_RANGE);
-        return range == null || range.isInRange(player, hit.getLocation());
-    }
-
-    static boolean readyForSwing(boolean waitForCharge, boolean mace, boolean ignoreMace,
-                                 float strength, int delayTicks, float period) {
-        if (waitForCharge) return strength >= 1f;
-        float required = delayTicks < 0 ? Math.max(.55f, 1f + delayTicks / Math.max(1f, period)) : .96f;
-        return isAttackCooldownReady(mace, ignoreMace, strength, required);
     }
 
     public static double distanceToBox(Vec3 eye, AABB box) {

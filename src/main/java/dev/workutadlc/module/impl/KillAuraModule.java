@@ -46,9 +46,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.PiercingWeapon;
-import dev.workutadlc.mixin.MinecraftAttackInvoker;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import dev.workutadlc.module.impl.killaura.RotationPresets;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.ClipContext;
@@ -57,13 +57,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * KillAura with Matrix, Neuro and editable Custom rotations.
+ * Classic combat loop with optional Neuro and Custom rotation strategies.
  */
 public final class KillAuraModule extends Module {
     private final ModeSetting rotation = addSetting(new ModeSetting(
-            "Rotation",
-            "Matrix (direct), Neuro (adaptive tracking), Custom (editable curves and points)",
-            List.of("Matrix", "Neuro", "Custom"), "Neuro"
+            "Rotation", "Grim (snap flick), Matrix (full lock), Shard (ShardAC), Spooky (SpookyAC), Funtime (FunAC), Smooth, Neuro and Custom",
+            List.of("Grim", "Matrix", "Shard", "Spooky", "Funtime", "Smooth", "Neuro", "Custom"), "Grim"
     ));
     private final MatrixSettings matrix = new MatrixSettings();
     private final NeuroSettings neuro = new NeuroSettings();
@@ -97,14 +96,14 @@ public final class KillAuraModule extends Module {
             List.of("Off", "Smart", "Only Crits"), "Smart"
     ));
     private final ModeSetting moveFix = addSetting(new ModeSetting(
-            "Move Fix", "Free (move relative to view), Target (move relative to target), Focused (move along silent rotation), Off",
-            List.of("Free", "Target", "Focused", "Off"), "Focused"
+            "Move Fix", "Free (auto with Grim), Target (move relative to target), Focused (move along silent rotation), Off",
+            List.of("Free", "Target", "Focused", "Off"), "Free"
     ));
     private final ModeSetting returnMode = addSetting(new ModeSetting(
             "Return",
             "Rotation return mode: Instant (snap back to camera), Camera (move player camera into the rotation), Smooth (ease back using the selected rotation's speed)",
             List.of("Instant", "Camera", "Smooth"), "Smooth"
-    ));
+    ), this::usesEditorRotation);
     private final MultiSelectSetting targets = addSetting(new MultiSelectSetting(
             "Targets", "Select which entity groups KillAura pursues",
             List.of("Players", "Mobs", "Animals", "Invisibles", "Ignore Friends"),
@@ -112,12 +111,22 @@ public final class KillAuraModule extends Module {
     ));
     private final MultiSelectSetting options = addSetting(new MultiSelectSetting(
             "Options", "Configure combat & attack checks",
-            List.of("Shield Break", "Raytrace Check", "Through Walls", "Pause On Eat"),
-            Set.of("Shield Break", "Raytrace Check", "Pause On Eat")
+            List.of("Sprint Reset", "Shield Break", "Raytrace Check", "Through Walls", "Pause On Eat"),
+            Set.of("Sprint Reset", "Shield Break", "Raytrace Check", "Pause On Eat")
     ));
     private final BooleanSetting workInGui = addSetting(new BooleanSetting(
             "Work In GUI", "Keep KillAura active while non-text GUI/inventory screens are open", true
     ));
+
+    private final RotationPresets rotationPresets = new RotationPresets(this);
+    private int grimFlickHoldTicks;
+    private String lastRotation;
+
+    public RotationPresets rotationPresets() { return rotationPresets; }
+
+    private boolean usesEditorRotation() {
+        return rotation.is("Neuro") || rotation.is("Custom") || (rotation.is("Matrix") && matrix.isTuned());
+    }
 
     private boolean silentActive;
     private float silentYaw;
@@ -133,7 +142,7 @@ public final class KillAuraModule extends Module {
 
     public KillAuraModule() {
         super("kill_aura", "KillAura",
-                "Combat aura with Matrix, Neuro and Custom rotations",
+                "Classic aura with six original rotations, Neuro and Custom",
                 Category.COMBAT, Bind.NONE, false, ModuleTier.RAGE);
     }
 
@@ -243,7 +252,11 @@ public final class KillAuraModule extends Module {
     }
 
     public static String resolveEffectiveMoveFixMode(String rotationMode, String configuredMoveFix) {
-        return "Smart".equalsIgnoreCase(configuredMoveFix) ? "Focused" : configuredMoveFix == null ? "Free" : configuredMoveFix;
+        if ("Grim".equalsIgnoreCase(rotationMode) && "Off".equalsIgnoreCase(configuredMoveFix)) {
+            return "Free";
+        }
+        if ("Smart".equalsIgnoreCase(configuredMoveFix)) return "Focused";
+        return configuredMoveFix == null ? "Free" : configuredMoveFix;
     }
 
     public String getEffectiveMoveFixMode() {
@@ -273,6 +286,12 @@ public final class KillAuraModule extends Module {
 
     @Override
     protected void onDisable() {
+        if (!usesEditorRotation() && !neuro.training.teaching()) {
+            resetState();
+            lastPlayer = null;
+            lastLevel = null;
+            return;
+        }
         if (neuro.training.teaching()) {
             neuro.training.interrupt(Status.ARMED);
             neuro.training.save();
@@ -371,6 +390,8 @@ public final class KillAuraModule extends Module {
     }
 
     private void resetState() {
+        grimFlickHoldTicks = 0;
+        lastRotation = null;
         if (neuro.training.teaching()) neuro.training.interrupt(Status.ARMED);
         silentActive = false;
         returnPending = false;
@@ -398,16 +419,123 @@ public final class KillAuraModule extends Module {
 
     // ---- Pure testable rotation, MoveFix, raytrace & crit math ----
 
-    private static double hash01(long seed) {
-        long z = seed + 0x9E3779B97F4A7C15L;
-        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
-        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
-        z ^= z >>> 31;
-        return (z >>> 11) * (1.0 / (1L << 53));
-    }
+    // ---- Pure testable rotation, MoveFix, raytrace & crit math ----
 
-    private static double hashSigned(long seed) {
-        return hash01(seed) * 2.0 - 1.0;
+    /**
+     * Computes one GCD-quantized silent rotation step tailored to Grim, Matrix, Shard, Funtime or Spookytime.
+     */
+    public static float[] computeRotationStep(
+            String mode,
+            float curYaw,
+            float curPitch,
+            float tgtYaw,
+            float tgtPitch,
+            float attackStrength,
+            double mouseSens,
+            long tickSeed
+    ) {
+        String m = mode == null ? "Grim" : mode;
+        double dYawRaw = Mth.wrapDegrees(tgtYaw - curYaw);
+        double clampedTgtPitch = Mth.clamp(tgtPitch, -89.5f, 89.5f);
+        double dPitchRaw = clampedTgtPitch - curPitch;
+
+        float maxYaw;
+        float maxPitch;
+        float dampYaw;
+        float dampPitch;
+        double jitterYaw = 0.0;
+        double jitterPitch = 0.0;
+
+        double phaseA = (tickSeed & 0xFFFFL) * 0.43;
+        double phaseB = (tickSeed & 0xFFFFL) * 0.71;
+
+        switch (m) {
+            case "Grim" -> {
+                if (attackStrength >= 0.85f) {
+                    maxYaw = 180.0f;
+                    maxPitch = 90.0f;
+                    dampYaw = 1.0f;
+                    dampPitch = 1.0f;
+                } else {
+                    maxYaw = 140.0f;
+                    maxPitch = 80.0f;
+                    dampYaw = 0.85f;
+                    dampPitch = 0.85f;
+                }
+            }
+            case "Matrix" -> {
+                maxYaw = 180.0f;
+                maxPitch = 90.0f;
+                dampYaw = 1.0f;
+                dampPitch = 1.0f;
+            }
+            case "Shard" -> {
+                double distFactor = Mth.clamp(Math.hypot(dYawRaw, dPitchRaw) / 45.0, 0.35, 1.0);
+                maxYaw = 58.0f;
+                maxPitch = 36.0f;
+                dampYaw = (float) (0.42 + 0.26 * distFactor + 0.06 * Math.sin(phaseA));
+                dampPitch = (float) (0.34 + 0.20 * distFactor + 0.05 * Math.cos(phaseB));
+                jitterYaw = Math.sin(phaseA * 1.37) * 0.45 + Math.cos(phaseB * 2.13) * 0.28;
+                jitterPitch = Math.cos(phaseA * 1.19) * 0.32 + Math.sin(phaseB * 1.77) * 0.22;
+            }
+            case "Spooky", "Spookytime" -> {
+                maxYaw = 48.0f;
+                maxPitch = 28.0f;
+                dampYaw = (float) (0.44 + 0.14 * Math.abs(Math.sin(phaseA * 0.8)));
+                dampPitch = (float) (0.28 + 0.09 * Math.abs(Math.cos(phaseB * 0.7)));
+                jitterYaw = Math.sin(phaseA * 1.17) * 0.95 + Math.cos(phaseB * 1.89) * 0.55;
+                jitterPitch = Math.cos(phaseA * 0.91) * 0.65 + Math.sin(phaseB * 1.53) * 0.38;
+            }
+            case "Funtime" -> {
+                if (attackStrength >= 0.84f) {
+                    maxYaw = 84.0f;
+                    maxPitch = 52.0f;
+                    dampYaw = 0.86f;
+                    dampPitch = 0.80f;
+                    jitterYaw = Math.sin(phaseA * 1.3) * 0.65;
+                    jitterPitch = Math.cos(phaseB * 1.1) * 0.42;
+                } else {
+                    maxYaw = 32.0f;
+                    maxPitch = 22.0f;
+                    dampYaw = 0.24f;
+                    dampPitch = 0.20f;
+                    jitterYaw = Math.sin(phaseA * 0.85) * 3.8;
+                    jitterPitch = Math.cos(phaseB * 0.75) * 2.0;
+                }
+            }
+            default -> {
+                // Smooth universal legit tracking suitable for all anticheats
+                maxYaw = 34.0f;
+                maxPitch = 22.0f;
+                dampYaw = 0.28f;
+                dampPitch = 0.22f;
+                jitterYaw = Math.sin(phaseA * 0.7) * 0.22;
+                jitterPitch = Math.cos(phaseB * 0.6) * 0.14;
+            }
+        }
+
+        float stepYaw = (float) (dYawRaw * dampYaw + jitterYaw);
+        float stepPitch = (float) (dPitchRaw * dampPitch + jitterPitch);
+
+        stepYaw = Mth.clamp(stepYaw, -maxYaw, maxYaw);
+        stepPitch = Mth.clamp(stepPitch, -maxPitch, maxPitch);
+
+        double s = Mth.clamp(mouseSens, 0.05, 2.0) * 0.6 + 0.2;
+        double gcd = s * s * s * 1.2;
+        if (gcd > 1e-5) {
+            stepYaw = (float) (Math.round(stepYaw / gcd) * gcd);
+            stepPitch = (float) (Math.round(stepPitch / gcd) * gcd);
+            if (Math.abs(stepYaw) < 1e-5f && Math.abs(dYawRaw) > gcd * 0.75) {
+                stepYaw = (float) (Math.signum(dYawRaw) * gcd);
+            }
+            if (Math.abs(stepPitch) < 1e-5f && Math.abs(dPitchRaw) > gcd * 0.75) {
+                stepPitch = (float) (Math.signum(dPitchRaw) * gcd);
+            }
+        }
+
+        float nextYaw = Mth.wrapDegrees(curYaw + stepYaw);
+        float nextPitch = Mth.clamp(curPitch + stepPitch, -89.5f, 89.5f);
+        return new float[]{nextYaw, nextPitch};
     }
 
     /**
@@ -515,7 +643,12 @@ public final class KillAuraModule extends Module {
             lastPlayer = player;
             lastLevel = level;
         }
+        if (!rotation.get().equals(lastRotation)) {
+            resetState();
+            lastRotation = rotation.get();
+        }
         tickCounter++;
+        boolean edited = usesEditorRotation();
         returnPending = false;
 
         if (neuro.training.teaching()) {
@@ -524,7 +657,7 @@ public final class KillAuraModule extends Module {
             recordDuel(mc,player);
             return;
         }
-        if (consuming(player)) {
+        if (edited && consuming(player)) {
             if (silentActive || activeTarget != null) {
                 silentActive = false;
                 activeTarget = null;
@@ -532,34 +665,41 @@ public final class KillAuraModule extends Module {
             }
             return;
         }
+        if (grimFlickHoldTicks > 0) {
+            grimFlickHoldTicks--;
+        }
 
         if (!player.isAlive() || player.isSpectator()
                 || Module.isScreenBlocking(mc, workInGui.get())
                 || AutoSwapModule.isWheelActive()
                 || EmotesModule.isWheelActive()) {
             activeTarget = null;
-            rotationEngine.clearTarget(player);
+            if (edited) rotationEngine.clearTarget(player);
             relaxSilentRotation(player, mc);
             return;
         }
         FreecamModule freecam = ModuleManager.getInstance().getFreecam();
         if (freecam != null && freecam.isEnabled()) {
             activeTarget = null;
-            rotationEngine.clearTarget(player);
+            if (edited) rotationEngine.clearTarget(player);
+            relaxSilentRotation(player, mc);
+            return;
+        }
+        if (!edited && options.isSelected("Pause On Eat") && TriggerBotModule.isPlayerUsingOrHoldingUse(mc, player)) {
+            activeTarget = null;
+            if (edited) rotationEngine.clearTarget(player);
             relaxSilentRotation(player, mc);
             return;
         }
         AutoPotionModule autoPotion = ModuleManager.getInstance().getAutoPotion();
         if (autoPotion != null && autoPotion.isSilentRotationActive()) {
-            rotationEngine.clearTarget(player);
-            relaxSilentRotation(player, mc);
+            silentActive = false;
             return;
         }
         AutoMaceModule autoMaceMod = ModuleManager.getInstance().getAutoMace();
         if (autoMaceMod != null && autoMaceMod.isActive()) {
             activeTarget = autoMaceMod.getActiveTarget();
-            rotationEngine.clearTarget(player);
-            relaxSilentRotation(player, mc);
+            silentActive = false;
             return;
         }
         ElytraTargetModule etTotem = ModuleManager.getInstance().getElytraTarget();
@@ -571,8 +711,7 @@ public final class KillAuraModule extends Module {
                     || etTotem.isAutoHoldingSpear()
                     || (!etInMeleeReach && etTotem.usedItemThisTick(player))) {
                 activeTarget = etTarget;
-                rotationEngine.clearTarget(player);
-                relaxSilentRotation(player, mc);
+                silentActive = false;
                 return;
             }
         }
@@ -598,7 +737,9 @@ public final class KillAuraModule extends Module {
                             ? TriggerBotModule.distanceToBox(player.getEyePosition(), resolvedBox)
                             : boxD;
                     d = Math.min(boxD, resD);
-                    maxSyncRange = effectiveAttackRange + 0.95;
+                    maxSyncRange = "Grim".equals(rotation.get())
+                            ? effectiveAttackRange + 0.70
+                            : effectiveAttackRange + 0.95;
                 } else {
                     d = player.distanceTo(et);
                 }
@@ -612,8 +753,7 @@ public final class KillAuraModule extends Module {
                 } else {
                     // Let ElytraTarget steer silent flight unobstructed while far away
                     activeTarget = et;
-                    rotationEngine.clearTarget(player);
-                    relaxSilentRotation(player, mc);
+                    silentActive = false;
                     return;
                 }
             }
@@ -624,7 +764,7 @@ public final class KillAuraModule extends Module {
         }
         activeTarget = target;
         if (target == null) {
-            rotationEngine.clearTarget(player);
+            if (edited) rotationEngine.clearTarget(player);
             relaxSilentRotation(player, mc);
             return;
         }
@@ -635,8 +775,11 @@ public final class KillAuraModule extends Module {
 
         Vec3 eye = player.getEyePosition();
         String rotMode = rotation.get();
+
         AABB reachBox = target.getBoundingBox();
         double boxDist = TriggerBotModule.distanceToBox(eye, reachBox);
+        double resolvedDist = aimBox != reachBox ? TriggerBotModule.distanceToBox(eye, aimBox) : boxDist;
+        double checkDist = Math.min(boxDist, resolvedDist);
         float strength = player.getAttackStrengthScale(0.5f);
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
         boolean holdingMace = held.is(Items.MACE) && player.fallDistance > 1.5;
@@ -645,34 +788,90 @@ public final class KillAuraModule extends Module {
                 && maceHelper.isReadyForKillAuraSmash(player, target);
         boolean maceSmash = holdingMace || maceHelperReady;
 
-        // The camera can move freely between acquisitions. Keep an ongoing return continuous.
-        if (!silentActive) AimRotation.resetForPlayer(player);
-        Rotation next = rotationEngine.update(rotMode, mc, player, target);
-        if (next == null) {
-            relaxSilentRotation(player, mc);
-            return;
-        }
         boolean tracking = "Neuro".equals(rotMode);
-        // Choose exposed points in the strategy, never replace a bounded turn with an instant snap.
-        silentActive = true;
-        silentYaw = next.yaw();
-        silentPitch = next.pitch();
-        if (tracking && !rotationEngine.neuroReadyForSwing()) return;
-        Vec3 hitPoint = contact(eye, next, reachBox, effectiveAttackRange + (tracking ? 0 : .05));
-        if (hitPoint == null) {
-            if (tracking || (options.isSelected("Raytrace Check") && !elytraControlling)) return;
-            hitPoint = reachBox.getCenter();
-        }
-        if (!options.isSelected("Through Walls") && !openRay(player,eye,hitPoint)) return;
+        if (edited) {
+            // The camera can move freely between acquisitions. Keep an ongoing return continuous.
+            if (!silentActive) AimRotation.resetForPlayer(player);
+            Rotation next = rotationEngine.update(rotMode, mc, player, target);
+            if (next == null) {
+                relaxSilentRotation(player, mc);
+                return;
+            }
+            // Choose exposed points in the strategy, never replace a bounded turn with an instant snap.
+            silentActive = true;
+            silentYaw = next.yaw();
+            silentPitch = next.pitch();
+            if (tracking && !rotationEngine.neuroReadyForSwing()) return;
+            Vec3 hitPoint = contact(eye, next, reachBox, effectiveAttackRange + (tracking ? 0 : .05));
+            if (hitPoint == null) {
+                if (tracking || (options.isSelected("Raytrace Check") && !elytraControlling)) return;
+                hitPoint = reachBox.getCenter();
+            }
+            if (!options.isSelected("Through Walls") && !openRay(player,eye,hitPoint)) return;
 
-        // Keep tracking while blocking, without interrupting the raised shield.
-        if (player.isUsingItem() && player.getUseItem().getUseAnimation() == ItemUseAnimation.BLOCK) return;
-        if (boxDist > effectiveAttackRange + 0.05) {
-            return;
-        }
-        if (!options.isSelected("Through Walls") && eye.distanceTo(hitPoint) > effectiveAttackRange + .05) return;
+            // Keep tracking while blocking, without interrupting the raised shield.
+            if (player.isUsingItem() && player.getUseItem().getUseAnimation() == ItemUseAnimation.BLOCK) return;
+            if (boxDist > effectiveAttackRange + 0.05) {
+                return;
+            }
+            if (!options.isSelected("Through Walls") && eye.distanceTo(hitPoint) > effectiveAttackRange + .05) return;
 
-        float requiredStrength = resolveRequiredAttackStrength(rotMode);
+        } else {
+            Vec3 aimPt = computeAimPoint(eye, aimBox, target, rotMode, tickCounter);
+            float[] desired = CrystalAuraModule.computeLookAngles(eye, aimPt);
+            if ("Grim".equals(rotMode) && grimFlickHoldTicks == 0
+                    && ((strength < 0.85f && !maceSmash) || checkDist > effectiveAttackRange + 0.25)) {
+                if (elytraControlling && player.isFallFlying()) {
+                    silentActive = false;
+                } else {
+                    relaxSilentRotation(player, mc);
+                }
+                return;
+            }
+
+            double sens = mc.options.sensitivity().get();
+            float curY = silentActive
+                    ? silentYaw
+                    : (elytraControlling && elytraTarget.isSilentRotationActive() ? elytraTarget.getSilentYaw() : player.getYRot());
+            float curP = silentActive
+                    ? silentPitch
+                    : (elytraControlling && elytraTarget.isSilentRotationActive() ? elytraTarget.getSilentPitch() : player.getXRot());
+            float[] next = (elytraControlling && player.isFallFlying()
+                    && !"Grim".equals(rotMode) && !"Matrix".equals(rotMode))
+                    ? CrystalAuraModule.stepSmoothRotation(
+                            curY, curP, desired[0], desired[1],
+                            Math.max(105.0f, elytraTarget.getRotationSpeed()),
+                            Math.min(0.15f, elytraTarget.getSmoothness()),
+                            sens)
+                    : computeRotationStep(
+                            rotMode, curY, curP, desired[0], desired[1], maceSmash ? 1.0f : strength, sens, tickCounter
+                    );
+            silentActive = true;
+            silentYaw = next[0];
+            silentPitch = next[1];
+
+            if (boxDist > effectiveAttackRange + 0.05) {
+                return;
+            }
+            if (!options.isSelected("Through Walls") && !player.hasLineOfSight(target)) {
+                return;
+            }
+
+            if (options.isSelected("Raytrace Check")
+                    && !rayIntersectsBox(eye, silentYaw, silentPitch, aimBox, effectiveAttackRange + 0.5)
+                    && !rayIntersectsBox(eye, silentYaw, silentPitch, reachBox, effectiveAttackRange + 0.5)
+                    && SilentRotationManager.computeAngle3D(silentYaw, silentPitch, desired[0], desired[1]) > 24.0f) {
+                return;
+            }
+
+        }
+
+        float requiredStrength = switch (rotMode) {
+            case "Funtime" -> 0.90f;
+            case "Shard" -> 0.91f + 0.05f * (float) Math.abs(Math.sin(tickCounter * 1.73));
+            case "Smooth" -> 0.94f;
+            default -> 0.93f;
+        };
         if (elytraControlling && player.isFallFlying()) {
             requiredStrength = Math.min(requiredStrength, 0.85f);
         }
@@ -681,19 +880,19 @@ public final class KillAuraModule extends Module {
         }
 
         AirStuckModule airStuck = ModuleManager.getInstance().getAirStuck();
-        if (!isCritReady(mc, player, airStuck)) {
+        boolean frozenInAirStuck = airStuck != null && airStuck.isActivelyFrozen() && player.fallDistance <= 0.05;
+        boolean cannotCritEnv = player.isInWater() || player.isInLava() || player.onClimbable()
+                || player.isPassenger() || player.getAbilities().flying || player.isFallFlying()
+                || player.hasEffect(MobEffects.BLINDNESS) || player.hasEffect(MobEffects.SLOW_FALLING)
+                || frozenInAirStuck;
+        boolean jumpHeld = mc.options.keyJump.isDown();
+        if (!shouldAttackCrit(crits.get(), player.onGround(), player.fallDistance, jumpHeld, cannotCritEnv)) {
             return;
         }
 
-        if (!tracking && elytraControlling && options.isSelected("Raytrace Check")) {
-            float[] desired = CrystalAuraModule.computeLookAngles(eye, aimBox.getCenter());
-            if (!rayIntersectsBox(eye, silentYaw, silentPitch, aimBox, effectiveAttackRange + 0.5)
-                    && !rayIntersectsBox(eye, silentYaw, silentPitch, reachBox, effectiveAttackRange + 0.5)
-                    && SilentRotationManager.computeAngle3D(silentYaw, silentPitch, desired[0], desired[1]) > 24.0f) {
-                return;
-            }
+        if ("Grim".equals(rotMode)) {
+            grimFlickHoldTicks = 1;
         }
-
         if (elytraControlling) {
             boolean isSword = held.is(ItemTags.SWORDS);
             boolean isSpear = ElytraTargetModule.isSpearStack(held);
@@ -724,7 +923,7 @@ public final class KillAuraModule extends Module {
         }
         lastAttackTick = tickCounter;
         lastAttackMs = System.currentTimeMillis();
-        executeAttack(mc, player, target, held, maceHelper, hitPoint);
+        executeAttack(mc, player, target, held, maceHelper);
         if (tracking) rotationEngine.onSwing();
     }
 
@@ -949,7 +1148,7 @@ public final class KillAuraModule extends Module {
     }
 
     private void executeAttack(
-            Minecraft mc, LocalPlayer player, LivingEntity target, ItemStack held, MaceHelperModule maceHelper, Vec3 hitPoint
+            Minecraft mc, LocalPlayer player, LivingEntity target, ItemStack held, MaceHelperModule maceHelper
     ) {
         ElytraArmorUtil.AxeSwapState axeSwap = null;
         if (options.isSelected("Shield Break") && ElytraArmorUtil.isBlockingWithShield(target)) {
@@ -959,14 +1158,26 @@ public final class KillAuraModule extends Module {
             }
         }
 
+        boolean resetSprint = options.isSelected("Sprint Reset") && player.isSprinting();
+        if (resetSprint) {
+            if (player.connection != null) {
+                player.connection.send(new ServerboundPlayerCommandPacket(
+                        player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+                ));
+            }
+            player.setSprinting(false);
+        }
+
         try {
+            final ItemStack weapon = held;
             withSilentPacketRotation(player, () -> {
-                HitResult savedHitResult = mc.hitResult;
-                try {
-                    mc.hitResult = new EntityHitResult(target, hitPoint);
-                    ((MinecraftAttackInvoker) (Object) mc).workutadlc$invokeStartAttack();
-                } finally {
-                    mc.hitResult = savedHitResult;
+                PiercingWeapon pw = weapon.get(DataComponents.PIERCING_WEAPON);
+                if (pw != null && !player.getCooldowns().isOnCooldown(weapon)) {
+                    mc.gameMode.piercingAttack(weapon.getAttackAnimation(), pw);
+                } else {
+                    mc.gameMode.attack(player, target);
+                    ItemStack activeWeapon = player.getInventory().getSelectedItem();
+                    player.swing(InteractionHand.MAIN_HAND, activeWeapon.getAttackAnimation(), false);
                 }
             });
         } finally {
@@ -974,6 +1185,33 @@ public final class KillAuraModule extends Module {
                 ElytraArmorUtil.restoreAfterAxeSwap(mc, player, axeSwap);
             }
         }
+    }
+
+    private static Vec3 computeAimPoint(Vec3 eye, AABB box, LivingEntity target, String rotMode, long tick) {
+        if ("Shard".equals(rotMode)) {
+            AABB tightened = box.deflate(0.08);
+            double w = Math.max(0.2, tightened.getXsize());
+            double d = Math.max(0.2, tightened.getZsize());
+            double h = Math.max(0.4, target.getBbHeight());
+            double aimX = Mth.clamp(box.getCenter().x + 0.18 * w * Math.sin(tick * 0.41), tightened.minX, tightened.maxX);
+            double aimZ = Mth.clamp(box.getCenter().z + 0.18 * d * Math.cos(tick * 0.47), tightened.minZ, tightened.maxZ);
+            double yFrac = 0.58 + 0.18 * Math.cos(tick * 0.53);
+            double aimY = Mth.clamp(box.minY + h * yFrac, tightened.minY, tightened.maxY);
+            return new Vec3(aimX, aimY, aimZ);
+        }
+        if ("Funtime".equals(rotMode) || "Spooky".equals(rotMode) || "Spookytime".equals(rotMode)) {
+            AABB tightened = box.deflate(0.04);
+            Vec3 base = SilentRotationManager.closestPointOnBox(eye, tightened);
+            double h = Math.max(0.4, target.getBbHeight());
+            double yFrac = 0.62 + 0.14 * Math.sin(tick * 0.37);
+            double aimY = Mth.clamp(box.minY + h * yFrac, tightened.minY, tightened.maxY);
+            return new Vec3(base.x, aimY, base.z);
+        }
+        if ("Smooth".equals(rotMode)) {
+            return box.deflate(0.10).getCenter();
+        }
+        AABB tightened = box.deflate(0.04);
+        return SilentRotationManager.closestPointOnBox(eye, tightened);
     }
 
     static Vec3 contact(Vec3 eye, Rotation rotation, AABB box, double range) {
@@ -1042,7 +1280,7 @@ public final class KillAuraModule extends Module {
             if (halfFov < 179.9 && angDist > halfFov) {
                 continue;
             }
-            if (!allowWalls && exposedPoint(self,living) == null) {
+            if (!allowWalls && !canSeeTarget(self, living)) {
                 continue;
             }
 
@@ -1065,7 +1303,11 @@ public final class KillAuraModule extends Module {
         if (!isEntityBasicEligible(self, living)) {
             return false;
         }
-        return allowWalls || exposedPoint(self,living) != null;
+        return allowWalls || canSeeTarget(self, living);
+    }
+
+    private boolean canSeeTarget(LocalPlayer self, LivingEntity target) {
+        return usesEditorRotation() ? exposedPoint(self, target) != null : self.hasLineOfSight(target);
     }
 
     private boolean isEntityBasicEligible(LocalPlayer self, LivingEntity living) {
@@ -1091,7 +1333,29 @@ public final class KillAuraModule extends Module {
         return targets.isSelected("Mobs");
     }
 
+    private void relaxClassicRotation(LocalPlayer player, Minecraft mc) {
+        if (!silentActive || player == null || mc == null) {
+            silentActive = false;
+            return;
+        }
+        double sens = mc.options != null ? mc.options.sensitivity().get() : 0.5;
+        float[] next = CrystalAuraModule.stepSmoothRotation(
+                silentYaw, silentPitch, player.getYRot(), player.getXRot(),
+                85.0f, 0.25f, sens
+        );
+        silentYaw = next[0];
+        silentPitch = next[1];
+        if (Math.abs(Mth.wrapDegrees(player.getYRot() - silentYaw)) < 1.5f
+                && Math.abs(player.getXRot() - silentPitch) < 1.5f) {
+            silentActive = false;
+        }
+    }
+
     private void relaxSilentRotation(LocalPlayer player, Minecraft mc) {
+        if (!usesEditorRotation()) {
+            relaxClassicRotation(player, mc);
+            return;
+        }
         if (!silentActive || player == null || mc == null) {
             silentActive = false;
             return;

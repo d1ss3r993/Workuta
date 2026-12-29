@@ -144,6 +144,12 @@ public final class CustomRotationProfile {
         return INSTANCE;
     }
 
+    static JsonObject normalized(JsonObject input) {
+        var isolated = new CustomRotationProfile();
+        isolated.fromJson(input);
+        return isolated.toJson();
+    }
+
     public synchronized void copyFrom(CustomRotationProfile other) {
         if (other == null || other == this) {
             return;

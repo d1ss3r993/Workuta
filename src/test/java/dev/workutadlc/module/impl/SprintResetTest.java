@@ -9,22 +9,14 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SprintResetTest {
-    @Test void attacksDoNotOfferSprintReset() {
+    @Test void originalSprintSwitchIsPartOfAttackOptions() {
         for (var module : List.of(new KillAuraModule(), new AutoMaceModule())) {
-            for (var setting : module.getSettings()) {
-                assertNotEquals("Sprint Reset", setting.getName());
-                if (setting instanceof MultiSelectSetting multi) {
-                    assertFalse(multi.getOptions().contains("Sprint Reset"));
-                }
-            }
+            var options = (MultiSelectSetting) module.getSettings().stream()
+                    .filter(s -> s.getName().equals("Options")).findFirst().orElseThrow();
+            assertTrue(options.isSelected("Sprint Reset"));
+            options.setSelectedValuesQuiet(List.of("Shield Break"));
+            assertEquals(Set.of("Shield Break"), options.get());
         }
-    }
-
-    @Test void legacyMaceOptionsDropResetAndKeepUnrelatedChoices() {
-        var options = (MultiSelectSetting) new AutoMaceModule().getSettings().stream()
-                .filter(s -> s.getName().equals("Options")).findFirst().orElseThrow();
-        options.setSelectedValuesQuiet(List.of("Sprint Reset", "Through Walls"));
-        assertEquals(Set.of("Through Walls"), options.get());
     }
 
     @Test void preservingMomentumIsOptIn() {

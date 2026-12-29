@@ -46,8 +46,8 @@ import java.util.Set;
 
 /**
  * Standalone Rage Combat module: after Wind Charge launch, equips Elytra, glides cleanly
- * toward the target, swaps to Chestplate + Mace at ~2.75m to smash (with optional
- * Shield Break), and re-equips Elytra at Wind Burst bounce apex.
+ * toward the target, swaps to Chestplate + Mace at ~2.75m to smash (with optional Shield Break
+ * & Sprint Reset), and re-equips Elytra at Wind Burst bounce apex.
  */
 public final class AutoMaceModule extends Module {
     public enum Phase {
@@ -61,24 +61,15 @@ public final class AutoMaceModule extends Module {
     private final ModeSetting mode = addSetting(new ModeSetting(
             "Mode",
             "Auto: SpearMace when carrying Spear + Mace else Elytra; SpearMace: full-auto Lunge dash + Mace smash; Elytra: Wind Charge + Elytra glide smash",
-            List.of("Auto", "SpearMace", "Elytra", "Mace Spam"),
+            List.of("Auto", "SpearMace", "Elytra"),
             "Auto"
     ));
-    private final NumberSetting rocketReserve = addSetting(new NumberSetting(
-            "Rocket Reserve", "Keep this many rockets unused", 0, 64, 1, 2, ""
-    ), () -> mode.is("Mace Spam"));
-    private final NumberSetting smashBonus = addSetting(new NumberSetting(
-            "Smash Bonus", "Required fall bonus before armor and enchantments", 6, 28, 1, 10, " HP"
-    ), () -> mode.is("Mace Spam"));
-    private final NumberSetting boostSpeed = addSetting(new NumberSetting(
-            "Boost Speed", "Skip a boost above this flight speed", 6, 40, 1, 22, " m/s"
-    ), () -> mode.is("Mace Spam"));
     private final BooleanSetting autoWind = addSetting(new BooleanSetting(
             "Auto Wind", "Automatically jump and throw a Wind Charge beneath you to start SpearMace aerial combos", true
-    ), () -> !mode.is("Elytra") && !mode.is("Mace Spam"));
+    ), () -> !mode.is("Elytra"));
     private final BooleanSetting spearDash = addSetting(new BooleanSetting(
             "Spear Dash", "Automatically charge Spear and fire Lunge dash toward the target before Mace smash", true
-    ), () -> !mode.is("Elytra") && !mode.is("Mace Spam"));
+    ), () -> !mode.is("Elytra"));
     private final BooleanSetting autoEat = addSetting(new BooleanSetting(
             "Auto Eat", "Automatically eat food when hunger drops low (keeps Spear Lunge dash active)", true
     ));
@@ -95,59 +86,14 @@ public final class AutoMaceModule extends Module {
     ));
     private final MultiSelectSetting options = addSetting(new MultiSelectSetting(
             "Options", "Configure combat & attack options",
-            List.of("Shield Break", "Through Walls"),
-            Set.of("Shield Break")
+            List.of("Shield Break", "Sprint Reset", "Through Walls"),
+            Set.of("Shield Break", "Sprint Reset")
     ));
     private final BooleanSetting workInGui = addSetting(new BooleanSetting(
             "Work In GUI", "Keep AutoMace active while non-text GUI/inventory screens are open", true
     ));
 
     private Phase phase = Phase.IDLE;
-    private int boostDelay;
-    private boolean climbing;
-    private boolean repeatMode;
-
-    static boolean readyToDrop(double altitude, double horizontalMiss, double bonus) {
-        return horizontalMiss <= 2.2 && fallBonus(altitude-2.0) >= bonus;
-    }
-
-    static double fallBonus(double blocks) {
-        if (!(blocks>1.5)) return 0;
-        return 4*Math.min(blocks,3)+2*Math.clamp(blocks-3,0,5)+Math.max(0,blocks-8);
-    }
-
-    static boolean canBoost(int rockets, int reserve, double speed, double limit, int delay) {
-        return rockets>reserve && speed<limit && delay<=0;
-    }
-
-    private int countRockets(LocalPlayer player) {
-        int count=player.getOffhandItem().is(Items.FIREWORK_ROCKET)?player.getOffhandItem().getCount():0;
-        Inventory inv=player.getInventory();
-        for(int i=0;i<36;i++) {
-            ItemStack stack=inv.getItem(i);
-            if(stack.is(Items.FIREWORK_ROCKET)) count+=stack.getCount();
-        }
-        return count;
-    }
-
-    private void boost(Minecraft mc, LocalPlayer player) {
-        if (!player.isFallFlying() || player.isUsingItem() || !canBoost(countRockets(player),
-                Math.round(rocketReserve.getFloat()),player.getDeltaMovement().length()*20,boostSpeed.get(),boostDelay)) return;
-        Inventory inv=player.getInventory();
-        int slot=inv.getSelectedSlot();
-        boolean offhand=player.getOffhandItem().is(Items.FIREWORK_ROCKET);
-        int rocket=offhand ? slot : ElytraArmorUtil.ensureHotbarItem(mc,player,Items.FIREWORK_ROCKET,slot);
-        if(rocket<0) return;
-        try {
-            inv.setSelectedSlot(rocket);
-            if(mc.gameMode.useItem(player,offhand?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND).consumesAction())
-                boostDelay=30;
-            else boostDelay=5;
-        } finally {
-            inv.setSelectedSlot(slot);
-        }
-    }
-
     private long armedUntilMs;
     private int savedElytraSlot = -1;
     private long bounceTick;
@@ -158,9 +104,6 @@ public final class AutoMaceModule extends Module {
     private boolean spearMaceActive;
     private int spearDashCdTicks;
     private int windLaunchCdTicks;
-    private int pendingWindThrowTicks;
-    private int windSlotRestoreSlot = -1;
-    private int windSlotRestoreDelayTicks;
     private int spearJumpCdTicks;
     private int spearSavedWeaponSlot = -1;
     private boolean dropSteerActive;
@@ -256,28 +199,15 @@ public final class AutoMaceModule extends Module {
 
     @Override
     protected void onDisable() {
-        restoreWindChargeSlot(lastPlayer);
         stopAutoEat(Minecraft.getInstance(), lastPlayer);
         resetState();
         lastPlayer = null;
         lastLevel = null;
     }
 
-    private void restoreWindChargeSlot(LocalPlayer player) {
-        if (player != null && windSlotRestoreSlot >= 0 && windSlotRestoreSlot < 9) {
-            Inventory inv = player.getInventory();
-            if (inv.getSelectedSlot() != windSlotRestoreSlot && inv.getSelectedItem().is(Items.WIND_CHARGE)) {
-                inv.setSelectedSlot(windSlotRestoreSlot);
-            }
-        }
-        windSlotRestoreSlot = -1;
-        windSlotRestoreDelayTicks = 0;
-    }
-
     private void resetState() {
         phase = Phase.IDLE;
         armedUntilMs = 0L;
-        climbing=false;
         savedElytraSlot = -1;
         bounceTick = 0L;
         bouncePeakSeen = false;
@@ -289,9 +219,6 @@ public final class AutoMaceModule extends Module {
         spearMaceActive = false;
         spearDashCdTicks = 0;
         windLaunchCdTicks = 0;
-        pendingWindThrowTicks = 0;
-        windSlotRestoreSlot = -1;
-        windSlotRestoreDelayTicks = 0;
         spearJumpCdTicks = 0;
         spearSavedWeaponSlot = -1;
         autoEating = false;
@@ -482,17 +409,10 @@ public final class AutoMaceModule extends Module {
         if (player != lastPlayer || level != lastLevel) {
             stopAutoEat(mc, lastPlayer);
             resetState();
-            boostDelay=0;
             lastPlayer = player;
             lastLevel = level;
         }
-        if (repeatMode!=mode.is("Mace Spam")) {
-            stopAutoEat(mc,player);
-            resetState();
-            repeatMode=mode.is("Mace Spam");
-        }
         tickCounter++;
-        if(boostDelay>0) boostDelay--;
         if (elytraPacketCd > 0) {
             elytraPacketCd--;
         }
@@ -501,16 +421,6 @@ public final class AutoMaceModule extends Module {
         }
         if (windLaunchCdTicks > 0) {
             windLaunchCdTicks--;
-        }
-        if (windSlotRestoreDelayTicks > 0) {
-            windSlotRestoreDelayTicks--;
-            if (windSlotRestoreDelayTicks == 0 && windSlotRestoreSlot >= 0) {
-                Inventory inv = player.getInventory();
-                if (inv.getSelectedSlot() != windSlotRestoreSlot && inv.getSelectedItem().is(Items.WIND_CHARGE)) {
-                    inv.setSelectedSlot(windSlotRestoreSlot);
-                }
-                windSlotRestoreSlot = -1;
-            }
         }
         if (spearJumpCdTicks > 0) {
             spearJumpCdTicks--;
@@ -551,21 +461,6 @@ public final class AutoMaceModule extends Module {
 
         switch (phase) {
             case IDLE -> {
-                if(repeatMode && !player.isInWater() && ElytraArmorUtil.hasUsableElytra(player.getInventory(),player)
-                        && ElytraArmorUtil.findAnyItem(player.getInventory(), Items.MACE)>=0) {
-                    LivingEntity candidate=findBestTarget(player,level,targetRange.get());
-                    if(candidate!=null && (player.isFallFlying() || (boostDelay==0 && countRockets(player)>rocketReserve.get()))) {
-                        activeTarget=candidate;
-                        climbing=fallBonus(player.getY()-candidate.getY()-2.5)<smashBonus.get();
-                        if(player.onGround()) {
-                            ElytraArmorUtil.equipElytra(mc,player,savedElytraSlot);
-                            player.jumpFromGround();
-                        }
-                        phase=Phase.LAUNCH_WAIT;
-                        armedUntilMs=System.currentTimeMillis()+1500;
-                        return;
-                    }
-                }
                 flightActive = false;
                 activeTarget = null;
                 relaxSilentRotation(player, mc);
@@ -578,7 +473,7 @@ public final class AutoMaceModule extends Module {
                 }
                 Vec3 vel = player.getDeltaMovement();
                 double gc = measureGroundClearance(level, player.getX(), player.getY(), player.getZ());
-                if (!player.onGround() && vel.y <= 0.22 && (gc >= 1.5 || repeatMode && vel.y<=0)
+                if (!player.onGround() && vel.y <= 0.22 && gc >= 1.5
                         && ElytraArmorUtil.hasUsableElytra(player.getInventory(), player)) {
                     if (!ElytraArmorUtil.isWearingElytra(player)) {
                         ElytraArmorUtil.equipElytra(mc, player, savedElytraSlot);
@@ -627,34 +522,6 @@ public final class AutoMaceModule extends Module {
                     tVel = target.getDeltaMovement();
                 }
                 float[] glideAngles = computeAutoMaceGlideAngles(eye, vel, target.position(), tVel, target.getBbHeight());
-                if (repeatMode) {
-                    // Rockets use the player's actual look vector throughout their burn.
-                    // Estimate lateral drift over the next few ticks before folding the wings.
-                    Vec3 delta=target.position().subtract(player.position());
-                    double miss=Math.hypot(delta.x-vel.x*5,delta.z-vel.z*5);
-                    double rise=-delta.y;
-                    if (readyToDrop(rise,miss,smashBonus.get())) {
-                        phase=Phase.DROP_SMASH;
-                        runDropSmash(mc,player,level);
-                        return;
-                    }
-                    double horizontal=Math.hypot(delta.x,delta.z);
-                    if (climbing && fallBonus(rise-3)>=smashBonus.get()) climbing=false;
-                    if (!climbing && vel.y<0 && fallBonus(rise-1)<smashBonus.get()
-                            && boostDelay==0 && countRockets(player)>rocketReserve.get()) climbing=true;
-                    if (climbing && countRockets(player)<=rocketReserve.get() && vel.y<=0 && boostDelay==0)
-                        climbing=false;
-                    if (climbing) glideAngles[1]=(float)(-90+Math.min(52,horizontal*2.6));
-                    else if (horizontal>3 && rise>4) glideAngles[1]=Math.min(25,glideAngles[1]);
-                    silentYaw=glideAngles[0];
-                    silentPitch=glideAngles[1];
-                    player.setYRot(silentYaw);
-                    player.setXRot(silentPitch);
-                    flightActive=true;
-                    silentActive=false;
-                    if(climbing) boost(mc,player);
-                    return;
-                }
                 double sens = mc.options != null ? mc.options.sensitivity().get() : 0.5;
                 float curY = silentActive ? silentYaw : player.getYRot();
                 float curP = silentActive ? silentPitch : player.getXRot();
@@ -687,11 +554,6 @@ public final class AutoMaceModule extends Module {
                     bouncePeakSeen = true;
                 }
                 double gc = measureGroundClearance(level, player.getX(), player.getY(), player.getZ());
-                if (repeatMode && !player.onGround() && vel.y<=0 && activeTarget!=null
-                        && fallBonus(player.getY()-activeTarget.getY()-1)>=smashBonus.get()) {
-                    phase=Phase.DROP_SMASH;
-                    return;
-                }
                 if (shouldReEquipElytraAtApex(player.onGround(), vel.y, gc, since, bouncePeakSeen)) {
                     ElytraArmorUtil.equipElytra(mc, player, savedElytraSlot);
                     if (!player.isInWater() && ElytraArmorUtil.isWearingElytra(player) && elytraPacketCd == 0) {
@@ -703,7 +565,6 @@ public final class AutoMaceModule extends Module {
                         }
                         player.tryToStartFallFlying();
                     }
-                    climbing=repeatMode;
                     phase = Phase.GLIDE_APPROACH;
                     return;
                 }
@@ -725,7 +586,6 @@ public final class AutoMaceModule extends Module {
 
         if (ElytraArmorUtil.isWearingElytra(player)) {
             int slot = ElytraArmorUtil.equipChestplate(mc, player);
-            if (repeatMode && slot<0) slot=ElytraArmorUtil.unequipElytra(mc,player);
             if (slot >= 0) {
                 savedElytraSlot = slot;
             }
@@ -751,20 +611,8 @@ public final class AutoMaceModule extends Module {
         silentPitch = next[1];
 
         double boxDist = TriggerBotModule.distanceToBox(eye, target.getBoundingBox());
-        double reach = repeatMode ? player.entityInteractionRange() : Math.max(3.05, player.entityInteractionRange());
-        if (repeatMode) {
-            silentActive=false;
-            player.setYRot(next[0]);
-            player.setXRot(next[1]);
-            Vec3 delta=target.position().subtract(player.position()).subtract(player.getDeltaMovement().scale(6));
-            if(delta.horizontalDistance()>.3) {
-                float[] steer=ElytraTargetModule.computeDropSteerVector(delta.x,delta.z,player.getYRot());
-                dropMoveX=steer[0]; dropMoveZ=steer[1]; dropSteerActive=true;
-            }
-        }
+        double reach = Math.max(3.05, player.entityInteractionRange());
         if (boxDist <= reach) {
-            if(repeatMode && (player.getDeltaMovement().y>=0 || fallBonus(player.fallDistance)<smashBonus.get()
-                    || player.getAttackStrengthScale(.5f)<.9f || !player.hasLineOfSight(target))) return;
             Inventory inv = player.getInventory();
             int prevSlot = inv.getSelectedSlot();
             int maceSlot = ElytraArmorUtil.ensureHotbarItem(mc, player, Items.MACE, prevSlot);
@@ -773,10 +621,7 @@ public final class AutoMaceModule extends Module {
                     inv.setSelectedSlot(maceSlot);
                 }
                 try {
-                    if (repeatMode) {
-                        mc.gameMode.attack(player,target);
-                        player.swing(InteractionHand.MAIN_HAND,inv.getSelectedItem().getAttackAnimation(),false);
-                    } else executeSmashAttack(mc, player, target, inv.getSelectedItem());
+                    executeSmashAttack(mc, player, target, inv.getSelectedItem());
                 } finally {
                     if (inv.getSelectedSlot() != prevSlot) {
                         inv.setSelectedSlot(prevSlot);
@@ -804,6 +649,15 @@ public final class AutoMaceModule extends Module {
             if (axeSwap != null) {
                 held = player.getInventory().getSelectedItem();
             }
+        }
+
+        if (options.isSelected("Sprint Reset") && player.isSprinting()) {
+            if (player.connection != null) {
+                player.connection.send(new ServerboundPlayerCommandPacket(
+                        player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING
+                ));
+            }
+            player.setSprinting(false);
         }
 
         try {
@@ -927,7 +781,6 @@ public final class AutoMaceModule extends Module {
         if (target == null) {
             spearMaceActive = false;
             flightActive = false;
-            pendingWindThrowTicks = 0;
             clearDropSteer();
             relaxSilentRotation(player, mc);
             return true;
@@ -936,11 +789,6 @@ public final class AutoMaceModule extends Module {
         spearMaceActive = true;
         flightActive = false;
         phase = Phase.IDLE;
-
-        // Keep the wind charge selected briefly after throwing before swapping back to a weapon.
-        if (windSlotRestoreDelayTicks > 0) {
-            return true;
-        }
 
         double horizDist = Math.hypot(target.getX() - player.getX(), target.getZ() - player.getZ());
         if (ElytraArmorUtil.isWearingElytra(player)
@@ -956,18 +804,7 @@ public final class AutoMaceModule extends Module {
             player.stopFallFlying();
         }
 
-        // B. Full-auto Wind Charge launch beneath player when grounded.
-        // Rotate silently one tick before throwing so the server sees the same look
-        // rotation in the preceding movement packet as in the UseItem packet.
-        if (pendingWindThrowTicks > 0) {
-            silentActive = true;
-            silentPitch = 88.5f;
-            pendingWindThrowTicks--;
-            if (pendingWindThrowTicks == 0 && fireWindChargeAtFeet(mc, player, inv)) {
-                windLaunchCdTicks = 22;
-            }
-            return true;
-        }
+        // B. Full-auto Wind Charge launch beneath player when grounded
         boolean hasWind = player.getOffhandItem().is(Items.WIND_CHARGE)
                 || ElytraArmorUtil.findAnyItem(inv, Items.WIND_CHARGE) >= 0;
         if (shouldAutoWindLaunch(autoWind.get(), player.onGround(), player.isInWater(),
@@ -977,8 +814,11 @@ public final class AutoMaceModule extends Module {
             silentActive = true;
             silentYaw = player.getYRot();
             silentPitch = 88.5f;
-            pendingWindThrowTicks = 1;
-            return true;
+            if (fireWindChargeAtFeet(mc, player, inv)) {
+                windLaunchCdTicks = 22;
+                equipBestSpear(mc, player, inv);
+                return true;
+            }
         }
 
         // C. Priority Mace Smash whenever airborne & falling into attack reach
@@ -1079,21 +919,22 @@ public final class AutoMaceModule extends Module {
         if (windSlot < 0) {
             return false;
         }
-        boolean swapped = windSlot != prevSlot;
-        if (swapped) {
+        if (windSlot != prevSlot) {
             inv.setSelectedSlot(windSlot);
         }
         boolean[] used = {false};
-        withSilentPacketRotation(player, () -> {
-            var res = mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
-            if (res.consumesAction()) {
-                used[0] = true;
+        try {
+            withSilentPacketRotation(player, () -> {
+                var res = mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+                if (res.consumesAction()) {
+                    used[0] = true;
+                }
+            });
+        } finally {
+            if (inv.getSelectedSlot() != prevSlot) {
+                inv.setSelectedSlot(prevSlot);
             }
-        });
-        if (swapped) {
-            windSlotRestoreSlot = prevSlot;
         }
-        windSlotRestoreDelayTicks = 2;
         return used[0];
     }
 

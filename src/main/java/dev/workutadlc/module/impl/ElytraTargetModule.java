@@ -25,8 +25,6 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
@@ -49,7 +47,6 @@ import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -146,29 +143,6 @@ public final class ElytraTargetModule extends Module {
     private final NumberSetting targetRange = addSetting(new NumberSetting(
             "Target Range", "Maximum pursuit target search range", 12.0, 96.0, 2.0, 48.0, "m"
     ));
-    private final BooleanSetting elytraLag = addSetting(new BooleanSetting(
-            "Elytra Lag",
-            "Enable QuickClient pursuit/перегон flight steering around grounded targets",
-            true
-    ));
-    private final NumberSetting lagDistance = addSetting(new NumberSetting(
-            "Lag Distance", "QuickClient attack/leave distance threshold for pursuit geometry", 3.0, 15.0, 0.5, 7.0, "m"
-    ), elytraLag::get);
-    private final BooleanSetting elytraPursuit = addSetting(new BooleanSetting(
-            "Elytra Pursuit", "Score safe points behind/around the target using velocity and rotation", true
-    ), elytraLag::get);
-    private final ModeSetting predictMode = addSetting(new ModeSetting(
-            "Predict Mode", "Pursuit target lead source", List.of("From Rotation", "From Speed"), "From Speed"
-    ), () -> elytraLag.get() && elytraPursuit.get());
-    private final NumberSetting predictBps = addSetting(new NumberSetting(
-            "Predict BPS", "Blocks per second cap used by pursuit prediction", 5.0, 30.0, 1.0, 15.0, "bps"
-    ), () -> elytraLag.get() && elytraPursuit.get());
-    private final NumberSetting predictStrength = addSetting(new NumberSetting(
-            "Predict Strength", "Pursuit prediction strength", 0.0, 10.0, 0.5, 3.0, ""
-    ), () -> elytraLag.get() && elytraPursuit.get());
-    private final ModeSetting pursuitMode = addSetting(new ModeSetting(
-            "Pursuit Mode", "QuickClient перегон aggression profile", List.of("Legit", "Half Rage", "Full Rage"), "Legit"
-    ), () -> elytraLag.get() && elytraPursuit.get());
     private final MultiSelectSetting options = addSetting(new MultiSelectSetting(
             "Options", "Configure flight safety, targets & visual overlays",
             List.of("Defend Evasion", "Anti-Wall Safe", "Only Players", "Pause On Use", "Render"),
@@ -199,7 +173,6 @@ public final class ElytraTargetModule extends Module {
     private int savedElytraSlot = -1;
     private int evadeTicks;
     private int evadeSide = 1;
-    private int pursuitSide = 1;
     private int avoidSide = 1;
     private int avoidHoldTicks;
     private double orbitAngleRad;
@@ -394,8 +367,6 @@ public final class ElytraTargetModule extends Module {
         groundJumpCdTicks = 0;
         savedElytraSlot = -1;
         evadeTicks = 0;
-        evadeSide = 1;
-        pursuitSide = 1;
         avoidSide = 1;
         avoidHoldTicks = 0;
         totemPopPhase = TotemPopPhase.CLIMB;
@@ -881,7 +852,6 @@ public final class ElytraTargetModule extends Module {
     }
 
     public void onAttack(Player player, Entity target) {
-        pursuitSide = -pursuitSide;
         if (!isEnabled() || !options.isSelected("Defend Evasion") || !activeCombat || player == null
                 || target != activeTarget || !player.isFallFlying()
                 || !(target instanceof LivingEntity lv) || !lv.isFallFlying()) {
@@ -956,220 +926,6 @@ public final class ElytraTargetModule extends Module {
         return curPos
                 .add(vel.scale(lead))
                 .add(acc.scale(0.5 * lead * lead * 0.40));
-    }
-
-    /**
-     * QuickClient pursuit prediction: optional lead along target velocity and target look direction.
-     */
-    public static Vec3 predictPursuitTarget(
-            Vec3 targetPos, Vec3 targetVel, Vec3 targetLook, String predictMode,
-            double predictBps, double predictStrength
-    ) {
-        if (targetPos == null) {
-            return Vec3.ZERO;
-        }
-        Vec3 vel = targetVel != null ? targetVel : Vec3.ZERO;
-        double speed = Math.hypot(vel.x, vel.z);
-        double strength = Math.max(0.0, predictStrength);
-        double bps = Math.max(5.0, predictBps);
-        if ("From Rotation".equals(predictMode)) {
-            Vec3 look = targetLook != null ? new Vec3(targetLook.x, 0.0, targetLook.z) : Vec3.ZERO;
-            double lead = strength * 0.25;
-            Vec3 result = targetPos.add(vel.scale(lead));
-            if (look.lengthSqr() > 1.0E-6) {
-                double lookLead = Math.min(bps / 20.0, speed) * lead;
-                result = result.add(look.normalize().scale(lookLead));
-            }
-            return result;
-        }
-        double ratio = Math.min(1.5, speed * 20.0 / bps);
-        double lead = Math.max(0.0, strength * 0.35 * ratio);
-        return targetPos.add(vel.scale(lead));
-    }
-
-    /**
-     * Scores obstacle-safe pursuit points behind and around the target (QuickClient method05303/05305).
-     */
-    public static Vec3 computePursuitPoint(
-            ClientLevel level, LocalPlayer player, Vec3 targetEye, Vec3 targetVel, Vec3 targetLook,
-            Vec3 playerEye, Vec3 playerVel, float curYaw, float curPitch,
-            double lagDistance, String pursuitMode, int side
-    ) {
-        if (targetEye == null || playerEye == null) {
-            return null;
-        }
-        Vec3 dir = new Vec3(
-                targetVel != null ? targetVel.x : 0.0,
-                0.0,
-                targetVel != null ? targetVel.z : 0.0
-        );
-        if (dir.lengthSqr() < 1.0E-4 && targetLook != null) {
-            dir = new Vec3(targetLook.x, 0.0, targetLook.z);
-        }
-        if (dir.lengthSqr() < 1.0E-4) {
-            Vec3 towardPlayer = playerEye.subtract(targetEye);
-            dir = new Vec3(towardPlayer.x, 0.0, towardPlayer.z);
-        }
-        dir = dir.lengthSqr() < 1.0E-4 ? new Vec3(0.0, 0.0, 1.0) : dir.normalize().reverse();
-        Vec3 perp = new Vec3(-dir.z, 0.0, dir.x);
-        perp = perp.lengthSqr() < 1.0E-4 ? new Vec3(1.0, 0.0, 0.0) : perp.normalize();
-        double modeScale = "Full Rage".equals(pursuitMode) ? 0.82 : ("Half Rage".equals(pursuitMode) ? 1.0 : 1.15);
-        double base = Math.max(5.0, lagDistance) * modeScale;
-        List<Vec3> offsets = new java.util.ArrayList<>();
-        for (double distance : new double[]{base, base + 2.5, base + 5.0}) {
-            double vertical = Math.clamp(distance * 0.3, -1.5, 1.5);
-            Vec3 forward = dir.scale(distance);
-            Vec3 sideways = perp.scale(distance);
-            offsets.add(forward.add(0.0, vertical, 0.0));
-            offsets.add(forward.add(perp.scale(distance * 0.5)).add(0.0, vertical, 0.0));
-            offsets.add(forward.subtract(perp.scale(distance * 0.5)).add(0.0, vertical, 0.0));
-            offsets.add(sideways.add(0.0, vertical, 0.0));
-            offsets.add(sideways.reverse().add(0.0, vertical, 0.0));
-        }
-        Vec3 preferred = null;
-        Vec3 other = null;
-        double preferredScore = Double.NEGATIVE_INFINITY;
-        double otherScore = Double.NEGATIVE_INFINITY;
-        for (Vec3 offset : offsets) {
-            double horizontal = Math.hypot(offset.x, offset.z);
-            if (horizontal < 1.0) {
-                continue;
-            }
-            Vec3 point = targetEye.add(offset);
-            if (!isSafePursuitPoint(level, player, point, playerEye)
-                    || !isPursuitPathSafe(level, player, playerEye, point)) {
-                continue;
-            }
-            double angle = pursuitAngleDistance(playerEye, point, curYaw, curPitch);
-            double verticalRatio = Math.max(0.0, offset.y) / Math.max(0.5, horizontal);
-            double verticalPenalty = Math.max(0.0, verticalRatio - 0.3) * 6.0;
-            double align = Math.max(0.0, (offset.x * dir.x + offset.z * dir.z) / horizontal);
-            double score = -angle + align * 6.0 + horizontal * 0.2 - verticalPenalty;
-            double lateral = offset.x * perp.x + offset.z * perp.z;
-            if (lateral * side > 0.0) {
-                if (score > preferredScore) {
-                    preferredScore = score;
-                    preferred = point;
-                }
-            } else if (score > otherScore) {
-                otherScore = score;
-                other = point;
-            }
-        }
-        return preferred != null ? preferred : other;
-    }
-
-    private static double pursuitAngleDistance(Vec3 eye, Vec3 point, float curYaw, float curPitch) {
-        Vec3 delta = point.subtract(eye);
-        double horizontal = Math.hypot(delta.x, delta.z);
-        float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
-        float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, horizontal));
-        return Math.abs(Mth.wrapDegrees(yaw - curYaw)) + Math.abs(pitch - curPitch);
-    }
-
-    private static boolean isSafePursuitPoint(
-            ClientLevel level, LocalPlayer player, Vec3 point, Vec3 playerEye
-    ) {
-        if (level == null || player == null || point == null || playerEye == null) {
-            return true;
-        }
-        Vec3 movement = point.subtract(playerEye);
-        AABB box = player.getBoundingBox().move(movement).inflate(0.3);
-        if (!level.noCollision(player, box) || level.containsAnyLiquid(box)) {
-            return false;
-        }
-        BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
-        BlockPos max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
-        if (Math.abs(max.getX() - min.getX()) > 8 || Math.abs(max.getY() - min.getY()) > 8
-                || Math.abs(max.getZ() - min.getZ()) > 8) {
-            return true;
-        }
-        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-            BlockState state = level.getBlockState(pos);
-            if (state.isAir()) {
-                continue;
-            }
-            if (state.is(BlockTags.LEAVES)) {
-                return false;
-            }
-            String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-            if (path.contains("glass")) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean isPursuitPathSafe(
-            ClientLevel level, LocalPlayer player, Vec3 from, Vec3 to
-    ) {
-        if (level == null || player == null || from == null || to == null) {
-            return true;
-        }
-        double distance = from.distanceTo(to);
-        int steps = Math.max(2, (int) Math.ceil(distance / 0.4));
-        for (int i = 1; i <= steps; i++) {
-            Vec3 sample = from.add(to.subtract(from).scale((double) i / steps));
-            if (!isSafePursuitPoint(level, player, sample, from)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Combat-optimal flight point:
-     * - Mace drop: climb directly above the target to the lethal fall altitude, then dive onto chest.
-     * - Spear double-pop setup: approach target chest/upper torso directly with lead.
-     * - Fallback: direct intercept toward target center.
-     */
-    public static Vec3 computeCombatAimPoint(
-            Vec3 playerEye, Vec3 playerVel, Vec3 targetPos, double targetHeight, Vec3 targetVel,
-            boolean useMaceDrop, boolean hasSpear, boolean spearCombo,
-            double requiredFall, double climbAlt, double maxLeadDistance
-    ) {
-        if (targetPos == null) {
-            return Vec3.ZERO;
-        }
-        Vec3 vel = targetVel != null ? targetVel : Vec3.ZERO;
-        double eyeY = playerEye != null ? playerEye.y : targetPos.y + 1.62;
-        double playerY = eyeY - 1.62;
-        double curHeightAbove = playerY - targetPos.y;
-        double horizDist = playerEye != null
-                ? Math.hypot(targetPos.x - playerEye.x, targetPos.z - playerEye.z)
-                : 0.0;
-        if (useMaceDrop) {
-            if (shouldStartStraightDive(curHeightAbove, climbAlt, horizDist)) {
-                double diveLead = Mth.clamp(horizDist / 3.0, 0.0, 1.5);
-                Vec3 base = applyLeadLimit(targetPos, vel.scale(diveLead), maxLeadDistance);
-                return base.add(0.0, targetHeight * 0.5, 0.0);
-            }
-            double verticalRate = playerVel != null ? Math.max(0.25, playerVel.y * 0.5 + 0.75) : 0.75;
-            double climbTicks = Math.max(0.0, climbAlt - curHeightAbove) / verticalRate;
-            double leadTicks = Mth.clamp(climbTicks * 0.55, 0.0, 8.0);
-            Vec3 base = applyLeadLimit(targetPos, vel.scale(leadTicks), maxLeadDistance);
-            return new Vec3(base.x, targetPos.y + climbAlt, base.z);
-        }
-        double leadTicks = playerEye != null
-                ? Mth.clamp(playerEye.distanceTo(targetPos) / 12.0, 0.0, 1.5)
-                : 0.5;
-        Vec3 base = applyLeadLimit(targetPos, vel.scale(leadTicks), maxLeadDistance);
-        double aimHeight = hasSpear && spearCombo ? targetHeight * 0.72 + 0.35 : targetHeight * 0.6;
-        return base.add(0.0, aimHeight, 0.0);
-    }
-
-    private static Vec3 applyLeadLimit(Vec3 targetPos, Vec3 leadOffset, double maxLeadDistance) {
-        if (leadOffset == null || leadOffset.lengthSqr() < 1.0E-8) {
-            return targetPos;
-        }
-        if (maxLeadDistance <= 0.0) {
-            return targetPos;
-        }
-        double leadLen = leadOffset.length();
-        if (leadLen > maxLeadDistance) {
-            return targetPos.add(leadOffset.scale(maxLeadDistance / leadLen));
-        }
-        return targetPos.add(leadOffset);
     }
 
     /**
@@ -1634,69 +1390,13 @@ public final class ElytraTargetModule extends Module {
             passResetTicks = 5;
         }
         boolean hasMace = ElytraArmorUtil.findAnyItem(inv, Items.MACE) >= 0;
-        boolean hasSpear = hasAnySpear(inv, player);
-        boolean targetGrounded = !target.isFallFlying();
-        TrackHistory flightHist = histories.get(target.getId());
-        Vec3 targetVel = flightHist != null ? flightHist.velocity : target.getDeltaMovement();
-        boolean combatFlight = targetGrounded
-                && ((hasMace && maceTotemPop.get()) || (hasSpear && spearCombo.get()));
-        float tgtYaw;
-        float tgtPitch;
-        if (evadeTicks > 0) {
-            float[] angles = computeFlightAngles(
-                    flightMode.get(), player.getEyePosition(), pvel, resolvedPos,
-                    target.getBbHeight(), dist, true, evadeSide, orbitAngleRad,
-                    target.isFallFlying(), kaRange, hasMace && maceTotemPop.get()
-            );
-            tgtYaw = angles[0];
-            tgtPitch = angles[1];
-        } else if (combatFlight) {
-            TotemMaceCandidate bestMace = hasMace ? findBestMaceSlotAndStats(inv, target, player) : null;
-            boolean useMaceDrop = bestMace != null && maceTotemPop.get();
-            double requiredFall = 0.0;
-            double climbAlt = 0.0;
-            if (useMaceDrop) {
-                double ceiling = computeCeilingAboveTarget(
-                        level, target.getX(), target.getY(), target.getZ(), totemMaxHeight.get() + 4.0
-                );
-                climbAlt = computeDoublePopClimbAltitude(
-                        bestMace.requiredFall(), spearCombo.get(), hasSpear,
-                        getBestSpearDelayTicks(inv, player), totemMaxHeight.get(), ceiling
-                );
-                requiredFall = bestMace.requiredFall();
-                lastTotemRequiredFall = requiredFall;
-                lastTotemDropAltitude = climbAlt;
-            }
-            double modeScale = "Full Rage".equals(pursuitMode.get()) ? 1.25
-                    : ("Half Rage".equals(pursuitMode.get()) ? 1.0 : 0.8);
-            double maxLead = elytraLag.get() && elytraPursuit.get()
-                    ? lagDistance.get() * modeScale
-                    : 0.0;
-            Vec3 combatAim = computeCombatAimPoint(
-                    player.getEyePosition(), pvel, resolvedPos, target.getBbHeight(), targetVel,
-                    useMaceDrop, hasSpear, spearCombo.get(), requiredFall, climbAlt, maxLead
-            );
-            double zeroLead = useMaceDrop && player.getY() < target.getY() + climbAlt - 1.0 ? 1.0 : 1.6;
-            float[] combatAngles = computeVelocityPursuitAngles(
-                    player.getEyePosition(), pvel, combatAim,
-                    player.getEyePosition().distanceTo(combatAim), zeroLead
-            );
-            tgtYaw = combatAngles[0];
-            tgtPitch = combatAngles[1];
-            boolean collided = player.horizontalCollision
-                    || !level.noCollision(player, player.getBoundingBox().inflate(0.02));
-            if (collided && fireworkCdTicks == 0 && !hasActiveBoostRocket(player)) {
-                tryFireBoostRocket(mc, player, 10);
-            }
-        } else {
-            float[] angles = computeFlightAngles(
-                    flightMode.get(), player.getEyePosition(), pvel, resolvedPos,
-                    target.getBbHeight(), dist, false, evadeSide, orbitAngleRad,
-                    target.isFallFlying(), kaRange, hasMace && maceTotemPop.get()
-            );
-            tgtYaw = angles[0];
-            tgtPitch = angles[1];
-        }
+        float[] angles = computeFlightAngles(
+                flightMode.get(), player.getEyePosition(), pvel, resolvedPos,
+                target.getBbHeight(), dist, evadeTicks > 0, evadeSide, orbitAngleRad,
+                target.isFallFlying(), kaRange, hasMace && maceTotemPop.get()
+        );
+        float tgtYaw = angles[0];
+        float tgtPitch = angles[1];
         if (passResetTicks > 0 && !target.isFallFlying() && dist < 7.5 && evadeTicks == 0) {
             tgtYaw = silentActive ? silentYaw : player.getYRot();
             tgtPitch = -16.0f;

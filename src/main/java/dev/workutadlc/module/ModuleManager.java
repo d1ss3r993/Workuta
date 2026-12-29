@@ -5,11 +5,9 @@ import dev.workutadlc.event.PlayerSync;
 import dev.workutadlc.module.impl.ElytraBoosterModule;
 import dev.workutadlc.module.impl.NoWebModule;
 import dev.workutadlc.module.impl.PulseEmuModule;
-import dev.workutadlc.module.impl.TargetPearlModule;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import dev.workutadlc.module.impl.AimAssistModule;
-import dev.workutadlc.module.impl.AimBotModule;
 import dev.workutadlc.module.impl.AirStuckModule;
 import dev.workutadlc.module.impl.AmbienceModule;
 import dev.workutadlc.module.impl.AntiAfkModule;
@@ -104,7 +102,6 @@ import dev.workutadlc.module.impl.TriggerBotModule;
 import dev.workutadlc.module.impl.VelocityModule;
 import dev.workutadlc.module.impl.ViewModelModule;
 import dev.workutadlc.module.impl.WaterSpeedModule;
-import dev.workutadlc.module.impl.WebTrapModule;
 import dev.workutadlc.module.impl.WingsModule;
 import dev.workutadlc.module.impl.WorldParticlesModule;
 import dev.workutadlc.module.impl.ZoomModule;
@@ -141,8 +138,6 @@ public final class ModuleManager {
     private boolean wasManualDuel;
 
     private AimAssistModule aimAssist;
-    private AimBotModule aimBot;
-    private WebTrapModule webTrap;
     private TriggerBotModule triggerBot;
     private MaceHelperModule maceHelper;
     private AutoTotemModule autoTotem;
@@ -164,7 +159,6 @@ public final class ModuleManager {
     private AirStuckModule airStuck;
     private ElytraBoosterModule elytraBooster;
     private NoWebModule noWeb;
-    private TargetPearlModule targetPearl;
     private PulseEmuModule pulseEmu;
     private ScaffoldModule scaffold;
     private SafeWalkModule safeWalk;
@@ -270,8 +264,6 @@ public final class ModuleManager {
 
         // Combat (14)
         aimAssist = register(new AimAssistModule());
-        aimBot = register(new AimBotModule());
-        webTrap = register(new WebTrapModule());
         triggerBot = register(new TriggerBotModule());
         maceHelper = register(new MaceHelperModule());
         autoTotem = register(new AutoTotemModule());
@@ -361,7 +353,6 @@ public final class ModuleManager {
         fastBreak = register(new FastBreakModule());
         blink = register(new BlinkModule());
         invCleaner = register(new InvCleanerModule());
-        targetPearl = register(new TargetPearlModule());
         pulseEmu = register(new PulseEmuModule());
 
         // Misc (19)
@@ -485,9 +476,7 @@ public final class ModuleManager {
     public AimAssistModule getAimAssist() { return aimAssist; }
     public TriggerBotModule getTriggerBot() { return triggerBot; }
 
-    public AimBotModule getAimBot() { return aimBot; }
 
-    public WebTrapModule getWebTrap() { return webTrap; }
 
     public DragonFlyModule getDragonFly() { return dragonFly; }
     public MaceHelperModule getMaceHelper() { return maceHelper; }
@@ -510,7 +499,6 @@ public final class ModuleManager {
     public AirStuckModule getAirStuck() { return airStuck; }
     public ElytraBoosterModule getElytraBooster() { return elytraBooster; }
     public NoWebModule getNoWeb() { return noWeb; }
-    public TargetPearlModule getTargetPearl() { return targetPearl; }
     public PulseEmuModule getPulseEmu() { return pulseEmu; }
     public ScaffoldModule getScaffold() { return scaffold; }
     public SafeWalkModule getSafeWalk() { return safeWalk; }

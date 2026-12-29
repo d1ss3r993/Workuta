@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class NeuroProfileTest {
     @Test void profileEditsPreservePresetsAndVisibility() {
         var aura = new KillAuraModule();
+        aura.getRotationSetting().setValueQuiet("Neuro");
         var settings = aura.neuroSettings();
         assertSame(NeuroProfile.BALANCED, settings.profile());
         settings.style.setValueQuiet("Sharp");
