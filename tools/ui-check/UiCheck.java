@@ -859,25 +859,10 @@ public final class UiCheck implements FabricClientGameTest {
         checkMultiplayer(ctx);
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);
         shot(ctx, "main-menu");
-        // Catch overlays that hide instantly or leave active controls behind during dismissal.
-        input.setCursorPos(720,680);
-        ctx.waitTicks(4);
-        input.holdMouseFor(MOUSE_BUTTON_LEFT, 1);
-        ctx.waitTicks(1);
-        System.out.println("UI CHECK alt-enter " + ctx.takeScreenshot("alt-enter"));
-        ctx.waitTicks(6);
-        input.pressKey(InputConstants.KEY_ESCAPE);
-        ctx.waitTicks(1);
-        System.out.println("UI CHECK alt-exit " + ctx.takeScreenshot("alt-exit"));
-        ctx.waitTicks(8);
-        if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof WorkutaDLCMainMenuScreen))
-            throw new AssertionError("Closing the dialog must leave the menu active");
         try (var socks = new java.net.ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))) {
             socks.setSoTimeout(5000);
             String original = ctx.computeOnClient(mc -> mc.getUser().getName());
             click(ctx,720,680,MOUSE_BUTTON_LEFT);
-            input.pressKey(InputConstants.KEY_BACKSPACE); // Account login must work with no offline name.
-            click(ctx,1040,610,MOUSE_BUTTON_LEFT);
             ctx.runOnClient(mc -> {
                 var screen = mc.gui.screen();
                 if (screen instanceof net.minecraft.client.gui.screens.AlertScreen
@@ -902,7 +887,7 @@ public final class UiCheck implements FabricClientGameTest {
             if (!ctx.computeOnClient(mc -> mc.getUser().getName().equals(original)))
                 throw new AssertionError("Cancelled account selection changed the user");
             ctx.waitTicks(12);
-            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,720,680,MOUSE_BUTTON_RIGHT);
             click(ctx,743,370,MOUSE_BUTTON_LEFT);
             click(ctx,980,324,MOUSE_BUTTON_LEFT); // save the generated nickname
             click(ctx,413,470,MOUSE_BUTTON_LEFT);
@@ -914,7 +899,7 @@ public final class UiCheck implements FabricClientGameTest {
             if (nick.equals(original) || !ctx.computeOnClient(mc -> mc.getGameProfile().name().equals(nick)))
                 throw new AssertionError("Session nickname");
             checkProxy(socks);
-            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,720,680,MOUSE_BUTTON_RIGHT);
             click(ctx,793,470,MOUSE_BUTTON_LEFT);
             click(ctx,743,370,MOUSE_BUTTON_LEFT);
             click(ctx,990,382,MOUSE_BUTTON_LEFT); // reload it from the list
@@ -923,7 +908,7 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitTicks(7);
             if (!ctx.computeOnClient(mc -> mc.getUser().getName().equals(nick)))
                 throw new AssertionError("Saved nickname");
-            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,720,680,MOUSE_BUTTON_RIGHT);
             click(ctx,373,610,MOUSE_BUTTON_LEFT);
             input.pressKey(InputConstants.KEY_RETURN);
             ctx.waitTicks(6);

@@ -330,27 +330,12 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 "Alt Manager",
                 PulseIcon.PLAYER, rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 0, mx, my, alpha*lower, dt, () -> {
                     playUiClick();
-                    if (this.minecraft != null && this.minecraft.gui != null) {
-                        nick = minecraft.getUser().getName();
-                        namePage = 0;
-                        namesError = false;
-                        savedNames = new SavedNames(net.fabricmc.loader.api.FabricLoader.getInstance()
-                                .getConfigDir().resolve("workutadlc-names.txt"));
-                        try { savedNames.load(); }
-                        catch (java.io.IOException error) { namesError = true; }
-                        visibleNames = savedNames.list();
-                        proxyText = GameProxy.input();
-                        proxyFocus = false;
-                        proxyError = false;
-                        selectedNick = true;
-                        nicknameOpen = true;
-                        refreshProxyLabel();
-                        altFocus.snapTo(0);
-                        nicknameEnter.setTarget(1);
-                        minecraft.onTextInputFocusChange(this,true);
-                        hitRects.clear();
+                    if (minecraft != null && minecraft.level == null) {
+                        minecraft.gui.setScreen(new ru.vidtu.ias.screen.AccountScreen(this));
                     }
                 });
+        offlineSettingsButton = new HitRect(rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH,
+                this::openOfflineSettings);
         renderMenuButton(ctx, scheme, "btn:quit",
                 en ? "Quit Game" : "Выйти из игры",
                 PulseIcon.EXIT, rx + halfW + gap, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 3, mx, my, alpha*lower, dt, () -> {
@@ -572,6 +557,11 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
         float mx = transform.localX(event.x());
         float my = transform.localY(event.y());
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && !nicknameOpen && nicknameEnter.getValue() <= .02f
+                && offlineSettingsButton != null && offlineSettingsButton.contains(mx,my)) {
+            offlineSettingsButton.onClick.run();
+            return true;
+        }
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             for (int i = hitRects.size() - 1; i >= 0; i--) {
                 HitRect hr = hitRects.get(i);
@@ -582,6 +572,31 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             }
         }
         return nicknameOpen || nicknameEnter.getValue() > .02f || super.mouseClicked(event, doubled);
+    }
+
+    private HitRect offlineSettingsButton;
+
+    private void openOfflineSettings() {
+        if (this.minecraft != null && this.minecraft.gui != null) {
+            nick = minecraft.getUser().getName();
+            namePage = 0;
+            namesError = false;
+            savedNames = new SavedNames(net.fabricmc.loader.api.FabricLoader.getInstance()
+                    .getConfigDir().resolve("workutadlc-names.txt"));
+            try { savedNames.load(); }
+            catch (java.io.IOException error) { namesError = true; }
+            visibleNames = savedNames.list();
+            proxyText = GameProxy.input();
+            proxyFocus = false;
+            proxyError = false;
+            selectedNick = true;
+            nicknameOpen = true;
+            refreshProxyLabel();
+            altFocus.snapTo(0);
+            nicknameEnter.setTarget(1);
+            minecraft.onTextInputFocusChange(this,true);
+            hitRects.clear();
+        }
     }
 
     private final SpringAnimation nicknameEnter = new SpringAnimation(0,SpringAnimation.EFFECTS_DEFAULT);
