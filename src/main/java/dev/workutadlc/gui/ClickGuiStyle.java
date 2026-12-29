@@ -72,8 +72,16 @@ final class ClickGuiStyle {
         ctx.strokeCircle(x, y, 2.6f, 1.1f, color);
     }
 
+    private static final int PROFILE_CHROME = 39 + 32;
+    private static final int PROFILE_ROW = 30;
+
+    static float profileHeight(int rows) {
+        return PROFILE_CHROME + PROFILE_ROW * Math.max(1, rows);
+    }
+
     static int visibleProfiles(float available, int count) {
-        return Math.max(0, Math.min(count, (int)((available - 46) / 32)));
+        int capacity = Math.min(6, (int)((available - PROFILE_CHROME) / PROFILE_ROW));
+        return Math.max(0, Math.min(count, capacity));
     }
 
     static int profileStart(int selected, int rows, int count) {

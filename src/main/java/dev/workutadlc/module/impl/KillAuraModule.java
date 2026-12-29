@@ -60,9 +60,10 @@ import java.util.Set;
  * Classic combat loop with optional Neuro and Custom rotation strategies.
  */
 public final class KillAuraModule extends Module {
+    public static final List<String> ROTATION_MODES = List.of("Grim", "Matrix", "Neuro", "Custom");
     private final ModeSetting rotation = addSetting(new ModeSetting(
-            "Rotation", "Grim (snap flick), Matrix (full lock), Shard (ShardAC), Spooky (SpookyAC), Funtime (FunAC), Smooth, Neuro and Custom",
-            List.of("Grim", "Matrix", "Shard", "Spooky", "Funtime", "Smooth", "Neuro", "Custom"), "Grim"
+            "Rotation", "Grim (snap flick), Matrix (full lock), Neuro and Custom",
+            ROTATION_MODES, "Grim"
     ));
     private final MatrixSettings matrix = new MatrixSettings();
     private final NeuroSettings neuro = new NeuroSettings();
@@ -134,8 +135,6 @@ public final class KillAuraModule extends Module {
     private LivingEntity activeTarget;
     private LocalPlayer lastPlayer;
     private ClientLevel lastLevel;
-    private long tickCounter;
-    private long lastAttackTick = -1000L;
     private long lastAttackMs;
     private boolean returnPending;
     private final KillAuraRotationEngine rotationEngine = new KillAuraRotationEngine(new KillAuraAimEnvironment());
@@ -306,8 +305,6 @@ public final class KillAuraModule extends Module {
             if (mc != null) {
                 lastLevel = mc.level;
             }
-            tickCounter = 0L;
-            lastAttackTick = -1000L;
             return;
         }
         if (silentActive && player != null) {
@@ -397,8 +394,6 @@ public final class KillAuraModule extends Module {
         returnPending = false;
         activeTarget = null;
         missedLastSwing = false;
-        tickCounter = 0L;
-        lastAttackTick = -1000L;
         rotationEngine.reset();
     }
 
@@ -422,7 +417,7 @@ public final class KillAuraModule extends Module {
     // ---- Pure testable rotation, MoveFix, raytrace & crit math ----
 
     /**
-     * Computes one GCD-quantized silent rotation step tailored to Grim, Matrix, Shard, Funtime or Spookytime.
+     * Computes a sensitivity-quantized step for Grim or default Matrix.
      */
     public static float[] computeRotationStep(
             String mode,
@@ -431,94 +426,18 @@ public final class KillAuraModule extends Module {
             float tgtYaw,
             float tgtPitch,
             float attackStrength,
-            double mouseSens,
-            long tickSeed
+            double mouseSens
     ) {
-        String m = mode == null ? "Grim" : mode;
         double dYawRaw = Mth.wrapDegrees(tgtYaw - curYaw);
         double clampedTgtPitch = Mth.clamp(tgtPitch, -89.5f, 89.5f);
         double dPitchRaw = clampedTgtPitch - curPitch;
 
-        float maxYaw;
-        float maxPitch;
-        float dampYaw;
-        float dampPitch;
-        double jitterYaw = 0.0;
-        double jitterPitch = 0.0;
-
-        double phaseA = (tickSeed & 0xFFFFL) * 0.43;
-        double phaseB = (tickSeed & 0xFFFFL) * 0.71;
-
-        switch (m) {
-            case "Grim" -> {
-                if (attackStrength >= 0.85f) {
-                    maxYaw = 180.0f;
-                    maxPitch = 90.0f;
-                    dampYaw = 1.0f;
-                    dampPitch = 1.0f;
-                } else {
-                    maxYaw = 140.0f;
-                    maxPitch = 80.0f;
-                    dampYaw = 0.85f;
-                    dampPitch = 0.85f;
-                }
-            }
-            case "Matrix" -> {
-                maxYaw = 180.0f;
-                maxPitch = 90.0f;
-                dampYaw = 1.0f;
-                dampPitch = 1.0f;
-            }
-            case "Shard" -> {
-                double distFactor = Mth.clamp(Math.hypot(dYawRaw, dPitchRaw) / 45.0, 0.35, 1.0);
-                maxYaw = 58.0f;
-                maxPitch = 36.0f;
-                dampYaw = (float) (0.42 + 0.26 * distFactor + 0.06 * Math.sin(phaseA));
-                dampPitch = (float) (0.34 + 0.20 * distFactor + 0.05 * Math.cos(phaseB));
-                jitterYaw = Math.sin(phaseA * 1.37) * 0.45 + Math.cos(phaseB * 2.13) * 0.28;
-                jitterPitch = Math.cos(phaseA * 1.19) * 0.32 + Math.sin(phaseB * 1.77) * 0.22;
-            }
-            case "Spooky", "Spookytime" -> {
-                maxYaw = 48.0f;
-                maxPitch = 28.0f;
-                dampYaw = (float) (0.44 + 0.14 * Math.abs(Math.sin(phaseA * 0.8)));
-                dampPitch = (float) (0.28 + 0.09 * Math.abs(Math.cos(phaseB * 0.7)));
-                jitterYaw = Math.sin(phaseA * 1.17) * 0.95 + Math.cos(phaseB * 1.89) * 0.55;
-                jitterPitch = Math.cos(phaseA * 0.91) * 0.65 + Math.sin(phaseB * 1.53) * 0.38;
-            }
-            case "Funtime" -> {
-                if (attackStrength >= 0.84f) {
-                    maxYaw = 84.0f;
-                    maxPitch = 52.0f;
-                    dampYaw = 0.86f;
-                    dampPitch = 0.80f;
-                    jitterYaw = Math.sin(phaseA * 1.3) * 0.65;
-                    jitterPitch = Math.cos(phaseB * 1.1) * 0.42;
-                } else {
-                    maxYaw = 32.0f;
-                    maxPitch = 22.0f;
-                    dampYaw = 0.24f;
-                    dampPitch = 0.20f;
-                    jitterYaw = Math.sin(phaseA * 0.85) * 3.8;
-                    jitterPitch = Math.cos(phaseB * 0.75) * 2.0;
-                }
-            }
-            default -> {
-                // Smooth universal legit tracking suitable for all anticheats
-                maxYaw = 34.0f;
-                maxPitch = 22.0f;
-                dampYaw = 0.28f;
-                dampPitch = 0.22f;
-                jitterYaw = Math.sin(phaseA * 0.7) * 0.22;
-                jitterPitch = Math.cos(phaseB * 0.6) * 0.14;
-            }
-        }
-
-        float stepYaw = (float) (dYawRaw * dampYaw + jitterYaw);
-        float stepPitch = (float) (dPitchRaw * dampPitch + jitterPitch);
-
-        stepYaw = Mth.clamp(stepYaw, -maxYaw, maxYaw);
-        stepPitch = Mth.clamp(stepPitch, -maxPitch, maxPitch);
+        boolean recovering = !"Matrix".equals(mode) && attackStrength < 0.85f;
+        float maxYaw = recovering ? 140.0f : 180.0f;
+        float maxPitch = recovering ? 80.0f : 90.0f;
+        float gain = recovering ? 0.85f : 1.0f;
+        float stepYaw = Mth.clamp((float) (dYawRaw * gain), -maxYaw, maxYaw);
+        float stepPitch = Mth.clamp((float) (dPitchRaw * gain), -maxPitch, maxPitch);
 
         double s = Mth.clamp(mouseSens, 0.05, 2.0) * 0.6 + 0.2;
         double gcd = s * s * s * 1.2;
@@ -647,7 +566,6 @@ public final class KillAuraModule extends Module {
             resetState();
             lastRotation = rotation.get();
         }
-        tickCounter++;
         boolean edited = usesEditorRotation();
         returnPending = false;
 
@@ -817,7 +735,7 @@ public final class KillAuraModule extends Module {
             if (!options.isSelected("Through Walls") && eye.distanceTo(hitPoint) > effectiveAttackRange + .05) return;
 
         } else {
-            Vec3 aimPt = computeAimPoint(eye, aimBox, target, rotMode, tickCounter);
+            Vec3 aimPt = SilentRotationManager.closestPointOnBox(eye, aimBox.deflate(0.04));
             float[] desired = CrystalAuraModule.computeLookAngles(eye, aimPt);
             if ("Grim".equals(rotMode) && grimFlickHoldTicks == 0
                     && ((strength < 0.85f && !maceSmash) || checkDist > effectiveAttackRange + 0.25)) {
@@ -836,16 +754,9 @@ public final class KillAuraModule extends Module {
             float curP = silentActive
                     ? silentPitch
                     : (elytraControlling && elytraTarget.isSilentRotationActive() ? elytraTarget.getSilentPitch() : player.getXRot());
-            float[] next = (elytraControlling && player.isFallFlying()
-                    && !"Grim".equals(rotMode) && !"Matrix".equals(rotMode))
-                    ? CrystalAuraModule.stepSmoothRotation(
-                            curY, curP, desired[0], desired[1],
-                            Math.max(105.0f, elytraTarget.getRotationSpeed()),
-                            Math.min(0.15f, elytraTarget.getSmoothness()),
-                            sens)
-                    : computeRotationStep(
-                            rotMode, curY, curP, desired[0], desired[1], maceSmash ? 1.0f : strength, sens, tickCounter
-                    );
+            float[] next = computeRotationStep(
+                    rotMode, curY, curP, desired[0], desired[1], maceSmash ? 1.0f : strength, sens
+            );
             silentActive = true;
             silentYaw = next[0];
             silentPitch = next[1];
@@ -866,15 +777,7 @@ public final class KillAuraModule extends Module {
 
         }
 
-        float requiredStrength = switch (rotMode) {
-            case "Funtime" -> 0.90f;
-            case "Shard" -> 0.91f + 0.05f * (float) Math.abs(Math.sin(tickCounter * 1.73));
-            case "Smooth" -> 0.94f;
-            default -> 0.93f;
-        };
-        if (elytraControlling && player.isFallFlying()) {
-            requiredStrength = Math.min(requiredStrength, 0.85f);
-        }
+        float requiredStrength = elytraControlling && player.isFallFlying() ? 0.85f : 0.93f;
         if (!maceSmash && strength < requiredStrength) {
             return;
         }
@@ -911,7 +814,6 @@ public final class KillAuraModule extends Module {
         if (tracking && neuro.training.track(held.is(Items.MACE)).active()==null && !maceSmash && !elytraControlling
                 && !rotationEngine.inCombo() && missSwing(neuro.missChance.getInt(), missedLastSwing, ThreadLocalRandom.current().nextInt(100))) {
             missedLastSwing = true;
-            lastAttackTick = tickCounter;
             lastAttackMs = System.currentTimeMillis();
             player.swing(InteractionHand.MAIN_HAND, held.getAttackAnimation(), false);
             player.resetAttackStrengthTicker();
@@ -921,7 +823,6 @@ public final class KillAuraModule extends Module {
         if (airStuck != null && airStuck.isManagedByRecast()) {
             airStuck.pulseRecastAttack(player);
         }
-        lastAttackTick = tickCounter;
         lastAttackMs = System.currentTimeMillis();
         executeAttack(mc, player, target, held, maceHelper);
         if (tracking) rotationEngine.onSwing();
@@ -1185,33 +1086,6 @@ public final class KillAuraModule extends Module {
                 ElytraArmorUtil.restoreAfterAxeSwap(mc, player, axeSwap);
             }
         }
-    }
-
-    private static Vec3 computeAimPoint(Vec3 eye, AABB box, LivingEntity target, String rotMode, long tick) {
-        if ("Shard".equals(rotMode)) {
-            AABB tightened = box.deflate(0.08);
-            double w = Math.max(0.2, tightened.getXsize());
-            double d = Math.max(0.2, tightened.getZsize());
-            double h = Math.max(0.4, target.getBbHeight());
-            double aimX = Mth.clamp(box.getCenter().x + 0.18 * w * Math.sin(tick * 0.41), tightened.minX, tightened.maxX);
-            double aimZ = Mth.clamp(box.getCenter().z + 0.18 * d * Math.cos(tick * 0.47), tightened.minZ, tightened.maxZ);
-            double yFrac = 0.58 + 0.18 * Math.cos(tick * 0.53);
-            double aimY = Mth.clamp(box.minY + h * yFrac, tightened.minY, tightened.maxY);
-            return new Vec3(aimX, aimY, aimZ);
-        }
-        if ("Funtime".equals(rotMode) || "Spooky".equals(rotMode) || "Spookytime".equals(rotMode)) {
-            AABB tightened = box.deflate(0.04);
-            Vec3 base = SilentRotationManager.closestPointOnBox(eye, tightened);
-            double h = Math.max(0.4, target.getBbHeight());
-            double yFrac = 0.62 + 0.14 * Math.sin(tick * 0.37);
-            double aimY = Mth.clamp(box.minY + h * yFrac, tightened.minY, tightened.maxY);
-            return new Vec3(base.x, aimY, base.z);
-        }
-        if ("Smooth".equals(rotMode)) {
-            return box.deflate(0.10).getCenter();
-        }
-        AABB tightened = box.deflate(0.04);
-        return SilentRotationManager.closestPointOnBox(eye, tightened);
     }
 
     static Vec3 contact(Vec3 eye, Rotation rotation, AABB box, double range) {

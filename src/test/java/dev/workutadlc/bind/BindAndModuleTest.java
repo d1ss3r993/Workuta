@@ -2574,23 +2574,23 @@ class BindAndModuleTest {
             }
         }
 
-        // 11. KillAura (Spookytime/Funtime/Holyworld/Reallyworld/Shard) + ElytraTarget (Resolver + RocketMace sync) + Localization
+        // 11. KillAura (Grim/Matrix/Neuro/Custom) + ElytraTarget (Resolver + RocketMace sync) + Localization
         var ka = mm.getKillAura();
         var et = mm.getElytraTarget();
         assertNotNull(ka);
         assertNotNull(et);
         assertEquals(Category.COMBAT, ka.getCategory());
         assertEquals(Category.COMBAT, et.getCategory());
-        assertEquals(List.of("Grim", "Matrix", "Shard", "Spooky", "Funtime", "Smooth", "Neuro", "Custom"), ka.getRotationSetting().getModes());
+        assertEquals(List.of("Grim", "Matrix", "Neuro", "Custom"), ka.getRotationSetting().getModes());
         for (String mode : ka.getRotationSetting().getModes()) {
             assertEquals(mode, dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.savedMode(mode));
         }
 
         double sVal = Math.clamp(0.5, 0.05, 2.0) * 0.6 + 0.2;
         double expectedGcd = sVal * sVal * sVal * 1.2;
-        for (String rotMode : ka.getRotationSetting().getModes().subList(0, 6)) {
+        for (String rotMode : List.of("Grim", "Matrix")) {
             float[] step = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                    rotMode, 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+                    rotMode, 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5
             );
             assertTrue(Float.isFinite(step[0]) && Float.isFinite(step[1]));
             assertTrue(step[0] > 10.0f, "Expected yaw to converge right for mode " + rotMode);
@@ -2601,24 +2601,23 @@ class BindAndModuleTest {
 
         // Grim snap flick locks in 1 tick on attackStrength >= 0.85
         float[] grimSnap = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5
         );
         assertEquals(60.0f, grimSnap[0], 1.0f);
         assertEquals(25.0f, grimSnap[1], 1.0f);
 
         // Matrix full lock snaps in 1 tick regardless of cooldown
         float[] matrixLock = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Matrix", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5, 17L
+                "Matrix", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5
         );
         assertEquals(60.0f, matrixLock[0], 1.0f);
         assertEquals(25.0f, matrixLock[1], 1.0f);
 
-        // Smooth keeps small bounded per-tick steps
-        float[] smoothStep = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
-                "Smooth", 10.0f, 5.0f, 60.0f, 25.0f, 0.95f, 0.5, 17L
+        float[] recovering = dev.workutadlc.module.impl.KillAuraModule.computeRotationStep(
+                "Grim", 10.0f, 5.0f, 60.0f, 25.0f, 0.20f, 0.5
         );
-        assertTrue(smoothStep[0] - 10.0f <= 34.5f);
-        assertTrue(smoothStep[1] - 5.0f <= 22.5f);
+        assertEquals(52.5f, recovering[0], 0.2f);
+        assertEquals(22.0f, recovering[1], 0.2f);
 
         assertEquals(List.of("Instant", "Camera", "Smooth"), ka.getReturnModeSetting().getModes());
         assertEquals("Smooth", ka.getReturnModeSetting().get());
@@ -2631,8 +2630,8 @@ class BindAndModuleTest {
         ka.getRotationSetting().setValue("Neuro");
         // Rotation engine accepts legacy aliases for the ported Celestial strategies
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Matrix"));
-        assertEquals("funtime", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
-        assertEquals("spooky", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
+        assertEquals("grim", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("FunTime"));
+        assertEquals("grim", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpookyTime"));
         assertEquals("neuro", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("SpaceTime"));
         assertEquals("matrix", dev.workutadlc.module.impl.killaura.KillAuraRotationEngine.resolveModeKey("Snap"));
 
@@ -2842,7 +2841,7 @@ class BindAndModuleTest {
         assertEquals("Off", ka.resolveEffectiveMoveFixMode("Neuro", "Off"));
         assertEquals("Focused", ka.resolveEffectiveMoveFixMode("Neuro", "Smart"));
         assertEquals("Target", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Snap", "Target"));
-        assertEquals("Focused", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Shard", "Focused"));
+        assertEquals("Focused", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Matrix", "Focused"));
         assertEquals("Free", dev.workutadlc.module.impl.KillAuraModule.resolveEffectiveMoveFixMode("Matrix", null));
         assertEquals("kaEnemy", MaceHelperModule.selectFuntimeTarget(null, "kaEnemy", "lastHit", "crosshair"));
 

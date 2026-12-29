@@ -77,6 +77,21 @@ class RotationPresetsTest {
         assertFalse(presets.toJson().has("0"));
     }
 
+    @Test void retiredRotationsKeepTheirPresetNameAndOtherSettings() {
+        var aura = new KillAuraModule();
+        var presets = aura.rotationPresets();
+        presets.save(0);
+        presets.rename(0, "Duels");
+        var original = presets.toJson();
+        for (var name : java.util.List.of("Shard", "Spooky", "SpookyTime", "FunTime", "Smooth", "Плавный")) {
+            var data = original.deepCopy();
+            data.getAsJsonObject("0").addProperty("Rotation", name);
+            presets.fromJson(data);
+            assertEquals(original, presets.toJson(), name);
+            assertEquals("Grim", KillAuraRotationEngine.savedMode(name));
+        }
+    }
+
     @Test void malformedPresetDoesNotOverwriteItsNeighborsOrTheRunningControls() {
         var aura=new KillAuraModule();
         var presets=aura.rotationPresets();

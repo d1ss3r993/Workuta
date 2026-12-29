@@ -78,10 +78,12 @@ class ClickGuiStyleTest {
     @Test
     void dropdownFitsAndShowsTheActiveProfile() {
         assertEquals(0, ClickGuiStyle.visibleProfiles(390, 0));
+        assertEquals(101f, ClickGuiStyle.profileHeight(0));
+        assertEquals(6, ClickGuiStyle.visibleProfiles(390, 50));
         assertEquals(3, ClickGuiStyle.visibleProfiles(390, 3));
         for (int available : new int[]{156, 240, 390}) {
             int rows = ClickGuiStyle.visibleProfiles(available, 30);
-            assertTrue(46 + rows * 32 <= available);
+            assertTrue(ClickGuiStyle.profileHeight(rows) <= available);
             for (int selected = 0; selected < 30; selected++) {
                 int start = ClickGuiStyle.profileStart(selected, rows, 30);
                 assertTrue(start >= 0 && start + rows <= 30);

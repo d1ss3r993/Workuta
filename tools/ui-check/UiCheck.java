@@ -734,7 +734,7 @@ public final class UiCheck implements FabricClientGameTest {
                 System.out.println("UI CHECK "+mode+": ignored solid cover and reacquired dummy through slab gap");
             }
             placeCover(ctx,base,air,air);
-            for (String mode : java.util.List.of("Grim","Matrix","Shard","Spooky","Funtime","Smooth")) {
+            for (String mode : java.util.List.of("Grim","Matrix")) {
                 ctx.runOnClient(mc -> {
                     aura.setEnabledQuiet(false);
                     aura.resetRotationTuningQuiet();
@@ -1065,9 +1065,12 @@ public final class UiCheck implements FabricClientGameTest {
                 throw new AssertionError("Switch back to classic");
             input.pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitTicks(17);
+            var configParent = ctx.computeOnClient(mc -> mc.gui.screen());
             click(ctx,left+398*scale,top+54*scale,MOUSE_BUTTON_LEFT);
             ctx.waitTicks(7);
             click(ctx,left+764*scale,top+134*scale,MOUSE_BUTTON_LEFT);
+            if (!ctx.computeOnClient(mc -> mc.gui.screen()==configParent))
+                throw new AssertionError("Config creation must stay inside the dropdown");
             ctx.waitTicks(15);
             input.typeChars("WorkutaUiCheck");
             input.pressKey(InputConstants.KEY_RETURN);

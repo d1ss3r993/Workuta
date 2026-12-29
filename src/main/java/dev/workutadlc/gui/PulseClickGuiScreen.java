@@ -279,7 +279,7 @@ public final class PulseClickGuiScreen extends Screen {
     private MenuFrame.Transform transform = MenuFrame.Transform.centered(0, 0, 1, 0);
     private long lastFrameNanos;
 
-    private enum Dialog { PROFILE, CONFIGS, ROTATION_PREVIEW }
+    private enum Dialog { PROFILE, ROTATION_PREVIEW }
 
     private static final float ROTATION_PREVIEW_W = 780.0f;
     private static final float ROTATION_PREVIEW_H = 560.0f;
@@ -316,7 +316,6 @@ public final class PulseClickGuiScreen extends Screen {
             simulation = null;
             rotationHistory = null;
         }
-        if (dialog == Dialog.CONFIGS) ConfigManager.getInstance().refreshCache();
         this.activeTab = lastActiveTab;
         float savedScroll = dialog == null ? lastScrollByTab.getOrDefault(this.activeTab, 0.0f) : 0;
         this.targetScroll = savedScroll;
@@ -572,17 +571,15 @@ public final class PulseClickGuiScreen extends Screen {
         lastWinY = y;
         lastWinW = w;
         lastWinH = h;
-        boolean profile = dialog == Dialog.PROFILE;
         ctx.fillRoundedRect(x - 6, y - 6, w + 12, h + 12, 18, ColorUtil.scaleAlpha(scheme.surface(), 0.25f * alpha));
         ctx.drawElevationShadow(x, y, w, h, 14, 5, ColorUtil.scaleAlpha(scheme.shadow(), Math.min(1.0f, alpha * 1.25f)));
         ctx.drawPanel(x, y, w, h, 14, scheme.surface(), alpha);
         ctx.strokePanel(x, y, w, h, 14, .8f, ColorUtil.scaleAlpha(scheme.outlineVariant(), alpha));
-        PulseIcon icon = rotationDialog ? PulseIcon.AURORA : (profile ? PulseIcon.PLAYER : PulseIcon.CONFIGS);
+        PulseIcon icon = rotationDialog ? PulseIcon.AURORA : PulseIcon.PLAYER;
         ctx.drawIcon(icon, x + 21, y + 20, 14,
                 ColorUtil.scaleAlpha(scheme.primary(), alpha));
         String title = rotationDialog ? PulseLocalization.ui("Редактор ротаций", "Rotation editor")
-                : profile ? PulseLocalization.ui("Интерфейс", "Interface")
-                : PulseLocalization.ui("Управление конфигами", "Manage configs");
+                : PulseLocalization.ui("Интерфейс", "Interface");
         MenuFrame.label(ctx, title, x + 36, y + 20, 12, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
         if (rotationDialog) {
             renderRotationPreviewAction(ctx,scheme,x+w-570,y+9,132,22,
@@ -610,12 +607,6 @@ public final class PulseClickGuiScreen extends Screen {
             r.render(ctx);
             return r.update(dt);
         });
-    }
-
-    private void openConfigManager(boolean focusName) {
-        PulseClickGuiScreen manager = new PulseClickGuiScreen(this, Dialog.CONFIGS);
-        manager.configInputFocused = focusName;
-        minecraft.gui.setScreen(manager);
     }
 
     private void populateSearchResults() {
@@ -1059,16 +1050,139 @@ public final class PulseClickGuiScreen extends Screen {
         float offset = 7 * (1 - t);
         if (columnsVisible()) {
             int rows = ClickGuiStyle.visibleProfiles(available, ConfigManager.getInstance().getCachedConfigs().size());
-            y -= profileHeight(rows) - offset;
+            y -= ClickGuiStyle.profileHeight(rows) - offset;
         } else y -= offset;
         renderProfiles(ctx, scheme, x, y, 234, available,
                 profilesOpen ? mx : -10000, profilesOpen ? my : -10000, alpha * t,dt);
         if (!profilesOpen || t < .18f) hitRects.subList(before, hitRects.size()).clear();
     }
 
-    static float profileHeight(int rows) { return 46 + 32 * rows; }
+    private void closeProfiles() {
+        profilesOpen = configInputFocused = selectConfigText = submitDown = false;
+        configConfirm.cancel();
+        hitRects.clear();
+    }
+
+    private void handleConfigKey(KeyEvent event) {
+        int key = event.key();
+        if (event.hasControlDown() && key == InputConstants.KEY_A) {
+            selectConfigText = !configInput.isEmpty();
+        } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+            if (!submitDown) {
+                submitDown = true;
+                saveProfile(configInput, true);
+                playUiClick();
+            }
+        } else if (key == InputConstants.KEY_BACKSPACE || (selectConfigText && key == InputConstants.KEY_DELETE)) {
+            setConfigFeedback("");
+            configInput = MenuSearch.backspace(configInput,selectConfigText || event.hasControlDown());
+            selectConfigText = false;
+        } else if (event.isPaste()) {
+            setConfigFeedback("");
+            configInput = appendClipboardText(selectConfigText ? "" : configInput, 24, true);
+            selectConfigText = false;
+        }
+    }
     private boolean profilesOpen;
     private int profileOffset;
+
+    private void profileAction(PulseDrawContext ctx,M3ColorScheme scheme,float cx,float cy,float mx,float my,
+                               float alpha,float dt,String key,PulseIcon icon,boolean active,boolean danger,Runnable action) {
+        boolean hover = Math.abs(mx-cx)<13 && Math.abs(my-cy)<13;
+        float focus = updateUiHover("profiles:"+key,hover,dt);
+        int bg = danger ? scheme.errorContainer() : scheme.primary();
+        int fg = danger ? scheme.onErrorContainer() : scheme.onPrimary();
+        if (active || focus>.01f) ctx.fillRoundedRect(cx-11,cy-11,22,22,6,
+                ColorUtil.scaleAlpha(bg,alpha*(active ? 1 : (danger ? .85f : .15f)*focus)));
+        int ink = active ? fg : ColorUtil.lerp(scheme.onSurfaceVariant(),danger ? fg : scheme.primary(),focus);
+        ctx.drawIcon(icon,cx,cy,icon==PulseIcon.CLOSE ? 10 : 12,ColorUtil.scaleAlpha(ink,alpha));
+        hitRects.add(new HitRect(cx-13,cy-13,26,26,()->{action.run(); playUiClick();},null));
+    }
+
+    private void renderConfigInput(PulseDrawContext ctx,M3ColorScheme scheme,float x,float y,float w,
+                                   float mx,float my,float alpha,float dt) {
+        float left=x+8, width=w-74, cy=y+20;
+        int accent=ColorUtil.scaleAlpha(scheme.primary(),alpha);
+        int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
+        boolean empty=configInput.isEmpty();
+        ctx.fillRoundedRect(left,y+8,width,24,6,ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(),alpha));
+        if (configInputFocused) ctx.strokeRoundedRect(left,y+8,width,24,6,1,accent);
+        String text=empty ? PulseLocalization.ui("Имя конфига","Config name")
+                : fieldText(ctx,configInput,width-18,configInputFocused);
+        float length=ctx.measureText(text,9);
+        if (selectConfigText && !empty)
+            ctx.fillRoundedRect(left+6,cy-8,length+4,16,3,ColorUtil.scaleAlpha(accent,.32f));
+        MenuFrame.label(ctx,text,left+8,cy,9,empty?muted:ColorUtil.scaleAlpha(scheme.onSurface(),alpha));
+        if (configInputFocused && !selectConfigText && System.currentTimeMillis()%1000<500)
+            ctx.fillPill(left+7+(empty?0:length+2),cy-6,1.1f,12,accent);
+        hitRects.add(new HitRect(left,y+8,width,24,()->{
+            configInputFocused=true;
+            if (configConfirm.remaining()>0) setConfigFeedback("");
+        },null));
+
+        float folder=x+w-49, plus=x+w-20;
+        float focus=updateUiHover("profiles:folder",Math.abs(mx-folder)<13 && Math.abs(my-cy)<13,dt);
+        if (focus>.01f) ctx.fillRoundedRect(folder-11,cy-11,22,22,6,ColorUtil.scaleAlpha(accent,.15f*focus));
+        ctx.strokeRoundedRect(folder-6,cy-4,12,9,1,1,muted);
+        ctx.fillRoundedRect(folder-6,cy-6,6,3,1,muted);
+        hitRects.add(new HitRect(folder-13,cy-13,26,26,()->{
+            setConfigFeedback("");
+            ConfigManager.getInstance().openConfigsFolder();
+            playUiClick();
+        },null));
+
+        boolean replace=configConfirm.pending("save:"+ConfigManager.sanitizeConfigName(configInput));
+        float hover=updateUiHover("profiles:new",Math.abs(mx-plus)<13 && Math.abs(my-cy)<13,dt);
+        ctx.fillRoundedRect(plus-12,cy-12,24,24,7,ColorUtil.scaleAlpha(
+                ColorUtil.stateLayer(scheme.primary(),scheme.onPrimary(),hover*.13f),alpha));
+        int ink=ColorUtil.scaleAlpha(scheme.onPrimary(),alpha);
+        if (replace) ctx.drawIcon(PulseIcon.CHECK,plus,cy,12,ink);
+        else {
+            ctx.fillPill(plus-5,cy-.7f,10,1.4f,ink);
+            ctx.fillPill(plus-.7f,cy-5,1.4f,10,ink);
+        }
+        hitRects.add(new HitRect(plus-13,cy-13,26,26,()->{
+            configInputFocused=true;
+            if (!configInput.isBlank()) saveProfile(configInput,true);
+            else setConfigFeedback(PulseLocalization.ui("Введите имя","Enter a name"));
+            playUiClick();
+        },null));
+    }
+
+    private void renderConfigFooter(PulseDrawContext ctx,M3ColorScheme scheme,float x,float y,float w,
+                                    float mx,float my,float alpha,float dt) {
+        var cm=ConfigManager.getInstance();
+        ctx.fillRect(x+9,y,w-18,.7f,ColorUtil.scaleAlpha(scheme.outlineVariant(),alpha*.65f));
+        boolean feedback = !configFeedback.isEmpty() && System.currentTimeMillis()<configFeedbackUntilMs;
+        float remaining=configConfirm.remaining();
+        if (remaining>0) ctx.fillPill(x+9,y,(w-18)*remaining,1,ColorUtil.scaleAlpha(scheme.primary(),alpha));
+        if (feedback) {
+            float appear=Mth.clamp(configMessage.update(dt),0,1);
+            MenuFrame.label(ctx,ctx.truncateText(configFeedback,w-84,9,false),x+12,y+16,9,
+                    ColorUtil.scaleAlpha(scheme.primary(),alpha*appear));
+        } else {
+            float hover=updateUiHover("profiles:refresh",mx>=x+6 && mx<x+79 && my>=y && my<y+30,dt);
+            String label=PulseLocalization.ui("Обновить","Refresh");
+            MenuFrame.label(ctx,label,x+13,y+16,9,ColorUtil.scaleAlpha(
+                    ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.primary(),hover),alpha));
+            hitRects.add(new HitRect(x+6,y+2,73,27,()->{
+                cm.refreshCache();
+                profileOffset=-1;
+                setConfigFeedback(PulseLocalization.ui("Обновлено","Refreshed"));
+                playUiClick();
+            },null));
+        }
+        boolean pending=configConfirm.pending("reset");
+        float hover=updateUiHover("profiles:reset",mx>x+w-65 && mx<x+w-6 && my>=y && my<y+30,dt);
+        ctx.fillRoundedRect(x+w-64,y+5,56,21,6,ColorUtil.scaleAlpha(scheme.errorContainer(),alpha*(pending?1:.48f+.4f*hover)));
+        ctx.drawCenteredText(pending?PulseLocalization.ui("Точно?","Confirm?"):PulseLocalization.ui("Сброс","Reset"),
+                x+w-36,y+15.5f,9,ColorUtil.scaleAlpha(scheme.onErrorContainer(),alpha),false);
+        hitRects.add(new HitRect(x+w-65,y+2,59,27,()->{
+            playUiClick();
+            if (!confirmConfig("reset",PulseLocalization.ui("Сбросить настройки?", "Reset settings?"))) return;
+            cm.queueResetToDefault(()->setConfigFeedback(PulseLocalization.ui("Настройки сброшены","Settings reset")));
+        },null));
+    }
 
     private void renderProfiles(PulseDrawContext ctx, M3ColorScheme scheme, float x, float y,
                                 float w, float available, float mx, float my, float alpha, float dt) {
@@ -1090,67 +1204,62 @@ public final class PulseClickGuiScreen extends Screen {
         profileOffset = Mth.clamp(profileOffset, 0, limit);
         profileScroll.setTarget(profileOffset);
         float offset = Math.clamp(profileScroll.update(dt), 0f, (float)limit);
-        float h = profileHeight(rows);
+        float h = ClickGuiStyle.profileHeight(rows);
         int muted = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha);
         int accent = ColorUtil.scaleAlpha(scheme.primary(), alpha);
         ctx.drawShadow(x, y, w, h, 13, 22, 4, ColorUtil.scaleAlpha(scheme.shadow(), .68f * alpha));
         ctx.drawShadow(x, y, w, h, 13, 8, 1, ColorUtil.scaleAlpha(scheme.shadow(), .44f * alpha));
-        ctx.drawPanel(x, y, w, h, 13, scheme.surfaceContainerLow(), alpha);
-        ctx.strokePanel(x, y, w, h, 13, .8f, ColorUtil.scaleAlpha(scheme.outlineVariant(), .58f * alpha));
-        for (int i = 0; i < 3; i++) {
-            float lineY = y + 16 + i * 4;
-            ctx.fillRect(x + 15, lineY, 11, 1, accent);
-            ctx.fillRect(x + (i == 1 ? 18 : 22), lineY - 1.5f, 1.3f, 4, accent);
+        // A solid surface keeps the module labels below the dropdown out of the text field.
+        ctx.fillRoundedRect(x,y,w,h,13,ColorUtil.withAlpha(scheme.surfaceContainerLow(),Math.round(255*Mth.clamp(alpha,0,1))));
+        ctx.strokeRoundedRect(x,y,w,h,13,.8f,ColorUtil.scaleAlpha(scheme.outlineVariant(),.65f*alpha));
+        hitRects.add(new HitRect(x,y,w,h,null,null));
+        renderConfigInput(ctx,scheme,x,y,w,mx,my,alpha,dt);
+        renderConfigFooter(ctx,scheme,x,y+h-32,w,mx,my,alpha,dt);
+        if (rows == 0) {
+            ctx.drawCenteredText(PulseLocalization.ui("Введите имя и нажмите +", "Enter a name and press +"),
+                    x+w/2,y+54,9,muted,false);
+            return;
         }
-        MenuFrame.label(ctx, PulseLocalization.ui("Конфиги", "Configs"), x + 35, y + 20, 11.5f, accent);
-        boolean overHeader = my >= y && my < y + 38;
-        for (int b=0;b<2;b++) {
-            float start = x+w-65+30*b;
-            float focus = updateUiHover(b==0?"profiles:folder":"profiles:new",
-                    overHeader && mx>=start && mx<(b==0?start+30:x+w),dt);
-            if (focus>.01f) ctx.fillRoundedRect(start+3,y+8,24,24,5,
-                    ColorUtil.scaleAlpha(scheme.primary(),alpha*.16f*focus));
-        }
-        ctx.strokeRoundedRect(x + w - 56, y + 16, 12, 9, 1, 1, muted);
-        ctx.fillRoundedRect(x + w - 56, y + 14, 6, 3, 1, muted);
-        ctx.fillRect(x + w - 25, y + 19.5f, 10, 1.2f, muted);
-        ctx.fillRect(x + w - 20.6f, y + 15, 1.2f, 10, muted);
-        ctx.fillRect(x + 9, y + 38, w - 18, 0.7f, ColorUtil.scaleAlpha(scheme.outlineVariant(), .6f * alpha));
-        hitRects.add(new HitRect(x, y, w - 65, 38, () -> openConfigManager(false), null));
-        hitRects.add(new HitRect(x + w - 65, y, 30, 38, () -> cm.openConfigsFolder(), null));
-        hitRects.add(new HitRect(x + w - 35, y, 35, 38, () -> openConfigManager(true), null));
-        if (rows == 0) return;
         int start = hitRects.size();
-        float topY = y+42, bottomY = topY + rows*32;
+        float topY = y+39, bottomY = topY + rows*30;
         ctx.pushScissor(x,topY,w,rows*32);
         for (int i=(int)offset; i<Math.min(entries.size(),(int)offset+rows+1); i++) {
             String name = entries.get(i).name();
-            float top = y+43+(i-offset)*32;
+            float top = topY+1+(i-offset)*30;
             float enter = stagger(profileMenuEnter.getValue(),.32f*(i-(int)offset)/rows);
             boolean selected = name.equalsIgnoreCase(current);
             boolean hover = mx>=x+5 && mx<x+w-5 && my>=Math.max(top,topY) && my<Math.min(top+30,bottomY);
             float focus = updateUiHover("profile:"+name,hover,dt);
             float a = alpha*enter;
-            float labelX = x+14+focus*2+5*(1-enter);
-            int rowInk = ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.onSurface(),selected?1:focus),a);
+            int ink = ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(),scheme.onSurface(),selected?1:focus),a);
             if (selected || focus>.01f) {
-                ctx.fillRoundedRect(x+5,top,w-10,28,6,ColorUtil.scaleAlpha(scheme.primary(),a*(selected?.15f:.08f*focus)));
+                ctx.fillRoundedRect(x+6,top,w-12,28,6,ColorUtil.scaleAlpha(scheme.primary(),a*(selected?.15f:.08f*focus)));
             }
-            MenuFrame.label(ctx,ctx.truncateText(name,w-55,11.5f,false),labelX,top+14,11.5f,rowInk);
-            float cx=x+w-22+focus,cy=top+14;
-            if (selected) {
-                ctx.drawIcon(PulseIcon.CHECK,cx,cy,12,ColorUtil.scaleAlpha(scheme.primary(),a));
-            } else {
-                ctx.strokeCircle(cx,cy,5.4f+focus,1,rowInk);
-                ctx.drawLine(cx-1,cy-2,cx+1.5f,cy,1,rowInk);
-                ctx.drawLine(cx-1,cy+2,cx+1.5f,cy,1,rowInk);
-            }
-            if (a > .12f) hitRects.add(new HitRect(x+5,top,w-10,30,()->{
+            if (selected) ctx.drawIcon(PulseIcon.CHECK,x+17,top+14,10,ColorUtil.scaleAlpha(scheme.primary(),a));
+            float labelX=x+(selected ? 28 : 14)+focus;
+            MenuFrame.label(ctx,ctx.truncateText(name,x+w-67-labelX,10.5f,false),labelX,top+14,10.5f,ink);
+            if (a <= .12f) continue;
+            hitRects.add(new HitRect(x+6,top,w-68,28,()->{
+                closeProfiles();
                 cm.queueLoadConfig(name, ok -> {
-                    if (ok) setConfigFeedback(PulseLocalization.ui("Загружен: ", "Loaded: ") + name);
+                    if (!ok) {
+                        profilesOpen = true;
+                        setConfigFeedback(PulseLocalization.ui("Ошибка загрузки", "Load failed"));
+                    }
                 });
                 playUiClick();
             },null));
+            boolean overwrite = configConfirm.pending("save:"+name);
+            boolean deleting = configConfirm.pending("delete:"+name);
+            profileAction(ctx,scheme,x+w-48,top+14,mx,my,a,dt,"write:"+name,
+                    overwrite ? PulseIcon.CHECK : PulseIcon.SAVE,overwrite,false,()->saveProfile(name,false));
+            profileAction(ctx,scheme,x+w-21,top+14,mx,my,a,dt,"delete:"+name,
+                    deleting ? PulseIcon.CHECK : PulseIcon.CLOSE,deleting,true,()->{
+                        if (!confirmConfig("delete:"+name,PulseLocalization.ui("Удалить ", "Delete ")+name+"?")) return;
+                        boolean ok=cm.deleteConfig(name);
+                        setConfigFeedback((ok ? PulseLocalization.ui("Удалён · ", "Deleted · ")
+                                : PulseLocalization.ui("Ошибка удаления · ", "Delete failed · "))+name);
+                    });
         }
         ctx.popScissor();
         clipHitRects(start,x,topY,x+w,bottomY);
@@ -1360,7 +1469,8 @@ public final class PulseClickGuiScreen extends Screen {
     private static int choiceColumns(PulseDrawContext ctx,List<String> options,float w) {
         float widest=0;
         for(String opt:options) widest=Math.max(widest,ctx.measureText(PulseLocalization.optionLabel(opt),8.6f));
-        return Math.max(1,Math.min(Math.min(options.size(),3),(int)(w/(widest+12))));
+        int maxColumns = options.equals(KillAuraModule.ROTATION_MODES) ? 2 : 3;
+        return Math.max(1,Math.min(Math.min(options.size(),maxColumns),(int)(w/(widest+12))));
     }
 
     private static float inspectorRowHeight(PulseDrawContext ctx,Setting<?> setting,float w) {
@@ -1693,6 +1803,7 @@ public final class PulseClickGuiScreen extends Screen {
         hitRects.add(new HitRect(profileX, cy - 14, profileW, 28, () -> {
             cm.refreshCache();
             profilesOpen = true;
+            setConfigFeedback("");
             profileOffset = -1;
             hitRects.clear();
             searchFocused = configInputFocused = false;
@@ -2202,8 +2313,6 @@ public final class PulseClickGuiScreen extends Screen {
         int contentHitStart = hitRects.size();
         if (dialog == Dialog.PROFILE) {
             endY = renderProfileSettings(ctx, scheme, x, startY, w, mx, my, contentAlpha, dt, viewTop, viewBottom);
-        } else if (dialog == Dialog.CONFIGS) {
-            endY = renderConfigManager(ctx, scheme, x, startY, w, mx, my, contentAlpha, dt, viewTop, viewBottom);
         } else if (dialog == Dialog.ROTATION_PREVIEW) {
             endY = renderRotationPreviewDialog(ctx, scheme, x, startY, w, h, mx, my, contentAlpha, dt, viewTop, viewBottom);
         } else {
@@ -4334,274 +4443,9 @@ public final class PulseClickGuiScreen extends Screen {
         return y + cardH;
     }
 
-    private float renderConfigManager(
-            PulseDrawContext ctx, M3ColorScheme scheme,
-            float x, float y, float w, float mx, float my, float alpha, float dt,
-            float viewTop, float viewBottom
-    ) {
-        boolean inView = my >= viewTop && my <= viewBottom;
-        ConfigManager cm = ConfigManager.getInstance();
-        float curY = y + 4.0f;
-
-        // 1. Top Card: Create / Save / Folder / Reset
-        float topCardH = 74.0f;
-        ctx.drawElevationShadow(x, curY, w, topCardH, 16.0f, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
-        ctx.fillRoundedRect(x, curY, w, topCardH, 16.0f, ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(), alpha));
-        ctx.strokeRoundedRect(x, curY, w, topCardH, 16.0f, 0.85f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.7f * alpha));
-
-        float pad = 12.0f;
-        float saveBtnW = 72.0f;
-        float inputH = 25.0f;
-        float inputW = w - pad * 2.0f - saveBtnW - 7.0f;
-        float inputX = x + pad;
-        float inputY = curY + 10.0f;
-
-        boolean inputHover = inView && mx >= inputX && mx <= inputX + inputW && my >= inputY && my <= inputY + inputH;
-        float inputHovT = updateUiHover("cfg:input", inputHover, dt);
-        int inputBg = configInputFocused ? scheme.surfaceContainerHighest()
-                : ColorUtil.stateLayer(scheme.surfaceContainer(), scheme.onSurface(), 0.06f * inputHovT);
-        ctx.fillPill(inputX, inputY, inputW, inputH, ColorUtil.scaleAlpha(inputBg, alpha));
-        if (configInputFocused) {
-            ctx.strokePill(inputX, inputY, inputW, inputH, 1.2f, ColorUtil.scaleAlpha(scheme.primary(), alpha));
-        } else {
-            ctx.strokePill(inputX, inputY, inputW, inputH, 0.7f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.6f * alpha));
-        }
-
-        String displayIn = configInput.isEmpty() && !configInputFocused
-                ? PulseLocalization.ui("Имя конфига (напр. funtime)...", "Config name (e.g. funtime)...")
-                : configInput;
-        int inTextCol = configInput.isEmpty() && !configInputFocused ? scheme.onSurfaceVariant() : scheme.onSurface();
-        String clippedIn = fieldText(ctx, displayIn, inputW-22, configInputFocused);
-        if (selectConfigText && !clippedIn.isEmpty()) {
-            ctx.fillRoundedRect(inputX+9,inputY+5,ctx.measureText(clippedIn,9)+4,inputH-10,3,
-                    ColorUtil.scaleAlpha(scheme.primary(),.35f*alpha));
-        }
-        ctx.drawText(clippedIn, inputX + 11.0f, inputY + (inputH - ctx.lineHeight(9.0f)) * 0.5f, 9.0f,
-                ColorUtil.scaleAlpha(inTextCol, alpha));
-        if (configInputFocused && !selectConfigText && (System.currentTimeMillis() / 500L) % 2L == 0L) {
-            float caretX = inputX + 11.0f + ctx.measureText(clippedIn, 9.0f) + 1.0f;
-            ctx.fillPill(caretX, inputY + 6.5f, 1.2f, 12.0f, ColorUtil.scaleAlpha(scheme.primary(), alpha));
-        }
-        hitRects.add(new HitRect(inputX, inputY, inputW, inputH, () -> {
-            configInputFocused = true;
-            searchFocused = false;
-            listeningModule = null;
-            listeningKeybindSetting = null;
-            listeningClickGuiKey = false;
-            clearPendingBindModifiers();
-            playUiClick();
-        }, null));
-
-        float saveX = inputX + inputW + 7.0f;
-        boolean saveHover = inView && mx >= saveX && mx <= saveX + saveBtnW && my >= inputY && my <= inputY + inputH;
-        float saveHovT = updateUiHover("cfg:savebtn", saveHover, dt);
-        boolean replace = configConfirm.pending("save:" + configInput);
-        int saveBg = ColorUtil.stateLayer(scheme.primary(), scheme.onPrimary(), 0.14f * saveHovT);
-        ctx.fillPill(saveX, inputY, saveBtnW, inputH, ColorUtil.scaleAlpha(saveBg, alpha));
-        ctx.drawCenteredText(replace ? PulseLocalization.ui("Заменить?", "Replace?") : PulseLocalization.ui("+ Сохр.", "+ Save"), saveX + saveBtnW * 0.5f, inputY + inputH * 0.5f, 9.0f,
-                ColorUtil.scaleAlpha(scheme.onPrimary(), alpha), true);
-        hitRects.add(new HitRect(saveX, inputY, saveBtnW, inputH, () -> {
-            saveProfile(configInput, true);
-            playUiClick();
-            addRipple(mx, my, saveX, inputY, saveBtnW, inputH, inputH * 0.5f, scheme.onPrimary());
-        }, null));
-
-        // Second row: Open Folder, Refresh, hint/feedback, Reset Default
-        float row2Y = curY + 44.0f;
-        float rowH = 20.0f;
-
-        String folderLabel = PulseLocalization.ui("Папка", "Open Folder");
-        float folderW = ctx.measureBoldText(folderLabel, 8.0f) + 16.0f;
-        boolean folderHov = inView && mx >= inputX && mx <= inputX + folderW && my >= row2Y && my <= row2Y + rowH;
-        float folderHovT = updateUiHover("cfg:folder", folderHov, dt);
-        ctx.fillPill(inputX, row2Y, folderW, rowH,
-                ColorUtil.scaleAlpha(ColorUtil.stateLayer(scheme.surfaceContainerHighest(), scheme.onSurface(), 0.09f * folderHovT), alpha));
-        ctx.drawCenteredText(folderLabel, inputX + folderW * 0.5f, row2Y + rowH * 0.5f, 8.0f,
-                ColorUtil.scaleAlpha(scheme.onSurface(), alpha), true);
-        hitRects.add(new HitRect(inputX, row2Y, folderW, rowH, () -> {
-            cm.openConfigsFolder();
-            setConfigFeedback(PulseLocalization.ui("Папка конфигов открыта", "Opened configs folder"));
-            playUiClick();
-        }, null));
-
-        float refX = inputX + folderW + 6.0f;
-        String refLabel = PulseLocalization.ui("Обновить", "Refresh");
-        float refW = ctx.measureBoldText(refLabel, 8.0f) + 14.0f;
-        boolean refHov = inView && mx >= refX && mx <= refX + refW && my >= row2Y && my <= row2Y + rowH;
-        float refHovT = updateUiHover("cfg:refresh", refHov, dt);
-        ctx.fillPill(refX, row2Y, refW, rowH,
-                ColorUtil.scaleAlpha(ColorUtil.stateLayer(scheme.surfaceContainerHighest(), scheme.onSurface(), 0.09f * refHovT), alpha));
-        ctx.drawCenteredText(refLabel, refX + refW * 0.5f, row2Y + rowH * 0.5f, 8.0f,
-                ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha), true);
-        hitRects.add(new HitRect(refX, row2Y, refW, rowH, () -> {
-            cm.refreshCache();
-            setConfigFeedback(PulseLocalization.ui("Список обновлён", "Refreshed list"));
-            playUiClick();
-        }, null));
-
-        String resetLabel = configConfirm.pending("reset") ? PulseLocalization.ui("Точно?", "Confirm?")
-                : PulseLocalization.ui("Сброс", "Reset Default");
-        float resetW = ctx.measureBoldText(PulseLocalization.ui("Точно?", "Reset Default"), 8.0f) + 16.0f;
-        float resetX = x + w - pad - resetW;
-        boolean resetHov = inView && mx >= resetX && mx <= resetX + resetW && my >= row2Y && my <= row2Y + rowH;
-        float resetHovT = updateUiHover("cfg:reset", resetHov, dt);
-        int resetBg = ColorUtil.stateLayer(scheme.errorContainer(), scheme.onErrorContainer(), 0.14f * resetHovT);
-        ctx.fillPill(resetX, row2Y, resetW, rowH, ColorUtil.scaleAlpha(resetBg, alpha));
-        ctx.drawCenteredText(resetLabel, resetX + resetW * 0.5f, row2Y + rowH * 0.5f, 8.0f,
-                ColorUtil.scaleAlpha(scheme.onErrorContainer(), alpha), true);
-        hitRects.add(new HitRect(resetX, row2Y, resetW, rowH, () -> {
-            if (!confirmConfig("reset",PulseLocalization.ui("Сбросить настройки?", "Reset settings?"))) return;
-            cm.queueResetToDefault(() -> setConfigFeedback(PulseLocalization.ui("Сброшено по умолчанию", "Reset to default")));
-            ripples.clear();
-            playUiClick();
-        }, null));
-
-        float hintX = refX + refW + 8.0f;
-        float hintMaxW = (resetX - 8.0f) - hintX;
-        if (hintMaxW > 45.0f) {
-            boolean showFb = !configFeedback.isEmpty() && System.currentTimeMillis() < configFeedbackUntilMs;
-            String hintText = showFb ? configFeedback : ".cfg save/load/del/reset";
-            float remaining = configConfirm.remaining();
-            float appear = configMessage.update(dt);
-            int hintCol = remaining > 0 ? scheme.error() : showFb ? scheme.primary() : scheme.onSurfaceVariant();
-            ctx.drawText(ctx.truncateText(hintText, hintMaxW, 8.0f, showFb),
-                    hintX, row2Y + (rowH - ctx.lineHeight(8.0f)) * .5f + (showFb ? 3*(1-appear) : 0), 8,
-                    ColorUtil.scaleAlpha(hintCol, showFb ? alpha * appear : .85f * alpha));
-            if (remaining > 0) ctx.fillPill(hintX,row2Y + rowH-2,hintMaxW*remaining,1.2f,
-                    ColorUtil.scaleAlpha(hintCol,.65f*alpha));
-        }
-
-        curY += topCardH + 12.0f;
-
-        // 2. Saved Configs Grid
-        List<ConfigManager.ConfigEntry> configs = cm.getCachedConfigs();
-        String activeName = cm.getActiveConfigName();
-        String header = PulseLocalization.ui("СОХРАНЁННЫЕ КОНФИГИ (", "SAVED CONFIGS (") + configs.size() + ")"
-                + (activeName != null && !activeName.isEmpty()
-                        ? PulseLocalization.ui(" • Активен: ", " • Active: ") + activeName : "");
-        ctx.drawBoldText(ctx.truncateText(header, w - 4.0f, 8.4f, true), x + 2.0f, curY, 8.4f,
-                ColorUtil.scaleAlpha(scheme.primary(), alpha));
-        curY += 15.0f;
-
-        if (configs.isEmpty()) {
-            float emptyH = 56.0f;
-            ctx.fillRoundedRect(x, curY, w, emptyH, 14.0f, ColorUtil.scaleAlpha(scheme.surfaceContainer(), alpha));
-            ctx.strokeRoundedRect(x, curY, w, emptyH, 14.0f, 0.8f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.55f * alpha));
-            ctx.drawCenteredText(
-                    PulseLocalization.ui("Профилей пока нет — введите имя выше или .cfg save <имя>",
-                            "No profiles yet — enter a name above or .cfg save <name>"),
-                    x + w * 0.5f, curY + emptyH * 0.5f, 8.6f, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha), false);
-            return curY + emptyH + 8.0f;
-        }
-
-        int cols = w >= 360.0f ? 2 : 1;
-        float colGap = 8.0f;
-        float cardW = (w - colGap * (cols - 1)) / cols;
-        float cardH = 64.0f;
-        for (int i = 0; i < configs.size(); i++) {
-            ConfigManager.ConfigEntry entry = configs.get(i);
-            boolean isActive = activeName != null && activeName.equalsIgnoreCase(entry.name());
-            int col = i % cols;
-            int row = i / cols;
-            float cx = x + col * (cardW + colGap);
-            float cy = curY + row * (cardH + 8.0f);
-            if (cy + cardH < viewTop - 8.0f || cy > viewBottom + 8.0f) {
-                continue;
-            }
-
-            float focus = updateUiHover("cfg:card:"+entry.name(), inView && mx >= cx && mx < cx+cardW
-                    && my >= cy && my < cy+cardH, dt);
-            cy -= focus;
-            int cardBg = ColorUtil.lerp(isActive ? scheme.surfaceContainerHigh() : scheme.surfaceContainer(),
-                    scheme.primaryContainer(), .22f * focus);
-            ctx.fillRoundedRect(cx, cy, cardW, cardH, 14.0f, ColorUtil.scaleAlpha(cardBg, alpha));
-            ctx.strokeRoundedRect(cx, cy, cardW, cardH, 14.0f, isActive ? 1.2f : 0.8f,
-                    ColorUtil.scaleAlpha(isActive ? scheme.primary() : scheme.outlineVariant(), (isActive ? 0.9f : 0.55f) * alpha));
-
-            float badgeReserve = isActive ? 54.0f : 12.0f;
-            String clippedName = ctx.truncateText(entry.name(), cardW - 22.0f - badgeReserve, 10.0f, true);
-            ctx.drawBoldText(clippedName, cx + 11.0f, cy + 7.5f, 10.0f,
-                    ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
-
-            String authorLine = PulseLocalization.ui("Автор · ", "By ") + (entry.author() == null || entry.author().isEmpty()
-                    ? PulseLocalization.ui("Неизвестен", "Unknown") : entry.author());
-            ctx.drawText(ctx.truncateText(authorLine, cardW - 22.0f, 7.6f, false),
-                    cx + 11.0f, cy + 20.5f, 7.6f, ColorUtil.scaleAlpha(scheme.primary(), alpha));
-
-            if (isActive) {
-                String badge = PulseLocalization.ui("АКТИВЕН", "ACTIVE");
-                float bw = ctx.measureBoldText(badge, 6.8f) + 10.0f;
-                float bx = cx + cardW - bw - 10.0f;
-                float by = cy + 8.0f;
-                ctx.fillPill(bx, by, bw, 13.0f, ColorUtil.scaleAlpha(scheme.primaryContainer(), alpha));
-                ctx.drawCenteredText(badge, bx + bw * 0.5f, by + 6.5f, 6.8f,
-                        ColorUtil.scaleAlpha(scheme.onPrimaryContainer(), alpha), true);
-            }
-
-            // Bottom action row: Load, Save (overwrite), Delete
-            float btnY = cy + 37.5f;
-            float btnH = 19.0f;
-            float delSize = 19.0f;
-            float delX = cx + cardW - delSize - 10.0f;
-
-            float ovW = 48.0f;
-            float ovX = delX - ovW - 5.0f;
-
-            float loadX = cx + 10.0f;
-            float loadW = Math.max(46.0f, ovX - loadX - 5.0f);
-
-            boolean loadHov = inView && mx >= loadX && mx <= loadX + loadW && my >= btnY && my <= btnY + btnH;
-            float loadHovT = updateUiHover("cfg:load:" + entry.name(), loadHov, dt);
-            int loadBg = ColorUtil.lerp(scheme.primaryContainer(), scheme.primary(), loadHovT);
-            int loadFg = ColorUtil.lerp(scheme.onPrimaryContainer(), scheme.onPrimary(), loadHovT);
-            ctx.fillPill(loadX, btnY, loadW, btnH, ColorUtil.scaleAlpha(loadBg, alpha));
-            ctx.drawCenteredText(PulseLocalization.ui("Загрузить", "Load"), loadX + loadW * 0.5f, btnY + btnH * 0.5f, 8.0f,
-                    ColorUtil.scaleAlpha(loadFg, alpha), true);
-            hitRects.add(new HitRect(loadX, btnY, loadW, btnH, () -> {
-                configConfirm.cancel();
-                cm.queueLoadConfig(entry.name(), ok -> setConfigFeedback((ok ? PulseLocalization.ui("Загружен · ", "Loaded · ")
-                        : PulseLocalization.ui("Ошибка загрузки · ", "Load failed · ")) + entry.name()));
-                ripples.clear();
-                playUiClick();
-            }, null));
-
-            boolean ovHov = inView && mx >= ovX && mx <= ovX + ovW && my >= btnY && my <= btnY + btnH;
-            float ovHovT = updateUiHover("cfg:ov:" + entry.name(), ovHov, dt);
-            int ovBg = ColorUtil.stateLayer(scheme.surfaceContainerHighest(), scheme.onSurface(), 0.11f * ovHovT);
-            ctx.fillPill(ovX, btnY, ovW, btnH, ColorUtil.scaleAlpha(ovBg, alpha));
-            ctx.drawCenteredText(configConfirm.pending("save:" + entry.name()) ? PulseLocalization.ui("Точно?", "Sure?")
-                    : PulseLocalization.ui("Сохр.", "Save"), ovX + ovW * 0.5f, btnY + btnH * 0.5f, 7.8f,
-                    ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha), true);
-            hitRects.add(new HitRect(ovX, btnY, ovW, btnH, () -> {
-                saveProfile(entry.name(), false);
-                playUiClick();
-                addRipple(mx, my, ovX, btnY, ovW, btnH, btnH * 0.5f, scheme.primary());
-            }, null));
-
-            boolean delHov = inView && mx >= delX && mx <= delX + delSize && my >= btnY && my <= btnY + btnH;
-            float delHovT = updateUiHover("cfg:del:" + entry.name(), delHov, dt);
-            boolean deleting = configConfirm.pending("delete:" + entry.name());
-            if (deleting) delHovT = 1;
-            int delBg = ColorUtil.lerp(scheme.surfaceContainerHighest(), scheme.errorContainer(), delHovT);
-            int delFg = ColorUtil.lerp(scheme.onSurfaceVariant(), scheme.onErrorContainer(), delHovT);
-            ctx.fillCircle(delX + delSize * 0.5f, btnY + btnH * 0.5f, delSize * 0.5f, ColorUtil.scaleAlpha(delBg, alpha));
-            ctx.drawIcon(deleting ? PulseIcon.CHECK : PulseIcon.CLOSE, delX + delSize * 0.5f, btnY + btnH * 0.5f, 7.5f, ColorUtil.scaleAlpha(delFg, alpha));
-            hitRects.add(new HitRect(delX, btnY, delSize, btnH, () -> {
-                if (!confirmConfig("delete:"+entry.name(),PulseLocalization.ui("Удалить ", "Delete ")+entry.name()+"?")) return;
-                boolean ok = cm.deleteConfig(entry.name());
-                setConfigFeedback((ok ? PulseLocalization.ui("Удалён · ", "Deleted · ")
-                        : PulseLocalization.ui("Ошибка удаления · ", "Delete failed · ")) + entry.name());
-                playUiClick();
-            }, null));
-        }
-
-        int totalRows = (configs.size() + cols - 1) / cols;
-        return curY + totalRows * (cardH + 8.0f) + 6.0f;
-    }
-
     private boolean confirmConfig(String key, String prompt) {
         if (configConfirm.accept(key)) return true;
-        showConfigFeedback(prompt + PulseLocalization.ui(" Ещё раз для подтверждения", " Press again to confirm"));
+        showConfigFeedback(prompt);
         return false;
     }
 
@@ -4615,6 +4459,7 @@ public final class PulseClickGuiScreen extends Screen {
         if (manager.configExists(safe) && !confirmConfig("save:" + safe,
                 PulseLocalization.ui("Заменить ", "Replace ") + safe + "?")) return;
         boolean ok = manager.saveConfig(safe);
+        if (ok) profileOffset = -1;
         if (ok && clearField) {
             configInput = "";
             selectConfigText = false;
@@ -4841,11 +4686,10 @@ public final class PulseClickGuiScreen extends Screen {
             return true;
         }
         boolean popup = profilesOpen;
-        profilesOpen = false;
         for (int i = hitRects.size() - 1; i >= 0; i--) {
             HitRect hr = hitRects.get(i);
             if (hr.contains(mx, my)) {
-                if (popup) hitRects.clear();
+                if (popup) configInputFocused = false;
                 if (dialog==null) searchFocused=false;
                 if (button == InputConstants.MOUSE_BUTTON_LEFT && hr.onLeftClick != null) {
                     hr.onLeftClick.run();
@@ -4863,7 +4707,7 @@ public final class PulseClickGuiScreen extends Screen {
                 if (popup) return true;
             }
         }
-        if (popup) { hitRects.clear(); return true; }
+        if (popup) { closeProfiles(); return true; }
         searchFocused = false;
         configInputFocused = false;
         // The narrow handle and any unused header space can move the window.
@@ -4980,12 +4824,16 @@ public final class PulseClickGuiScreen extends Screen {
             return true;
         }
         if (closing) return true;
+        int keyCode = event.key();
         if (profilesOpen) {
-            profilesOpen = false;
-            hitRects.clear();
+            if (keyCode == InputConstants.KEY_ESCAPE) {
+                if (configConfirm.remaining() > 0) setConfigFeedback(PulseLocalization.ui("Отменено", "Cancelled"));
+                else closeProfiles();
+            } else if (configInputFocused) {
+                handleConfigKey(event);
+            }
             return true;
         }
-        int keyCode = event.key();
         if (editingSlot>=0) {
             if (keyCode==InputConstants.KEY_ESCAPE) finishPresetName(false);
             else if (keyCode==InputConstants.KEY_RETURN || keyCode==InputConstants.KEY_NUMPADENTER) finishPresetName(true);
@@ -5079,46 +4927,6 @@ public final class PulseClickGuiScreen extends Screen {
             listeningClickGuiKey = false;
             clearPendingBindModifiers();
             playUiClick();
-            return true;
-        }
-
-        if (keyCode == InputConstants.KEY_ESCAPE && configConfirm.remaining() > 0) {
-            setConfigFeedback(PulseLocalization.ui("Отменено", "Cancelled"));
-            return true;
-        }
-        if (configInputFocused) {
-            if (event.hasControlDown() && keyCode == InputConstants.KEY_A) {
-                selectConfigText = !configInput.isEmpty();
-                return true;
-            }
-            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
-                if (!submitDown) {
-                    submitDown = true;
-                    saveProfile(configInput, true);
-                    playUiClick();
-                }
-                return true;
-            }
-            if (keyCode == InputConstants.KEY_ESCAPE) {
-                if (!configInput.isEmpty()) {
-                    configInput = "";
-                } else {
-                    configInputFocused = false;
-                }
-                return true;
-            }
-            if (keyCode == InputConstants.KEY_BACKSPACE || (selectConfigText && keyCode == InputConstants.KEY_DELETE)) {
-                if (configConfirm.remaining() > 0) setConfigFeedback("");
-                configInput = MenuSearch.backspace(configInput,selectConfigText || event.hasControlDown());
-                selectConfigText = false;
-                return true;
-            }
-            if (event.isPaste()) {
-                if (configConfirm.remaining() > 0) setConfigFeedback("");
-                configInput = appendClipboardText(selectConfigText ? "" : configInput, 24, true);
-                selectConfigText = false;
-                return true;
-            }
             return true;
         }
 
@@ -5258,7 +5066,7 @@ public final class PulseClickGuiScreen extends Screen {
             if (event.isAllowedChatCharacter()) appendPresetName(event.codepointAsString());
             return true;
         }
-        if (configInputFocused && listeningModule == null && listeningKeybindSetting == null
+        if (profilesOpen && configInputFocused && listeningModule == null && listeningKeybindSetting == null
                 && !listeningClickGuiKey && event.isAllowedChatCharacter()) {
             String cp = event.codepointAsString();
             if (cp.length()==1 && (selectConfigText || configInput.length()<24) && ConfigManager.isValidNameChar(cp.charAt(0))) {

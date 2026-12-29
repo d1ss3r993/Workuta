@@ -115,8 +115,11 @@ public final class RotationPresets {
         JsonObject data=new JsonObject();
         for (var mode : modes) {
             var value=input.get(mode.getName());
-            if (value==null || !value.isJsonPrimitive() || !mode.getModes().contains(value.getAsString())) return null;
-            data.addProperty(mode.getName(),value.getAsString());
+            if (value==null || !value.isJsonPrimitive()) return null;
+            String selected=value.getAsString();
+            if ("Rotation".equals(mode.getName())) selected=KillAuraRotationEngine.knownMode(selected);
+            if (selected==null || !mode.getModes().contains(selected)) return null;
+            data.addProperty(mode.getName(),selected);
         }
         for (var slider : sliders) {
             var value=input.get(slider.getName());

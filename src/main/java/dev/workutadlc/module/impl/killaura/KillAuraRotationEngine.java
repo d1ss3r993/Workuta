@@ -22,17 +22,19 @@ public final class KillAuraRotationEngine {
 
     /** Normalize saved names before ModeSetting validates its options. */
     public static String savedMode(String mode) {
+        // Unrecognized names in early configs represented Neuro variants.
+        String known = knownMode(mode);
+        return known == null ? "Neuro" : known;
+    }
+
+    static String knownMode(String mode) {
         String key = mode == null ? "" : mode.strip().toLowerCase(Locale.ROOT);
         return switch (key) {
-            case "grim" -> "Grim";
+            case "grim", "shard", "spooky", "spookytime", "funtime", "smooth", "плавная", "плавный" -> "Grim";
             case "matrix", "snap" -> "Matrix";
-            case "shard" -> "Shard";
-            case "spooky", "spookytime" -> "Spooky";
-            case "funtime" -> "Funtime";
-            case "smooth", "плавная" -> "Smooth";
+            case "neuro", "нейро" -> "Neuro";
             case "custom", "кастомная" -> "Custom";
-            // Keep profiles from earlier Neuro builds readable.
-            default -> "Neuro";
+            default -> null;
         };
     }
 
