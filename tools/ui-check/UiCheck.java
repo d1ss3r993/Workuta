@@ -739,9 +739,43 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.runOnClient(mc -> M3ThemeManager.getInstance().setClickLayout(M3ThemeManager.ClickLayout.PANELS));
             ctx.setScreen(PulseClickGuiScreen::new);
             shot(ctx,"garlands-panels");
+            checkPanelAtmosphere(ctx);
             ctx.setScreen(() -> null);
             checkWardrobePreview(ctx);
         }
+    }
+
+    private static void checkPanelAtmosphere(ClientGameTestContext ctx) {
+        // Panels at 1440x900, 2x GUI scale, 90% user scale.
+        click(ctx,811,284,MOUSE_BUTTON_LEFT);
+        shot(ctx,"panels-atmosphere");
+        click(ctx,865,162,MOUSE_BUTTON_LEFT);
+        shot(ctx,"panels-preview");
+        if (!ctx.computeOnClient(mc -> M3ThemeManager.getInstance().sideAtmosphere()))
+            throw new AssertionError("Panels did not open the preview from their own header");
+        click(ctx,1016,105,MOUSE_BUTTON_LEFT);
+        shot(ctx,"panels-redocked");
+        click(ctx,1040,162,MOUSE_BUTTON_LEFT);
+        shot(ctx,"panels-return");
+        if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof PulseClickGuiScreen
+                && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.PANELS
+                && !M3ThemeManager.getInstance().sideAtmosphere()))
+            throw new AssertionError("Returning from the preview changed the layout");
+        editorShortcut(ctx,InputConstants.KEY_F);
+        ctx.getInput().typeChars("Atmosphere");
+        ctx.waitTicks(12);
+        ctx.getInput().pressKey(InputConstants.KEY_RETURN);
+        ctx.waitTicks(18);
+        click(ctx,413,655,MOUSE_BUTTON_LEFT);
+        shot(ctx,"panels-return-search");
+        // The filtered row is still at the top after returning to the list.
+        click(ctx,811,198,MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(14);
+        click(ctx,865,162,MOUSE_BUTTON_LEFT);
+        if (!ctx.computeOnClient(mc -> M3ThemeManager.getInstance().sideAtmosphere()))
+            throw new AssertionError("The panel search or the editor was lost on return");
+        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        ctx.waitFor(mc -> mc.gui.screen()==null,100);
     }
 
     private static void checkWardrobePreview(ClientGameTestContext ctx) {

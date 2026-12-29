@@ -485,12 +485,15 @@ public final class PulseClickGuiScreen extends Screen {
                 // Keep text and height at the original scale even on width-limited screens.
                 float fit=baseFit(lw,lh,panels ? span : FRAME_WIDTH,panels);
                 float scale=fit*theme.getClickGuiScale()/100f;
-                if (atmosphereEditor != null) scale = Math.min(scale, Math.min((lw-12)/span, (lh-16)/452));
-                float height=panels ? panelHeight(lh,fit)+54 : 452;
+                float height=panels ? columnHeight(lh,fit)+54 : 452;
+                if (atmosphereEditor != null) scale = Math.min(scale, Math.min((lw-12)/span, (lh-16)/height));
                 // Continue to expose the outer columns when the user zooms past the viewport.
                 boolean pan = activeDrag==null && !draggingWindow && minecraft.gui.screen()==this;
-                panX=edgePan(panX,pan ? mouseX : -1,lw,span*scale,dt);
-                panY=edgePan(panY,pan ? mouseY : -1,lh,height*scale,dt);
+                boolean panelEditor = panels && atmosphereEditor != null;
+                if (!panelEditor) {
+                    panX=edgePan(panX,pan ? mouseX : -1,lw,span*scale,dt);
+                    panY=edgePan(panY,pan ? mouseY : -1,lh,height*scale,dt);
+                }
                 if(!panels) {
                     float reachX=Math.max(0,(lw-span*scale)/2);
                     float reachY=Math.max(0,(lh-height*scale)/2);
@@ -500,7 +503,14 @@ public final class PulseClickGuiScreen extends Screen {
                 offX += layoutDirection * 12 * (1-layoutEnter.getValue());
                 var frame=windowTransform(panels,lw,lh,span,scale,animation,slide,offX,offY);
                 transform=new MenuFrame.Transform(frame.cx(),frame.cy(),frame.scale(),frame.slideY(),
-                        frame.offsetX()+panX,frame.offsetY()+panY);
+                        frame.offsetX()+(panelEditor ? 0 : panX),frame.offsetY()+(panelEditor ? 0 : panY));
+                if (panelEditor && dock < 1) {
+                    // Keep the surrounding columns still while only the editor moves to the right.
+                    transform.push(ctx);
+                    renderColumns(ctx,scheme,.54f*backdrop,-10000,-10000,dt);
+                    ctx.popTransform();
+                    hitRects.clear();
+                }
                 if (dock>0) {
                     var side=AtmosphereEditor.sideTransform(lw,lh,theme.getClickGuiScale());
                     transform=new MenuFrame.Transform(lw/2,lh/2,
@@ -537,7 +547,8 @@ public final class PulseClickGuiScreen extends Screen {
             if (dialog != null) {
                 renderDialog(ctx, scheme, mx, my, alpha, dt);
             } else {
-                if (columnsVisible()) renderColumns(ctx,scheme,alpha,mx,my,dt);
+                if (panels && atmosphereEditor != null) renderPanelAtmosphere(ctx,scheme,alpha,mx,my,dock);
+                else if (panels) renderColumns(ctx,scheme,alpha,mx,my,dt);
                 else renderClassic(ctx, scheme, alpha, mx, my, dt);
             }
             if (themeWaveProgress < 1.0f) {
@@ -672,8 +683,9 @@ public final class PulseClickGuiScreen extends Screen {
         return Math.min(.95f,Math.min(w/(span+30),h/(panels?390:484)));
     }
 
-    private static float panelHeight(float h,float fit) {
-        return Math.clamp(h/fit-106,284f,408f);
+    private float columnHeight(float h,float fit) {
+        // Leave room for all five sections and the back button on short screens.
+        return Math.clamp(h/fit-106,atmosphereEditor == null ? 284f : 366f,408f);
     }
 
     static float dialogScale(float w,float h,int percent) {
@@ -745,7 +757,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private boolean columnsVisible() {
-        return atmosphereEditor == null && dialog == null && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.PANELS;
+        return dialog == null && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.PANELS;
     }
 
     private void filterColumns() {
@@ -775,7 +787,7 @@ public final class PulseClickGuiScreen extends Screen {
         if(wardrobe) filterCosmetics(); else filterColumns();
         float span=panelSpan();
         float fit=baseFit(ctx.getLogicalWidth(),ctx.getLogicalHeight(),span,true);
-        float h=panelHeight(ctx.getLogicalHeight(),fit);
+        float h=columnHeight(ctx.getLogicalHeight(),fit);
         float x=(ctx.getLogicalWidth()-span)/2,y=(ctx.getLogicalHeight()-h-54)/2;
         lastWinX=x; lastWinY=y; lastWinW=span; lastWinH=h;
         int ink=ColorUtil.scaleAlpha(s.onSurface(),a),accent=ColorUtil.scaleAlpha(s.primary(),a);
@@ -793,6 +805,7 @@ public final class PulseClickGuiScreen extends Screen {
         float panelProgress = wardrobe ? 1 : tabEnterAnim.getValue();
         float initialY = y, initialAlpha = a;
         for(int i=0;!wardrobe && i<5;i++) {
+            if (atmosphereEditor != null && i >= 1 && i <= 3) continue;
             float reveal = stagger(panelProgress, (layoutDirection>0 ? i : 4-i) * .06f);
             y = initialY + (1 - reveal) * 14;
             a = initialAlpha * reveal;
@@ -955,6 +968,33 @@ public final class PulseClickGuiScreen extends Screen {
         renderProfileMenu(ctx,s,barX+46,bar-6,h,mx,my,a,dt);
     }
 
+    private void renderPanelAtmosphere(PulseDrawContext ctx,M3ColorScheme scheme,float alpha,
+                                       float mx,float my,float dock) {
+        float lw=ctx.getLogicalWidth(), lh=ctx.getLogicalHeight();
+        float fit=baseFit(lw,lh,panelSpan(),true);
+        float w=Mth.lerp(dock,2*STEP+COL,AtmosphereEditor.WIDTH);
+        float h=Mth.lerp(dock,columnHeight(lh,fit),AtmosphereEditor.HEIGHT);
+        float x=Mth.lerp(dock,(lw-panelSpan())/2+STEP,(lw-AtmosphereEditor.WIDTH)/2);
+        float y=(lh-h-54*(1-dock))/2;
+        lastWinX=x; lastWinY=y; lastWinW=w; lastWinH=h;
+        ctx.drawElevationShadow(x,y,w,h,16,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
+        drawEditorGlass(ctx,scheme,x,y,w,h,scheme.surface(),alpha,dock);
+        Frost.edge(ctx,x,y,w,16,alpha);
+        Frost.garland(ctx,x+17,y,w-34,alpha);
+        ctx.strokeRoundedRect(x,y,w,h,16,.85f,ColorUtil.scaleAlpha(scheme.onSurface(),.14f*alpha));
+        float inset=12-2*dock;
+        atmosphereEditor.draw(ctx,x+12,y+inset,w-24,h-2*inset,mx,my,alpha);
+    }
+
+    private static void drawEditorGlass(PulseDrawContext ctx,M3ColorScheme scheme,float x,float y,
+                                        float w,float h,int bg,float alpha,float dock) {
+        int glass=ColorUtil.lerp(scheme.surface(),scheme.primary(),.035f);
+        ctx.drawAtmosphereGlass(x,y,w,h,16,ColorUtil.lerp(bg,glass,dock),alpha);
+        ctx.fillRoundedRectGradientV(x,y,w,h,16,
+                ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(),.32f*alpha*dock),
+                ColorUtil.scaleAlpha(scheme.surfaceContainerLowest(),.46f*alpha*dock));
+    }
+
     private void renderClassic(
             PulseDrawContext ctx, M3ColorScheme scheme,
             float alpha, float mx, float my, float dt
@@ -976,11 +1016,7 @@ public final class PulseClickGuiScreen extends Screen {
         int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
         ctx.drawElevationShadow(x,y,width,height,16,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
         if (atmosphereEditor != null) {
-            int glass=ColorUtil.lerp(scheme.surface(),scheme.primary(),.035f);
-            ctx.drawAtmosphereGlass(x,y,width,height,16,ColorUtil.lerp(bg,glass,dock),alpha);
-            ctx.fillRoundedRectGradientV(x,y,width,height,16,
-                    ColorUtil.scaleAlpha(scheme.surfaceContainerHigh(),.32f*alpha*dock),
-                    ColorUtil.scaleAlpha(scheme.surfaceContainerLowest(),.46f*alpha*dock));
+            drawEditorGlass(ctx,scheme,x,y,width,height,bg,alpha,dock);
         } else {
             ctx.drawPanel(x,y,width,height,16,bg,(.46f+.32f*theme.getEffectiveMenuSurfaceAlpha()+day*.17f)*alpha);
         }
@@ -2608,20 +2644,27 @@ public final class PulseClickGuiScreen extends Screen {
         hitRects.add(new HitRect(bx,y+4,30,22,()->listenForBind(module),null));
     }
 
+    private void closeAtmosphere() {
+        atmosphereEditor = null;
+        hitRects.clear();
+        PulseConfig.getInstance().saveAsync();
+        playUiClick();
+    }
+
     private void selectModule(Module module) {
         if (module instanceof dev.workutadlc.module.impl.AmbienceModule atmosphere && minecraft != null) {
-            if (activeTab != NavTab.RENDER || !searchQuery.isBlank() || favoritesOnly) switchTab(NavTab.RENDER);
+            boolean panels = columnsVisible();
+            if (!panels && (activeTab != NavTab.RENDER || !searchQuery.isBlank() || favoritesOnly)) switchTab(NavTab.RENDER);
             else selectModule(null);
-            profilesOpen = preview = searchFocused = false;
+            if (!panels) {
+                preview = false;
+                panX = panY = 0;
+            }
+            profilesOpen = searchFocused = false;
             expandedModule = null;
             expansion.snapTo(0);
-            panX = panY = 0;
-            atmosphereEditor = new AtmosphereEditor(atmosphere, () -> {
-                atmosphereEditor = null;
-                hitRects.clear();
-                PulseConfig.getInstance().saveAsync();
-                playUiClick();
-            });
+            hitRects.clear();
+            atmosphereEditor = new AtmosphereEditor(atmosphere, this::closeAtmosphere);
             return;
         }
         if(module==null || !frostLayout()) pinned.clear();
@@ -4681,6 +4724,11 @@ public final class PulseClickGuiScreen extends Screen {
         if (atmosphereEditor != null) {
             if (button != InputConstants.MOUSE_BUTTON_LEFT || atmosphereEditor.click(mx,my)
                     || atmosphereEditor.side() || atmosphereEditor.sideAmount()>0) return true;
+            if (columnsVisible()) {
+                // A click outside dismisses the editor without triggering the module underneath.
+                if (mx<lastWinX || mx>lastWinX+lastWinW || my<lastWinY || my>lastWinY+lastWinH) closeAtmosphere();
+                return true;
+            }
         }
         if (editingSlot>=0) finishPresetName(true);
 
