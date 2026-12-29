@@ -87,7 +87,7 @@ public final class AutoElytraModule extends Module {
         if (!player.isAlive() || player.isSpectator() || player.isPassenger()
                 || (freecam != null && freecam.isEnabled())
                 || (mm.getElytraTarget() != null && mm.getElytraTarget().isActiveCombat())
-                || (mm.getAutoMace() != null && mm.getAutoMace().isActive())) {
+                || (mm.getAutoMace() != null && mm.getAutoMace().isFlightActive())) {
             return;
         }
 

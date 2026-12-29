@@ -178,18 +178,6 @@ public final class MaceHelperModule extends Module {
             restoreOtherMace(mc);
         }
 
-        // AutoMace manages both slots for its own combo. Never start a second swap.
-        if (autoMaceActive()) {
-            if (equippedMaceForFall) restoreMace(mc);
-            if (elySwappedToChest) {
-                restoreElyHelperWeapon(mc, player);
-                resetElyHelperState();
-            }
-            airborneStartMs = 0L;
-            lastHeightTargetId = -1;
-            return;
-        }
-
         if (elyHelper.get()) {
             tickElyHelper(mc, player);
         } else if (elySwappedToChest) {
@@ -348,6 +336,10 @@ public final class MaceHelperModule extends Module {
         }
         ElytraTargetModule et = ModuleManager.getInstance().getElytraTarget();
         if (et != null && (et.isRecastEngaged() || et.isTotemPopControlling() || et.isActiveCombat())) {
+            return;
+        }
+        AutoMaceModule am = ModuleManager.getInstance().getAutoMace();
+        if (am != null && am.isActive()) {
             return;
         }
 
@@ -660,14 +652,9 @@ public final class MaceHelperModule extends Module {
         return !(holdingAxe && targetBlocking);
     }
 
-    private static boolean autoMaceActive() {
-        AutoMaceModule am = ModuleManager.getInstance().getAutoMace();
-        return am != null && am.isActive();
-    }
-
     public void onPreAttack(Player attacker, Entity target) {
         recordAttackTarget(attacker, target);
-        if (!isEnabled() || inStunSlam || !mode.is("Other") || autoMaceActive()) {
+        if (!isEnabled() || inStunSlam || !mode.is("Other")) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -695,7 +682,7 @@ public final class MaceHelperModule extends Module {
     }
 
     public void onPostAttack(Player attacker, Entity target) {
-        if (!isEnabled() || inStunSlam || !mode.is("Other") || autoMaceActive()) {
+        if (!isEnabled() || inStunSlam || !mode.is("Other")) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -785,8 +772,7 @@ public final class MaceHelperModule extends Module {
             if (player.getInventory().getItem(otherSavedHotbar).is(Items.MACE)) {
                 performImmediateSwap(mc, player, otherSavedInv, otherSavedHotbar);
             }
-        } else if (otherSavedHotbar >= 0 && otherSavedHotbar < 9
-                && player.getInventory().getSelectedItem().is(Items.MACE)) {
+        } else if (otherSavedHotbar >= 0 && otherSavedHotbar < 9) {
             player.getInventory().setSelectedSlot(otherSavedHotbar);
         }
         otherRestorePending = false;

@@ -2847,7 +2847,7 @@ class BindAndModuleTest {
         assertTrue(Float.isFinite(autoMaceGlide[0]) && autoMaceGlide[1] > 30.0f);
 
         // AutoMace SpearMace mode & dash / auto-wind helpers
-        assertEquals(List.of("Auto", "SpearMace", "Elytra"), am.getModeSetting().getModes());
+        assertEquals(List.of("Auto", "SpearMace", "Elytra", "Mace Spam"), am.getModeSetting().getModes());
         assertEquals("Auto", am.getModeSetting().get());
         assertNotNull(am.getSettings().stream().filter(s -> s.getName().equals("Auto Wind")).findFirst().orElse(null));
         assertNotNull(am.getSettings().stream().filter(s -> s.getName().equals("Spear Dash")).findFirst().orElse(null));
