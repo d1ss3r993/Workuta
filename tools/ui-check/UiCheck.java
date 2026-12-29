@@ -543,6 +543,32 @@ public final class UiCheck implements FabricClientGameTest {
         });
     }
 
+    private static void checkCrystalInteractions(ClientGameTestContext ctx) {
+        BlockPos wall = ctx.computeOnClient(mc -> mc.player.blockPosition().south());
+        BlockPos base = wall.south(2);
+        var air = Blocks.AIR.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        var oldBase = ctx.computeOnClient(mc -> mc.level.getBlockState(base));
+        var oldTop = ctx.computeOnClient(mc -> mc.level.getBlockState(base.above()));
+        var oldWall = ctx.computeOnClient(mc -> mc.level.getBlockState(wall));
+        var oldWallTop = ctx.computeOnClient(mc -> mc.level.getBlockState(wall.above()));
+        try {
+            placeCover(ctx, base, Blocks.OBSIDIAN.defaultBlockState(), air);
+            placeCover(ctx, wall, air, air);
+            ctx.runOnClient(mc -> dev.workutadlc.module.impl.CrystalCheck.verify(mc.player, base, false));
+            placeCover(ctx, wall, stone, stone);
+            ctx.runOnClient(mc -> dev.workutadlc.module.impl.CrystalCheck.verify(mc.player, base, true));
+            placeCover(ctx, base, Blocks.RESPAWN_ANCHOR.defaultBlockState(), air);
+            ctx.runOnClient(mc -> dev.workutadlc.module.impl.CrystalCheck.verify(mc.player, base, true));
+            placeCover(ctx, wall, air, air);
+            ctx.runOnClient(mc -> dev.workutadlc.module.impl.CrystalCheck.verify(mc.player, base, false));
+            System.out.println("UI CHECK CrystalAura: obsidian, anchor, support, crystal, wall and reach");
+        } finally {
+            placeCover(ctx, wall, oldWall, oldWallTop);
+            placeCover(ctx, base, oldBase, oldTop);
+        }
+    }
+
     private static void checkNeuro(ClientGameTestContext ctx) {
         var mm = ModuleManager.getInstance();
         var aura = mm.getKillAura();
@@ -869,6 +895,7 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitTicks(40);
             checkWindJump(ctx, 3, -55);
             checkWindJump(ctx, 12, 0);
+            checkCrystalInteractions(ctx);
             checkNeuro(ctx);
             checkRotationEditor(ctx);
             int oldDistance = ctx.computeOnClient(mc -> mc.options.renderDistance().get());

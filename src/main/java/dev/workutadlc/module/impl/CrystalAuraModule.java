@@ -54,6 +54,7 @@ import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -68,6 +69,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Combat module: automated CPvP CrystalAura with smooth GCD silent rotation,
@@ -89,6 +91,7 @@ public final class CrystalAuraModule extends Module {
     private enum ActionStatus {
         NONE,
         ROTATING,
+        REJECTED,
         ACTED
     }
 
@@ -563,19 +566,44 @@ public final class CrystalAuraModule extends Module {
         return toEye.dot(normal) > 0.02;
     }
 
-    private static Direction findBestVisibleFace(Vec3 eye, BlockPos blockPos, Direction preferredFace) {
-        if (preferredFace != null && isFaceVisibleFromEye(eye, blockPos, preferredFace)) {
-            return preferredFace;
-        }
-        Direction best = null;
-        double bestDot = 0.02;
-        for (Direction d : Direction.values()) {
-            Vec3 faceCenter = Vec3.atCenterOf(blockPos)
-                    .add(Vec3.atLowerCornerOf(d.getUnitVec3i()).scale(0.5));
-            double dot = eye.subtract(faceCenter).dot(Vec3.atLowerCornerOf(d.getUnitVec3i()));
-            if (dot > bestDot) {
-                bestDot = dot;
-                best = d;
+    private double blockReach(LocalPlayer player) {
+        return Math.min(placeRange.get(), player.blockInteractionRange());
+    }
+
+    static boolean matchesBlockHit(HitResult result, Vec3 eye, double reach, BlockPos pos, Direction face) {
+        return result instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
+                && !hit.isInside() && hit.getBlockPos().equals(pos) && hit.getDirection() == face
+                && eye.distanceToSqr(hit.getLocation()) <= reach * reach;
+    }
+
+    // Intersect the outline itself. A face pointing toward the eye can still be hidden behind a block.
+    private static BlockHitResult traceFace(LocalPlayer player, Vec3 eye, BlockPos pos, Direction face, double reach) {
+        if (!isFaceVisibleFromEye(eye, pos, face)) return null;
+        Vec3 normal = Vec3.atLowerCornerOf(face.getUnitVec3i());
+        Vec3 aim = Vec3.atCenterOf(pos).add(normal.scale(0.5));
+        Vec3 end = aim.add(aim.subtract(eye).normalize().scale(0.501));
+        BlockHitResult hit = player.level().clip(new ClipContext(
+                eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return matchesBlockHit(hit, eye, reach, pos, face) ? hit : null;
+    }
+
+    static BlockHitResult findVisibleHit(LocalPlayer player, BlockPos pos, double reach, boolean support) {
+        Vec3 eye = player.getEyePosition();
+        BlockHitResult best = null;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (Direction face : Direction.values()) {
+            BlockPos clicked = support ? pos.relative(face.getOpposite()) : pos;
+            if (support) {
+                BlockState state = player.level().getBlockState(clicked);
+                if (state.canBeReplaced() || state.getCollisionShape(player.level(), clicked).isEmpty()) continue;
+            }
+            BlockHitResult hit = traceFace(player, eye, clicked, face, reach);
+            if (hit == null) continue;
+            if (!support && face == Direction.UP) return hit;
+            double distance = eye.distanceToSqr(hit.getLocation());
+            if (distance < bestDistance) {
+                best = hit;
+                bestDistance = distance;
             }
         }
         return best;
@@ -625,7 +653,8 @@ public final class CrystalAuraModule extends Module {
         }
 
         FreecamModule freecam = ModuleManager.getInstance().getFreecam();
-        if (Module.isScreenBlocking(mc, workInGui.get())
+        if (player.isSpectator() || mc.gameMode.isDestroying()
+                || Module.isScreenBlocking(mc, workInGui.get())
                 || AutoSwapModule.isWheelActive()
                 || EmotesModule.isWheelActive()
                 || (freecam != null && freecam.isEnabled())
@@ -867,7 +896,7 @@ public final class CrystalAuraModule extends Module {
 
         BlockPos origin = BlockPos.containing(extinguishCenter);
         int radius = (int) Math.ceil(EXTINGUISH_RADIUS);
-        double range = placeRange.get();
+        double range = blockReach(player);
         double rangeSq = range * range;
         Vec3 eye = player.getEyePosition();
 
@@ -943,16 +972,16 @@ public final class CrystalAuraModule extends Module {
             player.getInventory().setSelectedSlot(altSlot);
         }
         try {
-            withSilentPacketRotation(player, () -> {
-                mc.gameMode.startDestroyBlock(finalFire, finalFace);
+            return withSilentPacketRotation(player, () -> {
+                if (!mc.gameMode.startDestroyBlock(finalFire, finalFace)) return ActionStatus.NONE;
                 swingMainHand(player);
+                return ActionStatus.ACTED;
             });
         } finally {
             if (altSlot >= 0) {
                 player.getInventory().setSelectedSlot(prevSlot);
             }
         }
-        return ActionStatus.ACTED;
     }
 
     private static boolean hasNearbyDroppedItem(ClientLevel level, Vec3 center, double radius) {
@@ -1061,7 +1090,7 @@ public final class CrystalAuraModule extends Module {
         if (coverCdTicks == 0) {
             BlockPos coverPos = findCoverBlockToward(player, level, lastThreatPos);
             if (coverPos != null && findHotbarItem(player.getInventory(), Items.OBSIDIAN) >= 0) {
-                ActionStatus st = silentPlaceBlock(mc, player, level, coverPos, Items.OBSIDIAN, true);
+                ActionStatus st = silentPlaceBlock(mc, player, level, coverPos, Items.OBSIDIAN);
                 if (st != ActionStatus.NONE) {
                     if (st == ActionStatus.ACTED) {
                         coverCdTicks = 4;
@@ -1165,7 +1194,7 @@ public final class CrystalAuraModule extends Module {
         if (coverPos == null) {
             return ActionStatus.NONE;
         }
-        ActionStatus st = silentPlaceBlock(mc, player, level, coverPos, Items.OBSIDIAN, true);
+        ActionStatus st = silentPlaceBlock(mc, player, level, coverPos, Items.OBSIDIAN);
         if (st != ActionStatus.NONE) {
             setHighlight(coverPos, "COVER");
         }
@@ -1193,9 +1222,7 @@ public final class CrystalAuraModule extends Module {
     private ActionStatus tryBreakBestCrystal(
             Minecraft mc, LocalPlayer player, ClientLevel level, LivingEntity target
     ) {
-        double maxR = breakRange.get() <= 3.05
-                ? Math.min(breakRange.get(), Math.max(3.0, player.entityInteractionRange()))
-                : breakRange.get();
+        double maxR = Math.min(breakRange.get(), player.entityInteractionRange());
         double minDmg = effectiveMinDamage(target);
         double maxSelf = maxSelfDamage.get();
         boolean antiSuicide = features.isSelected(FEAT_ANTI_SUICIDE);
@@ -1215,7 +1242,8 @@ public final class CrystalAuraModule extends Module {
             if (!(e instanceof EndCrystal crystal) || !crystal.isAlive()) {
                 continue;
             }
-            if (TriggerBotModule.distanceToBox(eye, crystal.getBoundingBox()) > maxR) {
+            if (TriggerBotModule.distanceToBox(eye, crystal.getBoundingBox()) > maxR
+                    || !hasOpenAttackPath(player, crystal)) {
                 continue;
             }
             double obbyY = Math.floor(crystal.getY()) - 1.0;
@@ -1241,15 +1269,33 @@ public final class CrystalAuraModule extends Module {
 
         Vec3 aimPoint = SilentRotationManager.closestPointOnBox(eye, best.getBoundingBox().deflate(0.05));
         setHighlight(best.blockPosition(), String.format(Locale.ROOT, "%.1f HP", bestEnemyDmg));
-        if (stepSilentToward(mc, player, eye, aimPoint)) {
-            EndCrystal finalBest = best;
-            withSilentPacketRotation(player, () -> {
-                mc.gameMode.attack(player, finalBest);
-                swingMainHand(player);
-            });
+        if (!stepSilentToward(mc, player, eye, aimPoint)) return ActionStatus.ROTATING;
+        return attackPickedEntity(mc, player, best, maxR);
+    }
+
+    static boolean hasOpenAttackPath(LocalPlayer player, Entity target) {
+        Vec3 eye = player.getEyePosition();
+        AABB box = target.getBoundingBox();
+        if (box.contains(eye)) return true;
+        Vec3 point = target instanceof EndCrystal
+                ? SilentRotationManager.closestPointOnBox(eye, box.deflate(0.05))
+                : target.position().add(0, target.getBbHeight() * 0.58, 0);
+        Vec3 entry = box.clip(eye, point).orElse(point);
+        return player.level().clip(new ClipContext(eye, entry, ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
+    }
+
+    private ActionStatus attackPickedEntity(Minecraft mc, LocalPlayer player, Entity target, double reach) {
+        return withSilentPacketRotation(player, () -> {
+            HitResult result = player.raycastHitResult(1.0f, player);
+            if (!(result instanceof EntityHitResult hit) || hit.getEntity() != target
+                    || player.getEyePosition().distanceToSqr(hit.getLocation()) > reach * reach) {
+                return ActionStatus.ROTATING;
+            }
+            mc.gameMode.attack(player, target);
+            swingMainHand(player);
             return ActionStatus.ACTED;
-        }
-        return ActionStatus.ROTATING;
+        });
     }
 
     private ActionStatus tryPlaceBestCrystal(
@@ -1260,7 +1306,7 @@ public final class CrystalAuraModule extends Module {
             return ActionStatus.NONE;
         }
         boolean hasObby = findHotbarItem(player.getInventory(), Items.OBSIDIAN) >= 0;
-        double range = placeRange.get();
+        double range = blockReach(player);
         double rangeSq = range * range;
         double minDmg = effectiveMinDamage(target);
         double maxSelf = maxSelfDamage.get();
@@ -1269,6 +1315,7 @@ public final class CrystalAuraModule extends Module {
 
         BlockPos targetCenter = target.blockPosition();
         PlacementCandidate best = null;
+        BlockHitResult bestHit = null;
         int rScan = (int) Math.ceil(range);
         List<AABB> cachedBoxes = collectNearbyEntityBoxes(level, targetCenter, range + 2.0);
         DefenseStats targetStats = DefenseStats.of(target);
@@ -1328,7 +1375,16 @@ public final class CrystalAuraModule extends Module {
                     }
                     double score = enemyDmg - selfDmg * 0.45 - (needsSupport ? 1.5 : 0.0);
                     if (best == null || score > best.score()) {
-                        best = new PlacementCandidate(baseMut.immutable(), enemyDmg, selfDmg, score, needsSupport);
+                        // The cache omits dropped items and other non-living entities that prevent placement.
+                        if (!level.getEntities(null, crystalBox).isEmpty()
+                                || (needsSupport && isBlockPosBlockedByEntities(level, baseMut, target, player))) {
+                            continue;
+                        }
+                        BlockPos pos = baseMut.immutable();
+                        BlockHitResult hit = findVisibleHit(player, pos, range, needsSupport);
+                        if (hit == null) continue;
+                        best = new PlacementCandidate(pos, enemyDmg, selfDmg, score, needsSupport);
+                        bestHit = hit;
                     }
                 }
             }
@@ -1338,38 +1394,12 @@ public final class CrystalAuraModule extends Module {
             return ActionStatus.NONE;
         }
         setHighlight(best.pos(), String.format(Locale.ROOT, "%.1f HP", best.enemyDamage()));
-        if (best.needsSupportBlock()) {
-            return silentPlaceBlock(mc, player, level, best.pos(), Items.OBSIDIAN, false);
+        int slot = best.needsSupportBlock() ? findHotbarItem(player.getInventory(), Items.OBSIDIAN) : crystalSlot;
+        ActionStatus status = usePickedBlock(mc, player, bestHit, slot);
+        if (status == ActionStatus.ACTED && !best.needsSupportBlock()) {
+            recentOwnCrystalBases.put(best.pos(), now);
         }
-
-        Direction hitFace = findBestVisibleFace(player.getEyePosition(), best.pos(), Direction.UP);
-        if (hitFace == null) {
-            return ActionStatus.NONE;
-        }
-        Vec3 hitVec = Vec3.atCenterOf(best.pos())
-                .add(Vec3.atLowerCornerOf(hitFace.getUnitVec3i()).scale(0.5));
-        if (!stepSilentToward(mc, player, player.getEyePosition(), hitVec)) {
-            return ActionStatus.ROTATING;
-        }
-        BlockHitResult hit = new BlockHitResult(hitVec, hitFace, best.pos(), false);
-        int prevSlot = player.getInventory().getSelectedSlot();
-        player.getInventory().setSelectedSlot(crystalSlot);
-        boolean[] placed = {false};
-        try {
-            withSilentPacketRotation(player, () -> {
-                InteractionResult res = mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                if (res.consumesAction()) {
-                    swingMainHand(player);
-                    placed[0] = true;
-                }
-            });
-            if (placed[0]) {
-                recentOwnCrystalBases.put(best.pos(), System.currentTimeMillis());
-            }
-        } finally {
-            player.getInventory().setSelectedSlot(prevSlot);
-        }
-        return placed[0] ? ActionStatus.ACTED : ActionStatus.NONE;
+        return status;
     }
 
     // ---- Periodic Hit-Pop -> Knockup for Crystal Spam ----
@@ -1380,7 +1410,7 @@ public final class CrystalAuraModule extends Module {
         if (findHotbarItem(player.getInventory(), Items.END_CRYSTAL) < 0) {
             return ActionStatus.NONE;
         }
-        double hitRange = Math.min(3.0, Math.max(2.9, player.entityInteractionRange()));
+        double hitRange = Math.min(3.0, player.entityInteractionRange());
         if (TriggerBotModule.distanceToBox(player.getEyePosition(), target.getBoundingBox()) > hitRange) {
             return ActionStatus.NONE;
         }
@@ -1388,14 +1418,15 @@ public final class CrystalAuraModule extends Module {
         // First ensure there is an adjacent obsidian/bedrock base near target for post-knockup crystal spam
         BlockPos setupPos = findSetupObsidianNear(player, level, target);
         if (setupPos != null && findHotbarItem(player.getInventory(), Items.OBSIDIAN) >= 0) {
-            ActionStatus st = silentPlaceBlock(mc, player, level, setupPos, Items.OBSIDIAN, true);
+            ActionStatus st = silentPlaceBlock(mc, player, level, setupPos, Items.OBSIDIAN);
             if (st != ActionStatus.NONE) {
                 setHighlight(setupPos, "SETUP");
                 return st;
             }
         }
 
-        if (!target.onGround() || hitPopCdTicks > 0 || player.getAttackStrengthScale(0.0f) < 0.72f) {
+        if (!target.onGround() || hitPopCdTicks > 0 || player.getAttackStrengthScale(0.0f) < 0.72f
+                || !hasOpenAttackPath(player, target)) {
             return ActionStatus.NONE;
         }
 
@@ -1411,20 +1442,18 @@ public final class CrystalAuraModule extends Module {
             player.getInventory().setSelectedSlot(meleeSlot);
         }
         try {
-            withSilentPacketRotation(player, () -> {
-                mc.gameMode.attack(player, target);
-                swingMainHand(player);
-            });
-            lastKnockupHitMs = now;
+            ActionStatus status = attackPickedEntity(mc, player, target, hitRange);
+            if (status == ActionStatus.ACTED) lastKnockupHitMs = now;
+            return status;
         } finally {
             player.getInventory().setSelectedSlot(prevSlot);
         }
-        return ActionStatus.ACTED;
     }
 
     private BlockPos findSetupObsidianNear(LocalPlayer player, ClientLevel level, LivingEntity target) {
         BlockPos tc = target.blockPosition();
-        double rangeSq = placeRange.get() * placeRange.get();
+        double range = blockReach(player);
+        double rangeSq = range * range;
 
         // Check floor (dy=-1) and feet level (dy=0) first so we don't spam SETUP blocks onto an existing obsidian platform
         for (int dx = -2; dx <= 2; dx++) {
@@ -1488,7 +1517,7 @@ public final class CrystalAuraModule extends Module {
     ) {
         int anchorSlot = findHotbarItem(player.getInventory(), Items.RESPAWN_ANCHOR);
         int glowSlot = findHotbarItem(player.getInventory(), Items.GLOWSTONE);
-        double range = placeRange.get();
+        double range = blockReach(player);
         double rangeSq = range * range;
         double minDmg = relaxForTerrainDig ? Math.min(3.0, minDamage.get()) : effectiveMinDamage(target);
         double maxSelf = maxSelfDamage.get();
@@ -1496,7 +1525,7 @@ public final class CrystalAuraModule extends Module {
 
         BlockPos scanCenter = target.blockPosition();
         int rScan = (int) Math.ceil(range);
-        BlockPos bestExisting = null;
+        BlockHitResult bestExisting = null;
         int bestExistingCharge = 0;
         double bestExistingScore = Double.NEGATIVE_INFINITY;
 
@@ -1523,8 +1552,10 @@ public final class CrystalAuraModule extends Module {
                     }
                     double score = enemyDmg - selfDmg * 0.45 + (charge > 0 ? 2.5 : 0.0);
                     if (score > bestExistingScore) {
+                        BlockHitResult hit = findVisibleHit(player, p, range, false);
+                        if (hit == null) continue;
                         bestExistingScore = score;
-                        bestExisting = p;
+                        bestExisting = hit;
                         bestExistingCharge = charge;
                     }
                 }
@@ -1532,36 +1563,9 @@ public final class CrystalAuraModule extends Module {
         }
 
         if (bestExisting != null) {
-            Direction hitFace = findBestVisibleFace(player.getEyePosition(), bestExisting, Direction.UP);
-            if (hitFace == null) {
-                return ActionStatus.NONE;
-            }
-            Vec3 hitVec = Vec3.atCenterOf(bestExisting)
-                    .add(Vec3.atLowerCornerOf(hitFace.getUnitVec3i()).scale(0.5));
-            setHighlight(bestExisting, "ANCHOR");
-            if (!stepSilentToward(mc, player, player.getEyePosition(), hitVec)) {
-                return ActionStatus.ROTATING;
-            }
+            setHighlight(bestExisting.getBlockPos(), "ANCHOR");
             int useSlot = bestExistingCharge == 0 ? glowSlot : findAnchorDetonateSlot(player.getInventory());
-            if (useSlot >= 0) {
-                BlockHitResult hit = new BlockHitResult(hitVec, hitFace, bestExisting, false);
-                int prev = player.getInventory().getSelectedSlot();
-                player.getInventory().setSelectedSlot(useSlot);
-                boolean[] acted = {false};
-                try {
-                    withSilentPacketRotation(player, () -> {
-                        InteractionResult res = mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                        if (res.consumesAction()) {
-                            swingMainHand(player);
-                            acted[0] = true;
-                        }
-                    });
-                } finally {
-                    player.getInventory().setSelectedSlot(prev);
-                }
-                return acted[0] ? ActionStatus.ACTED : ActionStatus.NONE;
-            }
-            return ActionStatus.NONE;
+            return usePickedBlock(mc, player, bestExisting, useSlot);
         }
 
         if (anchorSlot < 0 || glowSlot < 0) {
@@ -1570,6 +1574,7 @@ public final class CrystalAuraModule extends Module {
 
         BlockPos searchOrigin = target.blockPosition();
         PlacementCandidate bestPlace = null;
+        BlockHitResult bestSupport = null;
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
                 for (int dy = -2; dy <= 2; dy++) {
@@ -1592,6 +1597,9 @@ public final class CrystalAuraModule extends Module {
                     double digBonus = relaxForTerrainDig && pos.getY() < player.blockPosition().getY() ? 2.5 : 0.0;
                     double score = enemyDmg - selfDmg * 0.45 + digBonus;
                     if (bestPlace == null || score > bestPlace.score()) {
+                        BlockHitResult hit = findVisibleHit(player, pos, range, true);
+                        if (hit == null) continue;
+                        bestSupport = hit;
                         bestPlace = new PlacementCandidate(pos, enemyDmg, selfDmg, score, false);
                     }
                 }
@@ -1601,7 +1609,7 @@ public final class CrystalAuraModule extends Module {
             return ActionStatus.NONE;
         }
         setHighlight(bestPlace.pos(), String.format(Locale.ROOT, "%.1f HP", bestPlace.enemyDamage()));
-        return silentPlaceBlock(mc, player, level, bestPlace.pos(), Items.RESPAWN_ANCHOR, false);
+        return usePickedBlock(mc, player, bestSupport, anchorSlot);
     }
 
     // ---- Rule 3: Low Ground Positioning Nudge ----
@@ -1753,7 +1761,7 @@ public final class CrystalAuraModule extends Module {
         }
     }
 
-    private void withSilentPacketRotation(LocalPlayer player, Runnable action) {
+    private <T> T withSilentPacketRotation(LocalPlayer player, Supplier<T> action) {
         float savedYaw = player.getYRot();
         float savedYawO = player.yRotO;
         float savedPitch = player.getXRot();
@@ -1763,7 +1771,7 @@ public final class CrystalAuraModule extends Module {
             player.yRotO = silentYaw;
             player.setXRot(silentPitch);
             player.xRotO = silentPitch;
-            action.run();
+            return action.get();
         } finally {
             player.setYRot(savedYaw);
             player.yRotO = savedYawO;
@@ -1773,64 +1781,44 @@ public final class CrystalAuraModule extends Module {
     }
 
     private ActionStatus silentPlaceBlock(
-            Minecraft mc, LocalPlayer player, ClientLevel level, BlockPos targetPos, Item blockItem, boolean supportCheck
+            Minecraft mc, LocalPlayer player, ClientLevel level, BlockPos targetPos, Item blockItem
     ) {
         int slot = findHotbarItem(player.getInventory(), blockItem);
         if (slot < 0) {
             return ActionStatus.NONE;
         }
-        if (supportCheck && !hasSupportNeighbor(level, targetPos)) {
+        if (!level.getBlockState(targetPos).canBeReplaced()) {
             return ActionStatus.NONE;
         }
         if (isBlockPosBlockedByEntities(level, targetPos, null, player)) {
             return ActionStatus.NONE;
         }
-        BlockPos neighbor = null;
-        Direction hitFace = Direction.UP;
-        Vec3 bestHitVec = null;
-        double bestDot = 0.02;
-        Vec3 eye = player.getEyePosition();
-        for (Direction d : Direction.values()) {
-            BlockPos cand = targetPos.relative(d);
-            if (level.getBlockState(cand).getCollisionShape(level, cand).isEmpty()) {
-                continue;
-            }
-            Direction face = d.getOpposite();
-            if (!isFaceVisibleFromEye(eye, cand, face)) {
-                continue;
-            }
-            Vec3 hitPt = Vec3.atCenterOf(cand).add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.5));
-            double dot = eye.subtract(hitPt).dot(Vec3.atLowerCornerOf(face.getUnitVec3i()));
-            if (dot > bestDot) {
-                bestDot = dot;
-                neighbor = cand;
-                hitFace = face;
-                bestHitVec = hitPt;
-            }
-        }
-        if (neighbor == null || bestHitVec == null) {
+        return usePickedBlock(mc, player, findVisibleHit(player, targetPos, blockReach(player), true), slot);
+    }
+
+    private ActionStatus usePickedBlock(Minecraft mc, LocalPlayer player, BlockHitResult expected, int slot) {
+        if (expected == null || slot < 0 || player.getCooldowns().isOnCooldown(player.getInventory().getItem(slot))) {
             return ActionStatus.NONE;
         }
-        Vec3 hitVec = bestHitVec;
-        if (!stepSilentToward(mc, player, eye, hitVec)) {
+        if (!stepSilentToward(mc, player, player.getEyePosition(), expected.getLocation())) {
             return ActionStatus.ROTATING;
         }
-        BlockHitResult hit = new BlockHitResult(hitVec, hitFace, neighbor, false);
         int prev = player.getInventory().getSelectedSlot();
         player.getInventory().setSelectedSlot(slot);
-        boolean[] acted = {false};
         try {
-            withSilentPacketRotation(player, () -> {
-                InteractionResult res = mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-                if (res.consumesAction()) {
-                    swingMainHand(player);
-                    acted[0] = true;
-                }
+            return withSilentPacketRotation(player, () -> {
+                // The selected item and intervening entities can change what Minecraft actually picks.
+                HitResult result = player.raycastHitResult(1.0f, player);
+                if (!matchesBlockHit(result, player.getEyePosition(), blockReach(player),
+                        expected.getBlockPos(), expected.getDirection())) return ActionStatus.ROTATING;
+                InteractionResult res = mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, (BlockHitResult) result);
+                if (!res.consumesAction()) return ActionStatus.REJECTED;
+                swingMainHand(player);
+                return ActionStatus.ACTED;
             });
         } finally {
             player.getInventory().setSelectedSlot(prev);
         }
-        return acted[0] ? ActionStatus.ACTED : ActionStatus.NONE;
     }
 
     private static void swingMainHand(LocalPlayer player) {
