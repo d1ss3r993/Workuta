@@ -798,7 +798,7 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.runOnClient(mc -> {
                 if (!M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Side mode");
             });
-            click(ctx,1076,105,MOUSE_BUTTON_LEFT);
+            click(ctx,1016,105,MOUSE_BUTTON_LEFT);
             click(ctx,520,296,MOUSE_BUTTON_LEFT);
             shot(ctx,"atmosphere-light");
             ctx.runOnClient(mc -> {
@@ -828,7 +828,7 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitTicks(12);
             ctx.getInput().pressKey(InputConstants.KEY_RETURN);
             ctx.waitTicks(15);
-            click(ctx,1076,105,MOUSE_BUTTON_LEFT);
+            click(ctx,1016,105,MOUSE_BUTTON_LEFT);
             shot(ctx,"atmosphere-frost");
             ctx.runOnClient(mc -> {
                 if (M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Frost editor");

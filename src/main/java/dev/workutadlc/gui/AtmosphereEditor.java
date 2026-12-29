@@ -117,19 +117,23 @@ final class AtmosphereEditor {
         c.drawIcon(PulseIcon.COSMOS,x+17,y+17,19,accent);
         c.drawBoldText("Атмосфера",x+41,y+1,13,ink);
         MenuFrame.label(c,scene.get(),x+41,y+26,9.5f,muted);
-        float segmented=right-210;
-        c.fillRoundedRect(segmented,y+3,139,27,8,scaleAlpha(s.surfaceContainerLowest(),.69f*a));
+        String previewLabel="Предпросмотр";
+        float menuWidth=67,previewWidth=30+c.measureText(previewLabel,9.8f);
+        float switchWidth=menuWidth+previewWidth+5;
+        float segmented=right-71-switchWidth;
+        c.fillRoundedRect(segmented,y+3,switchWidth,27,8,scaleAlpha(s.surfaceContainerLowest(),.69f*a));
         for (int j=0;j<2;j++) {
             boolean floating=j==1,active=side==floating;
-            float sx=segmented+2+j*68;
-            boolean hot=over(sx,y+5,67,23);
-            if(active||hot) c.fillRoundedRect(sx,y+5,67,23,6,active?scaleAlpha(accent,.18f):shade);
+            float sx=segmented+2+j*(menuWidth+1);
+            float buttonWidth=floating?previewWidth:menuWidth;
+            boolean hot=over(sx,y+5,buttonWidth,23);
+            if(active||hot) c.fillRoundedRect(sx,y+5,buttonWidth,23,6,active?scaleAlpha(accent,.18f):shade);
             int tone=active?accent:hot?ink:muted;
             c.strokeRoundedRect(sx+7,y+12,11,9,2,.85f,tone);
             if(floating) c.fillRoundedRect(sx+13.5f,y+13,3,7,1,tone);
             else c.fillRoundedRect(sx+9,y+14,7,5,1,tone);
-            MenuFrame.label(c,floating?"Сбоку":"В меню",sx+23,y+16.5f,9.8f,tone);
-            button(sx,y+3,67,27,()->layout(floating));
+            MenuFrame.label(c,floating?previewLabel:"В меню",sx+23,y+16.5f,9.8f,tone);
+            button(sx,y+3,buttonWidth,27,()->layout(floating));
         }
         toggle(c,right-61,y+16.5f,module.isEnabled());
         button(right-66,y,36,33,module::toggle);
