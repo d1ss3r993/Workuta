@@ -228,12 +228,12 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             ThemeEmblemRenderer.drawW(ctx,scheme,brandCx+dx*4,logoY+floatY+dy*3,LOGO_SIZE+4*focus,alpha);
         }
         ctx.drawCenteredText("WorkutaDLC",brandCx,cy+184+(1-brand)*5,21,ColorUtil.scaleAlpha(text,brand),true);
-        float rule = (27 + 9 * focus) * brand;
+        float rule = (15 + 6 * focus) * brand;
         int silver = ColorUtil.scaleAlpha(0xffb5c7e4, alpha * brand * (.36f + .38f * focus));
-        ctx.fillPill(brandCx-rule-6,cy+209,rule,.8f,silver);
-        ctx.fillPill(brandCx+6,cy+209,rule,.8f,silver);
-        ctx.fillQuad(brandCx,cy+207,silver, brandCx+2.4f,cy+209.4f,silver,
-                brandCx,cy+211.8f,silver, brandCx-2.4f,cy+209.4f,silver);
+        ctx.fillPill(brandCx-rule-39,cy+209,rule,.8f,silver);
+        ctx.fillPill(brandCx+39,cy+209,rule,.8f,silver);
+        ctx.drawCenteredText("Fabric  /  26.3",brandCx,cy+209,9.5f,
+                ColorUtil.scaleAlpha(0xffb4c6df,alpha*brand),false);
         float chipX=cx+15,chipW=heroW-30,chipH=29;
         float langY=cy+cardH-47;
         float bgmY=langY-34;
@@ -266,11 +266,12 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 ColorUtil.scaleAlpha(scheme.onSurface(),copyAlpha));
         String profile = this.minecraft.getUser().getName();
         float nameW = Math.min(115,ctx.measureText(profile,10));
-        ctx.drawIcon(PulseIcon.PLAYER,rx+rw-nameW-14,cy+37,13,muted);
-        MenuFrame.label(ctx,ctx.truncateText(profile,115,10,false),rx+rw-nameW,cy+37,10.0f,muted);
+        ctx.fillRoundedRect(rx+rw-nameW-38,cy+25,nameW+38,24,12,ColorUtil.scaleAlpha(0xffb9cfff,.085f*alpha));
+        ctx.drawIcon(PulseIcon.PLAYER,rx+rw-nameW-24,cy+37,13,ColorUtil.scaleAlpha(0xffbfd6fa,alpha));
+        MenuFrame.label(ctx,ctx.truncateText(profile,115,10,false),rx+rw-nameW-11,cy+37,10.0f,text);
 
         if (!GameProxy.input().isEmpty()) {
-            float left = rx+rw-nameW-87;
+            float left = rx+rw-nameW-99;
             ctx.fillRoundedRect(left,cy+27,55,20,7,ColorUtil.scaleAlpha(0xff203b38,alpha));
             ctx.drawCenteredText("SOCKS5",left+27.5f,cy+37,8.5f,ColorUtil.scaleAlpha(0xff8fe7ce,alpha),true);
         }
@@ -381,55 +382,98 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         }
     }
 
-    // Layered mountain silhouettes. The two silhouettes share the same
-    // horizon and move a few pixels in depth when a card receives focus.
+    // A shared horizon joins the night and sunrise cards. Keep the edges pinned during parallax.
     private static final int[][] RIDGES = {
-        {27,33,26,38,25,32,49,39,47,37,42,29,39},
-        {23,18,30,26,39,24,29,18,32,42,34,41,27},
-        {12,19,11,19,15,23,14,22,13,24,14,19,12}
+        {45,39,42,35,39,33,23,29,25,34,40,37,42,36,31,38,34},
+        {51,48,44,47,51,43,38,44,39,45,50,45,40,48,43,49,53},
+        {50,56,55,61,59,63,61,58,56,59,55,51,54,49,53,48,46}
     };
+    private static final int[] NIGHT = {0xff627fb2,0xff344b76,0xff10192e};
+    private static final int[] DAWN = {0xffb3a5be,0xff898eaf,0xff5d7297};
 
-    private void landscape(PulseDrawContext ctx, float x, float y, float width, int ink,
+    private void landscape(PulseDrawContext ctx, float x, float y, float width, int base,
                            float hv, float alpha, boolean night) {
-        // The far sky and the near ridge move at different depths. Keep the
-        // outside vertices fixed so neither silhouette escapes the rounded card.
-        float dx = lookX.getValue(), dy = lookY.getValue();
-        float reveal = Motion.smooth(alpha);
-        float sunX = x + width * (night ? .63f : .54f) - 3 * dx;
-        float sunY = y + (night ? 22 : 31) - 3 * hv + 8 * (1 - reveal) - 2 * dy;
-        int lightColor = night ? 0xffc5dbff : 0xffffffff;
+        float dx=lookX.getValue(), dy=lookY.getValue();
+        float sunX=x+width*(night ? .654f : .522f)-3*dx;
+        float sunY=y+(night ? 20 : 30)-3*hv+6*(1-Motion.smooth(alpha))-dy;
+        int light=night ? 0xffd7efff : 0xfffffbec;
+        int[] colors=night ? NIGHT : DAWN;
+
         ctx.beginGlowBatch();
-        ctx.drawGlowOrb(sunX,sunY,27,ColorUtil.scaleAlpha(lightColor,(night?.20f:.72f)*alpha),2.15f);
+        ctx.drawGlowSprite(x+width*.52f,y+44,width*.49f,42,
+                ColorUtil.scaleAlpha(night ? 0xff7196fb : 0xffffae7b,.74f*alpha),GlowBatchRenderState.MODE_ORB,1.7f);
+        ctx.drawGlowOrb(sunX,sunY,26,ColorUtil.scaleAlpha(light,(night ? .32f : .82f)*alpha),2.15f);
         ctx.endGlowBatch();
-        ctx.beginSdfBatch();
         if (night) {
-            ctx.fillCircle(sunX,sunY,6.8f,ColorUtil.scaleAlpha(lightColor,.92f*alpha));
-            ctx.fillCircle(sunX+2.6f,sunY-2,5.7f,ColorUtil.scaleAlpha(ColorUtil.lerp(0xff292f3a,0xff3d485c,hv),alpha));
-        } else {
-            ctx.fillCircle(sunX,sunY,10,ColorUtil.scaleAlpha(0xffffffff,.98f*alpha));
-            ctx.strokeCircle(sunX,sunY,13+1.8f*hv,.65f,ColorUtil.scaleAlpha(0xffa4b8d8,.44f*alpha));
+            // A slowly drifting ribbon, fading out before the rounded corners.
+            ctx.beginMeshBatch();
+            float prevY=0;
+            int prev=0;
+            for (int i=0;i<=28;i++) {
+                float t=i/28f, px=x+6+(width-12)*t;
+                float wave=(float)Math.sin(t*8+ambientTime*.42f);
+                float py=y+29+wave*6+5*(float)Math.sin(t*14-ambientTime*.3f)-3*hv;
+                int tint=ColorUtil.lerp(0xff609fff,0xff64ffdd,.5f+wave*.5f);
+                int col=ColorUtil.scaleAlpha(tint,alpha*(.42f+.18f*hv)*(float)Math.sin(t*Math.PI));
+                if (i>0) {
+                    float left=px-(width-12)/28;
+                    ctx.fillQuad(left,prevY-16,prev&0xffffff,px,py-16,col&0xffffff,px,py,col,left,prevY,prev);
+                    ctx.fillQuad(left,prevY,prev,px,py,col,px,py+5,col&0xffffff,left,prevY+5,prev&0xffffff);
+                }
+                prev=col;
+                prevY=py;
+            }
+            ctx.endMeshBatch();
         }
-        for(int i=0;i<13;i++) {
-            float px=x+9+(i*53)%(int)(width-18)-dx*(i%3);
-            float py=y+10+(i*29)%40-dy*(i%3);
-            float light=.30f+.16f*(float)Math.sin(ambientTime*1.4f+i*5);
-            ctx.fillCircle(px,py,i%4==0?1.05f:.64f,ColorUtil.scaleAlpha(ink,light*alpha));
+        ctx.beginSdfBatch();
+        ctx.fillCircle(sunX,sunY,night ? 7 : 10,ColorUtil.scaleAlpha(light,alpha));
+        if (night) {
+            ctx.fillCircle(sunX+2.7f,sunY-2.2f,5.9f,ColorUtil.scaleAlpha(0xff162441,alpha));
+            for (int i=0;i<24;i++) {
+                float px=x+9+(i*53)%(int)(width-18)-dx*(i%3);
+                float py=y+5+(i*29)%34-dy*(i%3);
+                if (Math.abs(px-sunX)<10 && Math.abs(py-sunY)<10) continue;
+                float twinkle=.56f+.26f*(float)Math.sin(ambientTime*1.4f+i*5);
+                ctx.fillCircle(px,py,i%5==0 ? 1f : .64f,ColorUtil.scaleAlpha(light,twinkle*alpha));
+            }
+        } else {
+            ctx.strokeCircle(sunX,sunY,13+2*hv,.75f,ColorUtil.scaleAlpha(light,.85f*alpha));
         }
         ctx.endSdfBatch();
-        int haze = ColorUtil.scaleAlpha(ink,0);
+
         ctx.beginMeshBatch();
         for (int k=0;k<RIDGES.length;k++) {
             int[] heights=RIDGES[k];
-            float base=y+73-k*hv*1.35f+dy*(k+1)*.64f+(1-reveal)*(k+1)*2;
-            float parallax=dx*(k+1)*1.75f;
+            float offset=y-k*hv*1.45f+dy*(k+1)*.65f;
+            float parallax=dx*(k+1)*1.65f;
             float step=width/(heights.length-1);
-            int color=ColorUtil.scaleAlpha(ink,alpha*(.13f+k*.042f+hv*.09f));
+            int color=ColorUtil.scaleAlpha(colors[k],alpha);
+            int mist=ColorUtil.scaleAlpha(base,alpha);
             for (int j=0;j<heights.length-1;j++) {
-                int i=night?j:heights.length-1-j, next=i+(night?1:-1);
+                int i=night ? j : heights.length-1-j, next=i+(night ? 1 : -1);
                 float left=x+j*step+(j==0 ? 0 : parallax);
                 float right=x+(j+1)*step+(j==heights.length-2 ? 0 : parallax);
-                ctx.fillQuad(left,base-heights[i],color, right,base-heights[next],color,
-                        right,y+78,haze, left,y+78,haze);
+                float a=offset+heights[i], b=offset+heights[next];
+                ctx.fillQuad(left,a,color,right,b,color,right,y+78,mist,left,y+78,mist);
+                if (k==2) {
+                    // Anchor the trees to the moving foreground slope.
+                    for (int tree=0;tree<2;tree++) {
+                        float t=tree==0 ? .31f : .71f;
+                        float px=Mth.lerp(t,left,right);
+                        float ground=Mth.lerp(t,a,b)+1.2f;
+                        float edge=Math.abs(2*(px-x)/width-1);
+                        float height=(5+(j*7+tree*5)%9)*(.47f+edge);
+                        float half=Math.min(height*.18f,Math.min(px-x,x+width-px));
+                        for(int n=0;n<3;n++) {
+                            float r=half*(.65f+.175f*n), top=ground-height+n*height*.25f;
+                            ctx.fillTriangle(px,top,color,px+r,top+height*.52f,color,px-r,top+height*.52f,color);
+                        }
+                    }
+                }
+                if (k==0 && Math.min(heights[i],heights[next])<=29) {
+                    int snow=ColorUtil.scaleAlpha(light,alpha*(a>b ? .88f : .42f));
+                    ctx.fillTriangle(left,a,snow,right,b,snow,left+step*.48f,(a+b)*.5f+4.6f,snow);
+                }
             }
         }
         ctx.endMeshBatch();
@@ -447,12 +491,13 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float hv = Mth.clamp(anim.update(dt), 0.0f, 1.0f);
 
         int accent=primaryStyle?0xff101521:0xfff5f8ff;
-        int top=primaryStyle?0xfffafcff:ColorUtil.lerp(0xff292f3a,0xff3d485c,hv);
-        int base=primaryStyle?ColorUtil.lerp(0xffc5d0e0,0xffeff5ff,hv):0xff13161c;
+        int top=primaryStyle?0xffffe2cf:0xff162441;
+        int base=primaryStyle?ColorUtil.lerp(0xffe4ebf8,0xfff7faff,hv):ColorUtil.lerp(0xff10192e,0xff1a2c46,hv);
         float yy=y-hv*2;
         ctx.fillRoundedRectGradientV(x,yy,w,h,14,ColorUtil.scaleAlpha(top,alpha),ColorUtil.scaleAlpha(base,alpha));
-        ctx.strokeRoundedRect(x,yy,w,h,14,.9f,ColorUtil.scaleAlpha(0xffe6f4ff,(.20f+.42f*hv)*alpha));
-        landscape(ctx,x,yy,w,accent,hv,alpha,!primaryStyle);
+        ctx.fillRoundedRect(x,yy+70,w,h-70,0,0,14,14,ColorUtil.scaleAlpha(base,alpha));
+        landscape(ctx,x,yy,w,base,hv,alpha,!primaryStyle);
+        ctx.strokeRoundedRect(x,yy,w,h,14,.9f,ColorUtil.scaleAlpha(0xffe6f4ff,(.26f+.54f*hv)*alpha));
         ctx.fillRoundedRect(x+14,yy+14,36,36,11,ColorUtil.scaleAlpha(primaryStyle?0xfffdfefe:0xff1a1e26,.93f*alpha));
         ctx.drawIcon(icon,x+32,yy+32,21+2*hv,ColorUtil.scaleAlpha(accent,alpha));
         float copy = languageReveal.getValue();
@@ -523,9 +568,10 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         if (hovT > .01f) {
             ctx.fillPill(x+2,y+h/2-7*hovT,2,14*hovT,ColorUtil.scaleAlpha(accent,.8f*hovT));
         }
-        ctx.drawIcon(icon, x + 17, y + h / 2, 13 + hovT, accent);
+        ctx.fillRoundedRect(x+8,y+h/2-12,24,24,7,ColorUtil.scaleAlpha(0xffb9cfff,alpha*(.07f+.065f*hovT)));
+        ctx.drawIcon(icon, x + 20, y + h / 2, 14 + hovT, accent);
         float textSize = w < 150 ? 9 : 11.5f;
-        MenuFrame.label(ctx, ctx.truncateText(label,w-53,textSize,false),x+30+1.5f*hovT+3*(1-languageReveal.getValue()),
+        MenuFrame.label(ctx, ctx.truncateText(label,w-63,textSize,false),x+39+1.5f*hovT+3*(1-languageReveal.getValue()),
                 y+h/2,textSize,ColorUtil.scaleAlpha(fg,.58f+.42f*languageReveal.getValue()));
         float ax = x + w - 14 + 2.5f*hovT;
         ctx.drawLine(ax-3,y+h/2-3,ax,y+h/2,1.2f,accent);
