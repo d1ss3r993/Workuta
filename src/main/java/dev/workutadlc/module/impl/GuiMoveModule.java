@@ -7,7 +7,6 @@ import dev.workutadlc.bind.BindMode;
 import dev.workutadlc.gui.PulseClickGuiScreen;
 import dev.workutadlc.module.Category;
 import dev.workutadlc.module.Module;
-import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.ModuleTier;
 import dev.workutadlc.module.setting.BooleanSetting;
 import dev.workutadlc.module.setting.ModeSetting;
@@ -452,12 +451,7 @@ public final class GuiMoveModule extends Module {
         syncKey(mc, mc.options.keyRight);
         syncKey(mc, mc.options.keyJump);
         if (resolveModeTiming(mode.get(), stopOnClick.get(), stopTicks.getInt()).allowSprintInGui()) {
-            AutoSprintModule autoSprint = ModuleManager.getInstance().getAutoSprint();
-            if (autoSprint != null && autoSprint.isForcingSprint()) {
-                mc.options.keySprint.setDown(true);
-            } else {
-                syncKey(mc, mc.options.keySprint);
-            }
+            syncKey(mc, mc.options.keySprint);
         } else {
             mc.options.keySprint.setDown(false);
             if (mc.player != null) {
