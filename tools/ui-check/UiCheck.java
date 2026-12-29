@@ -4,6 +4,7 @@ import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
 import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.viaversion.viafabricplus.ViaFabricPlus;
+import com.viaversion.viafabricplus.api.settings.impl.Orientation;
 import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
@@ -159,19 +160,30 @@ public final class UiCheck implements FabricClientGameTest {
         }
     }
 
+    private static Button versionButton(JoinMultiplayerScreen parent, String expected) {
+        var buttons = parent.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(b -> b.visible && b.active)
+                .filter(b -> b.getMessage().getString().matches("(Версия · .*|Version · .*|ViaFabricPlus)")).toList();
+        if (buttons.size() != 1 || !buttons.getFirst().getMessage().getString().contains(expected))
+            throw new AssertionError("Expected one protocol button for " + expected + ", got " + buttons);
+        return buttons.getFirst();
+    }
+
     private static void checkVersions(ClientGameTestContext ctx) {
+        var position = ctx.computeOnClient(mc -> ViaFabricPlus.api().settings().general().multiplayerScreenButtonOrientation());
+        var oldPosition = ctx.computeOnClient(mc -> position.value());
         var previous = ctx.computeOnClient(mc -> ViaFabricPlus.api().targetVersion());
         var parent = ctx.computeOnClient(mc -> new JoinMultiplayerScreen(new TitleScreen()));
         try {
             ctx.runOnClient(mc -> {
+                position.setValue(Orientation.RIGHT_TOP);
                 ViaFabricPlus.api().setTargetVersion(ProtocolVersion.v1_8);
                 mc.gui.setScreen(parent);
             });
             shot(ctx, "multiplayer-version");
             ctx.runOnClient(mc -> {
-                var button = parent.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                        .filter(b -> b.getMessage().getString().contains("1.8")).findFirst()
-                        .orElseThrow(() -> new AssertionError("Missing version button"));
+                var button = versionButton(parent, "1.8");
+                if (button.getX() < parent.width / 2) throw new AssertionError("Lost native button position");
                 button.onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
             });
             ctx.waitFor(mc -> mc.gui.screen() != parent, 80);
@@ -180,8 +192,28 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitFor(mc -> mc.gui.screen() == parent, 100);
             checkLogin(ctx, parent, null, 47);
             checkLogin(ctx, parent, ProtocolVersion.v1_16_4, 754);
+
+            var fallback = ctx.computeOnClient(mc -> {
+                position.setValue(Orientation.NONE);
+                var screen = new JoinMultiplayerScreen(new TitleScreen());
+                mc.gui.setScreen(screen);
+                return screen;
+            });
+            ctx.runOnClient(mc -> versionButton(fallback, "1.8").onPress(
+                    new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0)));
+            ctx.waitFor(mc -> mc.gui.screen() != fallback, 80);
+            ctx.runOnClient(mc -> ViaFabricPlus.api().setTargetVersion(ProtocolVersion.v1_16_4));
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen() == fallback, 100);
+            ctx.runOnClient(mc -> {
+                var button = versionButton(fallback, "1.16");
+                if (mc.font.width(button.getMessage()) + 8 > button.getWidth())
+                    throw new AssertionError("Truncated version range");
+            });
+            shot(ctx, "multiplayer-version-fallback");
         } finally {
             ctx.runOnClient(mc -> {
+                position.setValue(oldPosition);
                 ViaFabricPlus.api().setTargetVersion(previous);
                 mc.gui.setScreen(new TitleScreen());
             });
@@ -654,6 +686,7 @@ public final class UiCheck implements FabricClientGameTest {
             }
         });
         checkVersions(ctx);
+        if (Boolean.getBoolean("workuta.test.versionsOnly")) return;
         ctx.setScreen(WorkutaDLCMainMenuScreen::new);
         shot(ctx, "main-menu");
         // Catch overlays that hide instantly or leave active controls behind during dismissal.

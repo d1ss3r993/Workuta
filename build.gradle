@@ -35,7 +35,7 @@ def viaApi = files(fileTree(viaApiDir) { include '*.jar' }).builtBy(extractViaAp
 dependencies {
     viaDistribution via
     runtimeOnly via
-    include via
+    include(via) { transitive = false }
     compileOnly viaApi
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -81,6 +81,23 @@ tasks.named('jar', Jar) {
 		exclude 'META-INF/**'
 	}
 }
+
+// runClient also sees runtimeOnly dependencies, so check the actual distributable separately.
+def verifyViaBundle = tasks.register('verifyViaBundle') {
+    def archive = tasks.named('jar', Jar).flatMap { it.archiveFile }
+    inputs.file(archive)
+    inputs.files(configurations.viaDistribution)
+    doLast {
+        def nested = "META-INF/jars/" + configurations.viaDistribution.singleFile.name
+        new java.util.zip.ZipFile(archive.get().asFile).withCloseable { zip ->
+            def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
+            if (zip.getEntry(nested) == null || !metadata.jars*.file.contains(nested)) {
+                throw new GradleException("Missing ViaFabricPlus in ${archive.get().asFile.name}")
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn verifyViaBundle }
 
 tasks.named('sourcesJar', Jar) {
 	archiveFileName = 'WorkutaDLC-sources.jar'
