@@ -332,6 +332,13 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         nick = minecraft.getUser().getName();
+                        namePage = 0;
+                        namesError = false;
+                        savedNames = new SavedNames(net.fabricmc.loader.api.FabricLoader.getInstance()
+                                .getConfigDir().resolve("workutadlc-names.txt"));
+                        try { savedNames.load(); }
+                        catch (java.io.IOException error) { namesError = true; }
+                        visibleNames = savedNames.list();
                         proxyText = GameProxy.input();
                         proxyFocus = false;
                         proxyError = false;
@@ -581,6 +588,10 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     private final SpringAnimation altFocus = new SpringAnimation(0,SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation nickReveal = new SpringAnimation(1,SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation altError = new SpringAnimation(0,SpringAnimation.EFFECTS_DEFAULT);
+    private SavedNames savedNames;
+    private List<String> visibleNames = List.of();
+    private int namePage;
+    private boolean namesError;
     private String nick = "", proxyText = "", displayedProxy = "";
     private boolean nicknameOpen, selectedNick, proxyFocus, proxyError;
     private java.util.concurrent.CompletableFuture<GameProxy> resolving;
@@ -650,7 +661,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     private void altButton(PulseDrawContext c, String key, String label, float x, float y, float w,
                            float mx, float my, float dt, float a, boolean primary, Runnable action) {
-        boolean enabled = resolving == null && (!primary || SessionNickname.valid(nick));
+        boolean needsName = primary || key.equals("names:add") || key.equals("names:prism");
+        boolean enabled = resolving == null && (!needsName || SessionNickname.valid(nick));
         float focus = updateHover(key,enabled && mx>=x && mx<x+w && my>=y && my<y+28,dt);
         int background = primary ? ColorUtil.lerp(0xffdae5fd,0xfff5f8ff,focus)
                 : ColorUtil.lerp(0xff292d36,0xff404753,focus);
@@ -702,20 +714,60 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         nickReveal.setTarget(1);
     }
 
+    private void updateNames(String name, boolean save) {
+        try {
+            savedNames.update(name,save);
+            visibleNames = savedNames.list();
+            namePage = save ? 0 : Math.min(namePage, Math.max(0,(visibleNames.size()-1)/4));
+        } catch (java.io.IOException error) {
+            namesError = true;
+        }
+    }
+
+    private void renderSavedNames(PulseDrawContext c, float x, float y, float mx, float my, float dt, boolean en, float a) {
+        int muted = ColorUtil.scaleAlpha(0xffadb4c6,a);
+        c.fillRect(x-17,y+15,1,220,ColorUtil.scaleAlpha(0xff393e48,a));
+        c.drawBoldText(en?"Saved names":"Мои ники",x,y+15,12,ColorUtil.scaleAlpha(0xfff5f7ff,a));
+        if (namesError) {
+            MenuFrame.label(c,en?"File unavailable":"Файл недоступен",x,y+56,10,ColorUtil.scaleAlpha(0xffff9292,a));
+        } else {
+            altButton(c,"names:add",en?"+ Save":"+ В список",x,y+39,109,mx,my,dt,a, false,
+                    () -> updateNames(nick,true));
+            int start = namePage*4;
+            for (int i=0; i<4 && start+i<visibleNames.size(); i++) {
+                String value = visibleNames.get(start+i);
+                float top = y+73+i*32;
+                altButton(c,"names:pick"+i,c.truncateText(value,112,10,true),x,top,126,mx,my,dt,a,false,()->changeNick(value));
+                if (value.equalsIgnoreCase(nick)) c.strokeRoundedRect(x,top,126,28,8,1,ColorUtil.scaleAlpha(0xffaecbff,a));
+                altButton(c,"names:remove"+i,"×",x+130,top,26,mx,my,dt,a,false,()->updateNames(value,false));
+            }
+            if (visibleNames.isEmpty()) {
+                MenuFrame.label(c,en?"Enter a name and":"Введи ник и нажми",x,y+106,10,muted);
+                MenuFrame.label(c,en?"press + Save":"«+ В список»",x,y+121,10,muted);
+            }
+            if (namePage>0) altButton(c,"names:prev","<",x+112,y+39,20,mx,my,dt,a,false,()->namePage--);
+            if (start+4<visibleNames.size()) altButton(c,"names:next",">",x+136,y+39,20,mx,my,dt,a,false,()->namePage++);
+        }
+        altButton(c,"names:prism",en?"Prism account":"Лицензия Prism",x,y+202,156,mx,my,dt,a,false,()->{
+            if (SessionNickname.valid(nick)) minecraft.gui.setScreen(new MultiplayerVersion(this,nick));
+        });
+    }
+
     private void renderNickname(PulseDrawContext c,float cx,float cy,float mx,float my,float dt,boolean en,float t) {
         if (t <= .01f) return;
-        float x = cx-184, y = cy-125+13*(1-t);
+        float x = cx-279, y = cy-125+13*(1-t);
         float a = Motion.smooth(t);
         c.fillRoundedRect(cx-WIDTH/2,cy-HEIGHT/2,WIDTH,HEIGHT,22,ColorUtil.scaleAlpha(0xff040508,.80f*t));
-        c.drawElevationShadow(x,y,368,250,16,4,ColorUtil.scaleAlpha(0x99000000,a));
-        c.fillRoundedRectGradientV(x,y,368,250,16,ColorUtil.scaleAlpha(0xff20232b,a),ColorUtil.scaleAlpha(0xff15171d,a));
-        c.strokeRoundedRect(x,y,368,250,16,.8f,ColorUtil.scaleAlpha(0xff465164,a));
+        c.drawElevationShadow(x,y,558,250,16,4,ColorUtil.scaleAlpha(0x99000000,a));
+        c.fillRoundedRectGradientV(x,y,558,250,16,ColorUtil.scaleAlpha(0xff20232b,a),ColorUtil.scaleAlpha(0xff15171d,a));
+        c.strokeRoundedRect(x,y,558,250,16,.8f,ColorUtil.scaleAlpha(0xff465164,a));
         c.drawIcon(PulseIcon.PLAYER,x+24,y+22,13+2*t,ColorUtil.scaleAlpha(0xffaecbff,a));
         c.drawBoldText("Alt Manager",x+39,y+12,15,ColorUtil.scaleAlpha(0xfff5f7ff,a));
-        float close = updateHover("alt:close",Math.abs(mx-x-345)<15 && Math.abs(my-y-21)<15,dt);
-        if (close>.01f) c.fillCircle(x+345,y+21,11*close,ColorUtil.scaleAlpha(0xffafcaff,a*.14f*close));
-        c.drawIcon(PulseIcon.CLOSE,x+345,y+21,12+close,ColorUtil.scaleAlpha(0xffd5d9e3,a));
-        hitRects.add(new HitRect(x+330,y+6,30,30,this::closeNick));
+        float close = updateHover("alt:close",Math.abs(mx-x-535)<15 && Math.abs(my-y-21)<15,dt);
+        if (close>.01f) c.fillCircle(x+535,y+21,11*close,ColorUtil.scaleAlpha(0xffafcaff,a*.14f*close));
+        c.drawIcon(PulseIcon.CLOSE,x+535,y+21,12+close,ColorUtil.scaleAlpha(0xffd5d9e3,a));
+        hitRects.add(new HitRect(x+520,y+6,30,30,this::closeNick));
+        renderSavedNames(c,x+384,y,mx,my,dt,en,a);
         boolean valid = SessionNickname.valid(nick);
         altFocus.setTarget(proxyFocus ? 1 : 0);
         altError.setTarget(proxyError || !valid ? 1 : 0);
@@ -737,7 +789,9 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         });
         String hint=proxyError ? (en?"Check proxy address and port":"Проверь адрес и порт прокси")
                 : !valid ? (en?"Use 3–16 letters, numbers or _":"Введи 3–16 латинских букв, цифр или _")
-                : (en?"Offline names only. Proxy settings last until exit.":"Ник для офлайн-игры. Прокси действует до выхода.");
+                : (nick.equals(SessionNickname.original(minecraft.getUser()))
+                    ? (en?"Current launcher profile":"Исходный профиль лаунчера")
+                    : (en?"Apply for offline play. Prism uses a signed-in account.":"«Применить» для офлайн-игры. Для лицензии выбери профиль Prism."));
         row = y + 6*(1-last);
         MenuFrame.label(c,hint,x+18,row+174,9,ColorUtil.scaleAlpha(ColorUtil.lerp(muted,0xffff9292,error),last));
         altButton(c,"alt:original",en?"Original name":"Исходный ник",x+18,row+202,133,mx,my,dt,last,false,

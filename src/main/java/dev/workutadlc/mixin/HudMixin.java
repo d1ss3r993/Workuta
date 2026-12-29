@@ -1,5 +1,8 @@
 package dev.workutadlc.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import dev.workutadlc.gui.HotbarRenderer;
 import dev.workutadlc.module.ModuleManager;
 import dev.workutadlc.module.impl.CrosshairModule;
 import dev.workutadlc.module.impl.InterfaceModule;
@@ -21,6 +24,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Hud.class)
 public final class HudMixin {
+    @WrapWithCondition(method = "extractItemHotbar", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+    private boolean workuta$hotbar(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
+                                    int x, int y, int width, int height) {
+        if (VisualStealth.isHudSuppressed()) return true;
+        InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+        return ui == null || !ui.usesCustomHotbar() || !HotbarRenderer.replace(graphics, sprite, x, y);
+    }
+
     @Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true)
     private void pulse$hideCrosshair(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker, CallbackInfo ci) {
         if (VisualStealth.isHudSuppressed()) {

@@ -104,6 +104,7 @@ public final class HudDragManager {
         anchors.put("potion_hud", new Anchor(0.015f, 0.140f));
         anchors.put("keybinds_hud", new Anchor(0.015f, 0.360f));
         anchors.put("armor_hud", new Anchor(0.500f, 0.885f));
+        anchors.put("armor_vertical", new Anchor(0.985f, 0.5f));
         anchors.put("keystrokes", new Anchor(0.015f, 0.580f));
         anchors.put("funtime_hud", new Anchor(0.500f, 0.765f));
         anchors.put("media_hud", new Anchor(0.015f, 0.780f));

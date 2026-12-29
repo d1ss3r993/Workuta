@@ -3,12 +3,8 @@ package dev.workutadlc.check;
 import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT;
 import static com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT;
 import com.mojang.blaze3d.platform.InputConstants;
-import com.viaversion.viafabricplus.ViaFabricPlus;
-import com.viaversion.viafabricplus.api.settings.impl.Orientation;
-import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
-import net.minecraft.client.multiplayer.ServerData;
 import dev.workutadlc.config.ConfigManager;
 import dev.workutadlc.cosmetic.CosmeticCatalog;
 import dev.workutadlc.gui.HudDragManager;
@@ -96,128 +92,22 @@ public final class UiCheck implements FabricClientGameTest {
         ctx.waitTicks(8);
     }
 
-    private static int varInt(java.io.DataInputStream in) throws java.io.IOException {
-        int result = 0;
-        for (int shift = 0; shift < 32; shift += 7) {
-            int b = in.readUnsignedByte();
-            result |= (b & 127) << shift;
-            if (b < 128) return result;
-        }
-        throw new AssertionError("Invalid VarInt");
-    }
-
-    private static java.io.DataInputStream packet(java.io.DataInputStream in) throws java.io.IOException {
-        int size = varInt(in);
-        if (size < 1 || size > 8192) throw new AssertionError("Invalid packet size " + size);
-        byte[] bytes = new byte[size];
-        in.readFully(bytes);
-        return new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes));
-    }
-
-    // Older login starts have no UUID. Checking both packets catches a number-only spoof.
-    private static void checkLogin(ClientGameTestContext ctx, JoinMultiplayerScreen parent,
-                                   ProtocolVersion override, int expected) {
-        try (var listener = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
-            listener.setSoTimeout(8000);
-            var address = "127.0.0.1:" + listener.getLocalPort();
-            var received = java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try (var socket = listener.accept()) {
-                    socket.setSoTimeout(6000);
-                    var in = new java.io.DataInputStream(socket.getInputStream());
-                    var handshake = packet(in);
-                    if (varInt(handshake) != 0) throw new AssertionError("Missing handshake");
-                    int protocol = varInt(handshake);
-                    if (protocol != expected) throw new AssertionError("Protocol " + protocol + " expected " + expected);
-                    handshake.skipNBytes(varInt(handshake));
-                    if (handshake.readUnsignedShort() != listener.getLocalPort() || varInt(handshake) != 2)
-                        throw new AssertionError("Expected login");
-                    var login = packet(in);
-                    if (varInt(login) != 0) throw new AssertionError("Expected login start");
-                    int nameLength = varInt(login);
-                    if (nameLength < 1 || nameLength > 64 || nameLength != login.available())
-                        throw new AssertionError("Unexpected legacy login format");
-                } catch (java.io.IOException ex) {
-                    throw new java.io.UncheckedIOException(ex);
-                }
-            });
-            ctx.runOnClient(mc -> {
-                mc.gui.setScreen(parent);
-                var data = new ServerData("Local protocol test", address, ServerData.Type.OTHER);
-                if (override != null) {
-                    var translator = ViaFabricPlus.api().protocolTranslation();
-                    translator.setServerVersion(data, override);
-                    data = ServerData.read(data.write());
-                    if (!override.equals(translator.serverVersion(data))) throw new AssertionError("Lost server version");
-                }
-                parent.join(data);
-            });
-            ctx.waitFor(mc -> received.isDone(), 360);
-            received.join();
-            System.out.println("UI CHECK login protocol " + expected);
-            ctx.waitFor(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.DisconnectedScreen, 120);
-        } catch (java.io.IOException ex) {
-            throw new java.io.UncheckedIOException(ex);
-        }
-    }
-
-    private static Button versionButton(JoinMultiplayerScreen parent, String expected) {
-        var buttons = parent.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(b -> b.visible && b.active)
-                .filter(b -> b.getMessage().getString().matches("(Версия · .*|Version · .*|ViaFabricPlus)")).toList();
-        if (buttons.size() != 1 || !buttons.getFirst().getMessage().getString().contains(expected))
-            throw new AssertionError("Expected one protocol button for " + expected + ", got " + buttons);
-        return buttons.getFirst();
-    }
-
     private static void checkVersions(ClientGameTestContext ctx) {
-        var position = ctx.computeOnClient(mc -> ViaFabricPlus.api().settings().general().multiplayerScreenButtonOrientation());
-        var oldPosition = ctx.computeOnClient(mc -> position.value());
-        var previous = ctx.computeOnClient(mc -> ViaFabricPlus.api().targetVersion());
         var parent = ctx.computeOnClient(mc -> new JoinMultiplayerScreen(new TitleScreen()));
-        try {
-            ctx.runOnClient(mc -> {
-                position.setValue(Orientation.RIGHT_TOP);
-                ViaFabricPlus.api().setTargetVersion(ProtocolVersion.v1_8);
-                mc.gui.setScreen(parent);
-            });
-            shot(ctx, "multiplayer-version");
-            ctx.runOnClient(mc -> {
-                var button = versionButton(parent, "1.8");
-                if (button.getX() < parent.width / 2) throw new AssertionError("Lost native button position");
-                button.onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
-            });
-            ctx.waitFor(mc -> mc.gui.screen() != parent, 80);
-            shot(ctx, "protocol-picker");
-            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            ctx.waitFor(mc -> mc.gui.screen() == parent, 100);
-            checkLogin(ctx, parent, null, 47);
-            checkLogin(ctx, parent, ProtocolVersion.v1_16_4, 754);
-
-            var fallback = ctx.computeOnClient(mc -> {
-                position.setValue(Orientation.NONE);
-                var screen = new JoinMultiplayerScreen(new TitleScreen());
-                mc.gui.setScreen(screen);
-                return screen;
-            });
-            ctx.runOnClient(mc -> versionButton(fallback, "1.8").onPress(
-                    new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0)));
-            ctx.waitFor(mc -> mc.gui.screen() != fallback, 80);
-            ctx.runOnClient(mc -> ViaFabricPlus.api().setTargetVersion(ProtocolVersion.v1_16_4));
-            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            ctx.waitFor(mc -> mc.gui.screen() == fallback, 100);
-            ctx.runOnClient(mc -> {
-                var button = versionButton(fallback, "1.16");
-                if (mc.font.width(button.getMessage()) + 8 > button.getWidth())
-                    throw new AssertionError("Truncated version range");
-            });
-            shot(ctx, "multiplayer-version-fallback");
-        } finally {
-            ctx.runOnClient(mc -> {
-                position.setValue(oldPosition);
-                ViaFabricPlus.api().setTargetVersion(previous);
-                mc.gui.setScreen(new TitleScreen());
-            });
-        }
+        ctx.runOnClient(mc -> mc.gui.setScreen(parent));
+        shot(ctx, "multiplayer-version");
+        ctx.runOnClient(mc -> {
+            var buttons = parent.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(b -> b.getMessage().getString().matches("(Версия · .*|Version · .*)")).toList();
+            if (buttons.size()!=1 || !buttons.getFirst().getMessage().getString().endsWith(net.minecraft.SharedConstants.getCurrentVersion().name()))
+                throw new AssertionError("Expected native version");
+            buttons.getFirst().onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN, 0, 0));
+        });
+        ctx.waitFor(mc -> mc.gui.screen() instanceof dev.workutadlc.gui.MultiplayerVersion, 80);
+        shot(ctx, "native-versions");
+        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        ctx.waitFor(mc -> mc.gui.screen() == parent, 100);
+        ctx.setScreen(TitleScreen::new);
     }
 
     private static void checkProxy(java.net.ServerSocket socks) throws java.io.IOException {
@@ -837,6 +727,46 @@ public final class UiCheck implements FabricClientGameTest {
         }
     }
 
+    private static void checkHudLayout(ClientGameTestContext ctx) {
+        var hud = ModuleManager.getInstance().getInterfaceModule();
+        var layout = (dev.workutadlc.module.setting.ModeSetting) hud.getSettings().stream()
+                .filter(s -> s.getName().equals("Armor Layout")).findFirst().orElseThrow();
+        var bar = (dev.workutadlc.module.setting.BooleanSetting) hud.getSettings().stream()
+                .filter(s -> s.getName().equals("Custom Hotbar")).findFirst().orElseThrow();
+        ctx.runOnClient(mc -> {
+            hud.setEnabledQuiet(true);
+            layout.setValue("Vertical");
+            bar.setValue(true);
+            var inv = mc.player.getInventory();
+            inv.setItem(0, net.minecraft.world.item.Items.DIAMOND_SWORD.getDefaultInstance());
+            inv.setItem(1, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE, 48));
+            inv.setItem(4, net.minecraft.world.item.Items.MACE.getDefaultInstance());
+            inv.setItem(net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND,
+                    net.minecraft.world.item.Items.SHIELD.getDefaultInstance());
+            inv.setSelectedSlot(4);
+        });
+        ctx.setScreen(() -> new ChatScreen("",false));
+        shot(ctx,"hud-vertical");
+        ctx.runOnClient(mc -> {
+            var bounds = HudDragManager.getInstance().getRenderedBounds();
+            if (bounds.stream().noneMatch(b -> b.id().equals("armor_vertical") && b.h()>b.w())
+                    || bounds.stream().noneMatch(b -> b.id().equals("target_hud")))
+                throw new AssertionError("Missing target or vertical armor " + bounds);
+            layout.setValue("Horizontal");
+            mc.player.getInventory().setSelectedSlot(1);
+        });
+        shot(ctx,"hud-horizontal");
+        ctx.runOnClient(mc -> {
+            if (HudDragManager.getInstance().getRenderedBounds().stream().noneMatch(b -> b.id().equals("armor_hud") && b.w()>b.h()))
+                throw new AssertionError("Horizontal armor");
+            bar.setValue(false);
+            if (hud.usesCustomHotbar()) throw new AssertionError("Vanilla fallback");
+        });
+        ctx.setScreen(() -> null);
+        shot(ctx,"hud-vanilla");
+        ctx.runOnClient(mc -> bar.setValue(true));
+    }
+
     private static void checkWinter(ClientGameTestContext ctx) {
         ctx.runOnClient(mc -> {
             M3ThemeManager.getInstance().setSnow(85);
@@ -953,8 +883,16 @@ public final class UiCheck implements FabricClientGameTest {
             socks.setSoTimeout(5000);
             String original = ctx.computeOnClient(mc -> mc.getUser().getName());
             click(ctx,720,680,MOUSE_BUTTON_LEFT);
-            click(ctx,910,370,MOUSE_BUTTON_LEFT);
-            click(ctx,580,470,MOUSE_BUTTON_LEFT);
+            click(ctx,1040,610,MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof dev.workutadlc.gui.MultiplayerVersion, 80);
+            shot(ctx,"prism-account");
+            input.pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof WorkutaDLCMainMenuScreen, 80);
+            ctx.waitTicks(12);
+            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,743,370,MOUSE_BUTTON_LEFT);
+            click(ctx,980,324,MOUSE_BUTTON_LEFT); // save the generated nickname
+            click(ctx,413,470,MOUSE_BUTTON_LEFT);
             input.typeChars("127.0.0.1:"+socks.getLocalPort()+":test:demo");
             shot(ctx,"alt-manager");
             input.pressKey(InputConstants.KEY_RETURN);
@@ -964,8 +902,16 @@ public final class UiCheck implements FabricClientGameTest {
                 throw new AssertionError("Session nickname");
             checkProxy(socks);
             click(ctx,720,680,MOUSE_BUTTON_LEFT);
-            click(ctx,960,470,MOUSE_BUTTON_LEFT);
-            click(ctx,540,610,MOUSE_BUTTON_LEFT);
+            click(ctx,793,470,MOUSE_BUTTON_LEFT);
+            click(ctx,743,370,MOUSE_BUTTON_LEFT);
+            click(ctx,990,382,MOUSE_BUTTON_LEFT); // reload it from the list
+            click(ctx,1150,381,MOUSE_BUTTON_LEFT); // remove the test entry
+            input.pressKey(InputConstants.KEY_RETURN);
+            ctx.waitTicks(7);
+            if (!ctx.computeOnClient(mc -> mc.getUser().getName().equals(nick)))
+                throw new AssertionError("Saved nickname");
+            click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            click(ctx,373,610,MOUSE_BUTTON_LEFT);
             input.pressKey(InputConstants.KEY_RETURN);
             ctx.waitTicks(6);
             if (!ctx.computeOnClient(mc -> mc.getUser().getName().equals(original)))
@@ -977,6 +923,10 @@ public final class UiCheck implements FabricClientGameTest {
         try (var world = ctx.worldBuilder().create()) {
             ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen() == null, 600);
             ctx.waitTicks(40);
+            if (Boolean.getBoolean("workuta.test.hudOnly")) {
+                checkHudLayout(ctx);
+                return;
+            }
             checkWindJump(ctx, 3, -55);
             checkWindJump(ctx, 12, 0);
             checkCrystalInteractions(ctx);

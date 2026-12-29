@@ -645,6 +645,8 @@ public final class PulseLocalization {
             Map.entry("Auto Mace", "Авто-булава"),
             Map.entry("Auto Wind", "Авто-ветер"),
             Map.entry("Spear Dash", "Деш копьём"),
+            Map.entry("Armor Layout", "Расположение брони"),
+            Map.entry("Custom Hotbar", "Кастомный хотбар"),
             Map.entry("HUD Elements", "Элементы HUD"),
             Map.entry("HUD Options", "Опции HUD"),
             Map.entry("Alerts", "Алерты"),

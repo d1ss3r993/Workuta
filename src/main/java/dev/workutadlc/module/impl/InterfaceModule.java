@@ -17,6 +17,7 @@ import dev.workutadlc.module.setting.NumberSetting;
 import dev.workutadlc.render.ColorUtil;
 import dev.workutadlc.render.ModuleIcons;
 import dev.workutadlc.render.PulseDrawContext;
+import dev.workutadlc.render.PulseIcon;
 import dev.workutadlc.gui.Frost;
 import dev.workutadlc.render.ThemeEmblemRenderer;
 import dev.workutadlc.gui.PulseLocalization;
@@ -135,6 +136,15 @@ public final class InterfaceModule extends Module {
             List.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Keybinds HUD", "Armor HUD", "Keystrokes", "Media Player"),
             Set.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Armor HUD", "Media Player")
     ));
+    private final ModeSetting armorLayout = addSetting(new ModeSetting(
+            "Armor Layout", "Arrange armor and totems in a row or column",
+            List.of("Horizontal", "Vertical"), "Horizontal"
+    ), () -> hudElements.isSelected("Armor HUD"));
+    private final BooleanSetting customHotbar = addSetting(new BooleanSetting(
+            "Custom Hotbar", "Use themed slots and a sliding selection", true
+    ));
+    public boolean usesCustomHotbar() { return isEnabled() && customHotbar.get(); }
+
     private final MultiSelectSetting hudOptions = addSetting(new MultiSelectSetting(
             "HUD Options",
             "Select extra widget details and behaviors",
@@ -217,7 +227,7 @@ public final class InterfaceModule extends Module {
     private record BindLabel(Bind bind, float dpi, BindRow row) {}
     private final Map<Module,BindLabel> bindLabels = new java.util.IdentityHashMap<>();
     private final SpringAnimation armorVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
-    private final SpringAnimation armorWidthAnim = new SpringAnimation(40.0f, SpringAnimation.SPATIAL_DEFAULT);
+    private final SpringAnimation armorSlotsAnim = new SpringAnimation(1, SpringAnimation.EFFECTS_DEFAULT);
     private final SpringAnimation[] armorDurAnims = {
             new SpringAnimation(1.0f, SpringAnimation.SPATIAL_FAST),
             new SpringAnimation(1.0f, SpringAnimation.SPATIAL_FAST),
@@ -1490,8 +1500,8 @@ public final class InterfaceModule extends Module {
         targetAbsVisAnim.setTarget(abs > 0.05f ? 1.0f : 0.0f);
         float absVis = preview ? (abs > 0.05f ? 1.0f : 0.0f) : Mth.clamp(targetAbsVisAnim.update(dt), 0.0f, 1.0f);
 
-        float cardW = 154;
-        float cardH = 38;
+        float cardW = 160;
+        float cardH = 46;
         HudDragManager drag = HudDragManager.getInstance();
         float x = drag.resolveX("target_hud", cardW * sc, ctx.getLogicalWidth());
         float y = drag.resolveY("target_hud", cardH * sc, ctx.getLogicalHeight());
@@ -1505,26 +1515,30 @@ public final class InterfaceModule extends Module {
         ctx.scaleAround(x, y, sc, sc);
         ctx.scaleAround(x + cardW * 0.5f, y + cardH * 0.5f, enterScale, enterScale);
 
-        float boxSize = 24;
-        float boxX = x + 5;
-        float boxY = y + (cardH - boxSize) / 2;
-        String rawName = cachedTargetName.isEmpty() ? "WorkutaDLC Target" : cachedTargetName;
-        float contentX = boxX + boxSize + 5;
-        float contentW = cardW - 67;
-        String distance = Math.round((preview && trackedTarget == null ? 3.2f : cachedTargetDist)*10) / 10f + "m";
-        String distLabel = isFriend ? PulseLocalization.ui("Друг", "Friend") : distance;
-        float distW = ctx.measureText(distLabel, 6.5f);
-        String displayName = ctx.truncateText(rawName, contentW - distW - 4, 8.4f, true);
-        float barX = contentX, barY = y + 30, barW = contentW, barH = 3.4f;
+        float boxSize = 34, boxX = x + 6, boxY = y + 6;
+        float contentX = boxX + boxSize + 7, contentW = cardW - 54;
         int accent = isFriend ? FriendManager.FRIEND_COLOR : scheme.primary();
-
+        int gold = M3ThemeManager.getInstance().isDarkMode() ? GOLD_HEART_LIGHT : GOLD_HEART_OUTLINE;
+        String rawName = cachedTargetName.isEmpty() ? "WorkutaDLC" : cachedTargetName;
+        String distance = Math.round((preview && trackedTarget == null ? 3.2f : cachedTargetDist)*10) / 10f + " m";
+        boolean bonus = hasAbs && absVis > .05f;
+        String health = formatAbsorptionHp(shownHp);
+        String extra = bonus ? " +" + formatAbsorptionHp(shownAbs) : " HP";
+        float hpWidth = ctx.measureBoldText(health, 8);
+        float pillW = Math.min(60, hpWidth + ctx.measureBoldText(extra, 7) + 10);
+        float pillX = contentX + contentW - pillW;
+        String displayName = ctx.truncateText(rawName, contentW - pillW - 4, 9.2f, true);
+        float barX = contentX, barY = y + 35, barH = 4.5f;
+        float bonusW = bonus ? contentW * shownAbs / (maxHp + shownAbs) * absVis : 0;
+        float barW = contentW - bonusW;
         ctx.beginSdfBatch();
-        ctx.drawElevationShadow(x, y, cardW, cardH, 6, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
-        hudSurface(ctx, scheme, x, y, cardW, cardH, 6, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
-        ctx.fillRoundedRect(boxX, boxY, boxSize, boxSize, 4,
-                ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.surfaceContainerHigh(), scheme.error(), hurt * .5f), alpha));
-        ctx.fillPill(barX, barY, barW, barH, ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(), alpha));
-
+        ctx.drawElevationShadow(x, y, cardW, cardH, 9, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
+        hudSurface(ctx, scheme, x, y, cardW, cardH, 9, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
+        int frame = ColorUtil.lerp(accent, scheme.error(), hurt);
+        ctx.fillRoundedRect(boxX, boxY, boxSize, boxSize, 7, ColorUtil.scaleAlpha(frame, .16f * alpha));
+        ctx.strokeRoundedRect(boxX, boxY, boxSize, boxSize, 7, 1, ColorUtil.scaleAlpha(frame, .65f * alpha));
+        ctx.fillPill(pillX, y+5, pillW, 12, ColorUtil.scaleAlpha(frame, .16f * alpha));
+        ctx.fillPill(barX, barY, contentW, barH, ColorUtil.scaleAlpha(scheme.surfaceContainerHighest(), alpha));
         if (trailRatio > animHpRatio + 0.005f) {
             float trailW = Math.min(barW, Math.max(barH, barW * trailRatio));
             int trailCol = hurt > 0.03f ? ColorUtil.lerp(scheme.error(), 0xFFFFFFFF, 0.25f * hurt) : scheme.error();
@@ -1537,6 +1551,10 @@ public final class InterfaceModule extends Module {
             ctx.fillRoundedRectGradientH(barX, barY, fillW, barH, barH * 0.5f,
                     ColorUtil.scaleAlpha(barLeft, alpha), ColorUtil.scaleAlpha(barRight, alpha));
         }
+        if (bonusW > .5f) {
+            float bonusX = barX + barW * animHpRatio;
+            ctx.fillPill(bonusX, barY, bonusW, barH, ColorUtil.scaleAlpha(gold, alpha * absVis));
+        }
         ctx.endSdfBatch();
 
         boolean renderedAvatar = false;
@@ -1547,12 +1565,12 @@ public final class InterfaceModule extends Module {
             int tint = hurt > 0.05f
                     ? ColorUtil.lerp(0xFFFFFFFF, scheme.error(), 0.50f * hurt)
                     : 0xFFFFFFFF;
-            float headSize = 22.0f * headPulse;
+            float headSize = 26.0f * headPulse;
             ctx.drawPlayerHead(skin, boxX + (boxSize - headSize) * 0.5f, boxY + (boxSize - headSize) * 0.5f,
                     headSize, ColorUtil.scaleAlpha(tint, alpha));
             renderedAvatar = true;
         } else if (!cachedTargetMobIcon.isEmpty()) {
-            float eggSize = 18.0f * (1.0f - 0.06f * hurt);
+            float eggSize = 23.0f * (1.0f - 0.06f * hurt);
             ctx.drawItem(cachedTargetMobIcon, boxX + (boxSize - eggSize) * 0.5f, boxY + (boxSize - eggSize) * 0.5f, eggSize);
             renderedAvatar = true;
         }
@@ -1563,29 +1581,25 @@ public final class InterfaceModule extends Module {
             ctx.drawCenteredText(initial, boxX + boxSize * 0.5f, boxY + boxSize * 0.5f, 11.5f,
                     ColorUtil.scaleAlpha(scheme.onPrimaryContainer(), alpha), true);
         }
-        ctx.drawBoldText(displayName, contentX, y + 3.5f, 8.4f, ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
-        ctx.drawText(distLabel, contentX + contentW - distW, y + 5, 6.5f,
-                ColorUtil.scaleAlpha(isFriend ? accent : scheme.onSurfaceVariant(), alpha));
-        boolean bonus = hasAbs && absVis > .05f;
-        float hpCenter = x + cardW - 15;
-        ctx.drawCenteredText(Integer.toString(Math.round(shownHp)), hpCenter, y + 14, 11,
-                ColorUtil.scaleAlpha(accent, alpha), true);
-        String hpLabel = bonus ? "+" + formatAbsorptionHp(Math.max(abs, shownAbs)) : "HP";
-        int gold = M3ThemeManager.getInstance().isDarkMode() ? GOLD_HEART_LIGHT : GOLD_HEART_OUTLINE;
-        ctx.drawCenteredText(ctx.truncateText(hpLabel, 24, 6.8f, false), hpCenter, y + 25, 6.8f,
-                ColorUtil.scaleAlpha(bonus ? gold : scheme.onSurfaceVariant(), alpha), false);
+        ctx.drawBoldText(displayName, contentX, y + 5, 9.2f, ColorUtil.scaleAlpha(isFriend ? accent : scheme.onSurface(), alpha));
+        ctx.drawBoldText(ctx.truncateText(health, pillW-10, 8, true), pillX+5, y+6, 8, ColorUtil.scaleAlpha(accent, alpha));
+        if (pillW > hpWidth + 11) {
+            ctx.drawBoldText(ctx.truncateText(extra, pillW-hpWidth-9, 7, true), pillX+5+hpWidth, y+6.6f, 7,
+                    ColorUtil.scaleAlpha(bonus ? gold : scheme.onSurfaceVariant(), alpha));
+        }
+        ctx.drawText(distance, contentX + contentW - ctx.measureText(distance, 7), y + 21, 7,
+                ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha));
         ctx.endTextBatch();
-        ctx.fillPill(x + cardW - 29, y + 6, 1, cardH - 12, ColorUtil.scaleAlpha(scheme.outlineVariant(), alpha));
-        LivingEntity model = preview && mc != null ? mc.player : trackedTarget;
-        int empty = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), .55f * alpha);
+        if (isFriend) ctx.drawIcon(PulseIcon.FRIENDS, boxX + boxSize-2, boxY + boxSize-2, 10, ColorUtil.scaleAlpha(accent,alpha));
+        LivingEntity model = trackedTarget != null ? trackedTarget : preview && mc != null ? mc.player : null;
         for (int i = 0; i < TARGET_GEAR.length; i++) {
-            float cx = contentX + 5 + i * (contentW - 10) / (TARGET_GEAR.length - 1);
+            float sx = contentX + i * 13;
             ItemStack item = model == null ? ItemStack.EMPTY : model.getItemBySlot(TARGET_GEAR[i]);
+            ctx.fillRoundedRect(sx, y + 19, 11.5f, 12, 3, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .08f));
             if (item.isEmpty()) {
-                ctx.drawLine(cx - 2, y + 19, cx + 2, y + 23, .85f, empty);
-                ctx.drawLine(cx - 2, y + 23, cx + 2, y + 19, .85f, empty);
+                ctx.fillPill(sx + 4, y + 24.3f, 3.5f, 1.4f, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha * .48f));
             } else if (alpha > .1f) {
-                ctx.drawItem(item, cx - 5, y + 16, 10);
+                ctx.drawItem(item, sx + .5f, y + 19.75f, 10.5f);
             }
         }
         ctx.popTransform();
@@ -2073,20 +2087,24 @@ public final class InterfaceModule extends Module {
         float slotH = 22.5f;
         float gap = 3.0f;
         float pad = 4.0f;
-        float targetDockW = pad * 2.0f + slotCount * slotW + (slotCount - 1) * gap;
-        armorWidthAnim.setTarget(targetDockW);
-        float dockW = preview ? targetDockW : Math.max(24.0f, armorWidthAnim.update(dt));
-        float dockH = slotH + pad * 2.0f;
+        boolean vertical = armorLayout.is("Vertical");
+        String anchor = vertical ? "armor_vertical" : "armor_hud";
+        float stepX = vertical ? 0 : slotW + gap;
+        float stepY = vertical ? slotH + gap : 0;
+        armorSlotsAnim.setTarget(slotCount);
+        float slots = preview ? slotCount : Mth.clamp(armorSlotsAnim.update(dt), 1, 5);
+        float dockW = pad * 2 + slotW + (slots - 1) * stepX;
+        float dockH = pad * 2 + slotH + (slots - 1) * stepY;
         HudDragManager drag = HudDragManager.getInstance();
-        float x = drag.resolveX("armor_hud", targetDockW * sc, ctx.getLogicalWidth());
-        float y = drag.resolveY("armor_hud", dockH * sc, ctx.getLogicalHeight());
-        drag.recordBounds("armor_hud", "Armor HUD", x, y, dockW * sc, dockH * sc);
+        float x = drag.resolveX(anchor, dockW * sc, ctx.getLogicalWidth());
+        float y = drag.resolveY(anchor, dockH * sc, ctx.getLogicalHeight());
+        drag.recordBounds(anchor, "Armor HUD", x, y, dockW * sc, dockH * sc);
 
         ctx.pushTransform();
         ctx.scaleAround(x, y, sc, sc);
         applyWindowEnterTransform(ctx, x, y, dockW, dockH, vis);
-        boolean clipW = dockW < targetDockW - 0.5f;
-        if (clipW) {
+        boolean clipSlots = slots < slotCount - .02f;
+        if (clipSlots) {
             ctx.pushScissor(x - 1.0f, y - 1.0f, dockW + 2.0f, dockH + 2.0f);
         }
 
@@ -2119,18 +2137,22 @@ public final class InterfaceModule extends Module {
                 ctx.fillPill(curX + 2.25f, sy + 13.8f, barW, 2.0f, ColorUtil.scaleAlpha(scheme.surfaceContainerLow(), alpha));
                 ctx.fillPill(curX + 2.25f, sy + 13.8f, Math.max(2.0f, barW * animPct), 2.0f, ColorUtil.scaleAlpha(barCol, barAlpha));
             }
-            curX += slotW + gap;
+            curX += stepX;
+            sy += stepY;
         }
         ctx.endSdfBatch();
 
         curX = x + pad;
+        sy = y + pad;
         for (int idx = 0; idx < armorItems.size(); idx++) {
             ctx.drawItem(armorItems.get(idx), curX + (slotW - 11.0f) * 0.5f, sy + 1.8f, 11.0f);
-            curX += slotW + gap;
+            curX += stepX;
+            sy += stepY;
         }
 
         ctx.beginTextBatch();
         curX = x + pad;
+        sy = y + pad;
         for (int idx = 0; idx < armorItems.size(); idx++) {
             ItemStack st = armorItems.get(idx);
             if (st.isDamageableItem() && st.getMaxDamage() > 0) {
@@ -2140,7 +2162,8 @@ public final class InterfaceModule extends Module {
                 ctx.drawCenteredText(Math.round(pct * 100.0f) + "%", curX + slotW * 0.5f, sy + slotH - 3.5f, 5.5f,
                         ColorUtil.scaleAlpha(barCol, textAlpha), true);
             }
-            curX += slotW + gap;
+            curX += stepX;
+            sy += stepY;
         }
         ctx.endTextBatch();
 
@@ -2163,7 +2186,7 @@ public final class InterfaceModule extends Module {
             }
         }
 
-        if (clipW) {
+        if (clipSlots) {
             ctx.popScissor();
         }
         ctx.popTransform();
