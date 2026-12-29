@@ -41,6 +41,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -589,6 +590,15 @@ public final class CrystalAuraModule extends Module {
 
     static BlockHitResult findVisibleHit(LocalPlayer player, BlockPos pos, double reach, boolean support) {
         Vec3 eye = player.getEyePosition();
+        if (support) {
+            BlockState state = player.level().getBlockState(pos);
+            if (!state.isAir() && state.canBeReplaced()) {
+                // Short grass is itself the first outline hit. A block item replaces it in place.
+                BlockHitResult direct = player.level().clip(new ClipContext(eye, Vec3.atCenterOf(pos),
+                        ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+                if (matchesBlockHit(direct, eye, reach, pos, direct.getDirection())) return direct;
+            }
+        }
         BlockHitResult best = null;
         double bestDistance = Double.POSITIVE_INFINITY;
         for (Direction face : Direction.values()) {
@@ -795,13 +805,19 @@ public final class CrystalAuraModule extends Module {
         }
     }
 
-    private void trackEnemyDeaths(LocalPlayer player, ClientLevel level, long now) {
+    // The singleplayer practice bot is a Mannequin (Avatar), not a Player.
+    private static Iterable<? extends Entity> targetCandidates(ClientLevel level) {
         EntityCache cache = EntityCache.getInstance();
-        Iterable<? extends Entity> players = cache.isValidFor(level)
-                ? cache.getPlayers()
-                : level.entitiesForRendering();
-        for (Entity e : players) {
-            if (!(e instanceof Avatar living) || living == player
+        return cache.isValidFor(level) ? cache.getLiving() : level.entitiesForRendering();
+    }
+
+    private static boolean isTargetAvatar(Avatar avatar) {
+        return avatar instanceof Player || FakePlayerModule.isFakePlayer(avatar);
+    }
+
+    private void trackEnemyDeaths(LocalPlayer player, ClientLevel level, long now) {
+        for (Entity e : targetCandidates(level)) {
+            if (!(e instanceof Avatar living) || !isTargetAvatar(living) || living == player
                     || FriendManager.getInstance().isFriend(living)) {
                 continue;
             }
@@ -1298,6 +1314,19 @@ public final class CrystalAuraModule extends Module {
         });
     }
 
+    static boolean canReachCrystal(Vec3 eye, double x, double y, double z, double reach) {
+        // A ray starting on the boundary of the crystal can miss it entirely.
+        // Require a little room to aim inside the box without exceeding the configured reach.
+        double dx = Math.abs(eye.x - x);
+        double dy = Math.abs(eye.y - (y + 1));
+        double dz = Math.abs(eye.z - z);
+        if (Math.max(dx, Math.max(dy, dz)) <= 1.0) return false;
+        dx = Math.max(0, dx - .95);
+        dy = Math.max(0, dy - .95);
+        dz = Math.max(0, dz - .95);
+        return dx * dx + dy * dy + dz * dz <= reach * reach;
+    }
+
     private ActionStatus tryPlaceBestCrystal(
             Minecraft mc, LocalPlayer player, ClientLevel level, LivingEntity target, long now
     ) {
@@ -1306,6 +1335,7 @@ public final class CrystalAuraModule extends Module {
             return ActionStatus.NONE;
         }
         boolean hasObby = findHotbarItem(player.getInventory(), Items.OBSIDIAN) >= 0;
+        double attackReach = Math.min(breakRange.get(), player.entityInteractionRange());
         double range = blockReach(player);
         double rangeSq = range * range;
         double minDmg = effectiveMinDamage(target);
@@ -1328,7 +1358,10 @@ public final class CrystalAuraModule extends Module {
             for (int dz = -rScan; dz <= rScan; dz++) {
                 for (int dy = -3; dy <= 2; dy++) {
                     baseMut.set(targetCenter.getX() + dx, targetCenter.getY() + dy, targetCenter.getZ() + dz);
-                    if (!isCrystalHeightValid(target.getY(), target.getDeltaMovement().y,
+                    // On flat ground a new support occupies the block at the opponent's feet.
+                    // Evaluate it as a fallback, without requiring melee range or a knock-up first.
+                    boolean levelBase = baseMut.getY() == targetCenter.getY();
+                    if (!levelBase && !isCrystalHeightValid(target.getY(), target.getDeltaMovement().y,
                             target.onGround(), baseMut.getY(), recentKnockup)) {
                         continue;
                     }
@@ -1341,6 +1374,11 @@ public final class CrystalAuraModule extends Module {
                     if (ddx * ddx + ddy * ddy + ddz * ddz > rangeSq) {
                         continue;
                     }
+                    if (levelBase) {
+                        double tx = target.getX() - topX, tz = target.getZ() - topZ;
+                        if (tx * tx + tz * tz > 2.25 * 2.25) continue;
+                    }
+                    if (!canReachCrystal(eyePos, topX, topY, topZ, attackReach)) continue;
                     BlockState baseState = level.getBlockState(baseMut);
                     boolean isBaseObby = baseState.is(Blocks.OBSIDIAN) || baseState.is(Blocks.BEDROCK);
                     boolean needsSupport = false;
@@ -1364,8 +1402,7 @@ public final class CrystalAuraModule extends Module {
                         continue;
                     }
 
-                    // Lift raycast slightly above obsidian top so base face never occludes visibility rays
-                    Vec3 expPos = new Vec3(topX, baseMut.getY() + 1.14, topZ);
+                    Vec3 expPos = new Vec3(topX, topY + 0.12, topZ);
                     double enemyDmg = estimateDamage(level, target, expPos, CRYSTAL_POWER, baseMut, targetStats);
                     double selfDmg = (player.isCreative() || player.getAbilities().invulnerable || player.isInvulnerable())
                             ? 0.0
@@ -1373,7 +1410,7 @@ public final class CrystalAuraModule extends Module {
                     if (!isDamageSafeAndEffective(player, enemyDmg, selfDmg, minDmg, maxSelf, antiSuicide)) {
                         continue;
                     }
-                    double score = enemyDmg - selfDmg * 0.45 - (needsSupport ? 1.5 : 0.0);
+                    double score = enemyDmg - selfDmg * 0.45 - (needsSupport ? 1.5 : 0.0) - (levelBase ? 2.5 : 0.0);
                     if (best == null || score > best.score()) {
                         // The cache omits dropped items and other non-living entities that prevent placement.
                         if (!level.getEntities(null, crystalBox).isEmpty()
@@ -1839,12 +1876,8 @@ public final class CrystalAuraModule extends Module {
     private LivingEntity findBestTarget(LocalPlayer self, ClientLevel level) {
         LivingEntity best = null;
         double bestDistSq = 12.0 * 12.0;
-        EntityCache cache = EntityCache.getInstance();
-        Iterable<? extends Entity> players = cache.isValidFor(level)
-                ? cache.getPlayers()
-                : level.entitiesForRendering();
-        for (Entity e : players) {
-            if (!(e instanceof Avatar living) || living == self) {
+        for (Entity e : targetCandidates(level)) {
+            if (!(e instanceof Avatar living) || !isTargetAvatar(living) || living == self) {
                 continue;
             }
             if (!living.isAlive() || living.isSpectator() || !living.isAttackable()
@@ -1922,16 +1955,21 @@ public final class CrystalAuraModule extends Module {
         double cx = (box.minX + box.maxX) * 0.5;
         double cy = (box.minY + box.maxY) * 0.5;
         double cz = (box.minZ + box.maxZ) * 0.5;
+        // A planned obsidian base must shield both entities just like an existing one.
+        // The exploding anchor itself, in contrast, is removed by its explosion.
+        AABB support = power == CRYSTAL_POWER && ignoredPos != null ? new AABB(ignoredPos) : null;
         int visible = 0;
         final int total = 9;
         for (int i = 0; i < total; i++) {
             double sx = i == 0 ? cx : ((i & 1) == 0 ? box.minX + 0.05 : box.maxX - 0.05);
             double sy = i == 0 ? cy : ((i & 4) == 0 ? box.minY + 0.05 : box.maxY - 0.05);
             double sz = i == 0 ? cz : ((i & 2) == 0 ? box.minZ + 0.05 : box.maxZ - 0.05);
+            Vec3 sample = new Vec3(sx, sy, sz);
+            if (support != null && support.clip(sample, expPos).isPresent()) continue;
             BlockHitResult hit = level.clip(new ClipContext(
-                    new Vec3(sx, sy, sz), expPos, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, entity));
+                    sample, expPos, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, entity));
             if (hit.getType() == HitResult.Type.MISS
-                    || (ignoredPos != null && hit.getType() == HitResult.Type.BLOCK
+                    || (support == null && ignoredPos != null && hit.getType() == HitResult.Type.BLOCK
                     && hit.getBlockPos().equals(ignoredPos))) {
                 visible++;
             }

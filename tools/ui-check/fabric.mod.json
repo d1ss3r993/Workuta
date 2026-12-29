@@ -4,6 +4,6 @@
   "version": "1.0.0",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["dev.workutadlc.check.UiCheck"]
+    "fabric-client-gametest": ["dev.workutadlc.check.UiCheck", "dev.workutadlc.check.CrystalCycle"]
   }
 }
