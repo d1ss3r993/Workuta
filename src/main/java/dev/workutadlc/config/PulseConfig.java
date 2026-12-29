@@ -199,6 +199,8 @@ public final class PulseConfig {
         themeObj.add("favorites", pins);
         themeObj.addProperty("clickGuiScale", theme.getClickGuiScale());
         themeObj.addProperty("clickLayout",theme.clickLayout().name());
+        themeObj.addProperty("sideAtmosphere",theme.sideAtmosphere());
+        themeObj.addProperty("menuCategory",theme.menuCategory().name());
         themeObj.addProperty("winterLayoutVersion",1);
         themeObj.addProperty("snow",theme.snow());
         themeObj.addProperty("motion",theme.motion());
@@ -400,6 +402,14 @@ public final class PulseConfig {
                 if (t.has("favorites") && t.get("favorites").isJsonArray()) {
                     for (JsonElement pin : t.getAsJsonArray("favorites")) {
                         if (pin.isJsonPrimitive() && pin.getAsJsonPrimitive().isString()) favorites.add(pin.getAsString());
+                    }
+                }
+                themeMgr.setSideAtmosphere(t.has("sideAtmosphere") && t.get("sideAtmosphere").isJsonPrimitive()
+                        && t.get("sideAtmosphere").getAsBoolean());
+                if (t.has("menuCategory") && t.get("menuCategory").isJsonPrimitive()) {
+                    String savedTab = t.get("menuCategory").getAsString();
+                    for (var category : dev.workutadlc.module.Category.values()) {
+                        if (category.name().equals(savedTab)) themeMgr.setMenuCategory(category);
                     }
                 }
                 String layout=t.has("clickLayout") && t.get("clickLayout").isJsonPrimitive()

@@ -93,6 +93,14 @@ public final class M3ThemeManager {
         clickGuiScale = Math.round(Math.clamp(percent, 50, 150) / 5f) * 5;
     }
 
+    // Interface preferences; keep the wardrobe's back target separate from the current page.
+    private boolean sideAtmosphere;
+    private dev.workutadlc.module.Category menuCategory = dev.workutadlc.module.Category.COMBAT;
+    public boolean sideAtmosphere() { return sideAtmosphere; }
+    public void setSideAtmosphere(boolean side) { sideAtmosphere = side; }
+    public dev.workutadlc.module.Category menuCategory() { return menuCategory; }
+    public void setMenuCategory(dev.workutadlc.module.Category category) { menuCategory = category; }
+
     private ClickLayout clickLayout = ClickLayout.FROST;
     public ClickLayout clickLayout() { return clickLayout; }
     public void setClickLayout(ClickLayout layout) { clickLayout = layout; }

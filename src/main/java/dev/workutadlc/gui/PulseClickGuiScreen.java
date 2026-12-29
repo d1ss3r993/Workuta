@@ -114,7 +114,13 @@ public final class PulseClickGuiScreen extends Screen {
         }
     }
 
-    private static NavTab lastActiveTab = NavTab.COMBAT;
+    static NavTab menuTab(Category category) {
+        for (var tab : RAIL_TABS) if (category != null && tab.category == category) return tab;
+        return NavTab.COMBAT;
+    }
+
+    private NavTab lastActiveTab = menuTab(M3ThemeManager.getInstance().menuCategory());
+    private AtmosphereEditor atmosphereEditor;
     private static final Map<NavTab, Float> lastScrollByTab = new EnumMap<>(NavTab.class);
 
     private NavTab activeTab = lastActiveTab;
@@ -359,7 +365,7 @@ public final class PulseClickGuiScreen extends Screen {
     public void requestClose() {
         if (!closing) {
             if (dialog == null) {
-                if (activeTab != NavTab.COSMETICS) lastActiveTab = activeTab;
+                if (activeTab.category != null) M3ThemeManager.getInstance().setMenuCategory(activeTab.category);
                 rememberCategoryScroll();
             }
             activeDrag = null;
@@ -395,7 +401,7 @@ public final class PulseClickGuiScreen extends Screen {
         }
         if (parent instanceof WorkutaDLCMainMenuScreen) {
             parent.extractBackground(extractor, mouseX, mouseY, delta);
-        } else if (M3ThemeManager.getInstance().isBlurEnabled()) {
+        } else if (atmosphereEditor == null && M3ThemeManager.getInstance().isBlurEnabled()) {
             this.extractBlurredBackground(extractor);
         }
     }
@@ -434,6 +440,17 @@ public final class PulseClickGuiScreen extends Screen {
 
         float alpha = Mth.clamp(open, 0.0f, 1.0f);
         hitRects.clear();
+
+        if (atmosphereEditor != null && atmosphereEditor.side()) {
+            transform = AtmosphereEditor.sideTransform(ctx.getLogicalWidth(), ctx.getLogicalHeight(), theme.getClickGuiScale());
+            transform.push(ctx);
+            atmosphereEditor.drawSide(ctx, transform.localX(mouseX), transform.localY(mouseY), alpha, dt);
+            ctx.popTransform();
+            var hud = ModuleManager.getInstance().getInterfaceModule();
+            if (hud != null) hud.renderMenuIsland(ctx, minecraft, scheme, dt, ctx.getLogicalHeight()/2);
+            syncTextInputFocus();
+            return;
+        }
 
         if (alpha > 0.02f) {
             ctx.fillRect(0.0f, 0.0f, ctx.getLogicalWidth(), ctx.getLogicalHeight(),
@@ -475,6 +492,7 @@ public final class PulseClickGuiScreen extends Screen {
                 // Keep text and height at the original scale even on width-limited screens.
                 float fit=baseFit(lw,lh,panels ? span : FRAME_WIDTH,panels);
                 float scale=fit*theme.getClickGuiScale()/100f;
+                if (atmosphereEditor != null) scale = Math.min(scale, Math.min((lw-12)/span, (lh-16)/452));
                 float height=panels ? panelHeight(lh,fit)+54 : 452;
                 // Continue to expose the outer columns when the user zooms past the viewport.
                 boolean pan = activeDrag==null && !draggingWindow && minecraft.gui.screen()==this;
@@ -490,7 +508,7 @@ public final class PulseClickGuiScreen extends Screen {
                 var frame=windowTransform(panels,lw,lh,span,scale,animation,slide,offX,offY);
                 transform=new MenuFrame.Transform(frame.cx(),frame.cy(),frame.scale(),frame.slideY(),
                         frame.offsetX()+panX,frame.offsetY()+panY);
-                renderAnimeMascotOverlay(ctx,scheme,theme,open,alpha);
+                if (atmosphereEditor == null) renderAnimeMascotOverlay(ctx,scheme,theme,open,alpha);
             } else {
                 // Keep the track fixed under the pointer until the user releases it.
                 boolean rotationDialog = dialog == Dialog.ROTATION_PREVIEW;
@@ -736,7 +754,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private boolean columnsVisible() {
-        return dialog == null && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.PANELS;
+        return atmosphereEditor == null && dialog == null && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.PANELS;
     }
 
     private void filterColumns() {
@@ -960,7 +978,8 @@ public final class PulseClickGuiScreen extends Screen {
         int edge=ColorUtil.scaleAlpha(scheme.onSurface(),.14f*alpha);
         int muted=ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),alpha);
         ctx.drawElevationShadow(x,y,width,452,16,3,ColorUtil.scaleAlpha(scheme.shadow(),alpha));
-        ctx.drawPanel(x,y,width,452,16,bg,(.46f+.32f*theme.getEffectiveMenuSurfaceAlpha()+day*.17f)*alpha);
+        if (atmosphereEditor != null) ctx.drawAtmosphereGlass(x,y,width,452,16,bg,alpha);
+        else ctx.drawPanel(x,y,width,452,16,bg,(.46f+.32f*theme.getEffectiveMenuSurfaceAlpha()+day*.17f)*alpha);
         renderSidebar(ctx,scheme,x,y,hx,hy,alpha,dt);
         if(frostLayout()) {
             ctx.strokeRoundedRect(x,y,width,452,16,.95f,ColorUtil.scaleAlpha(0xffe6deff,.62f*alpha));
@@ -971,6 +990,10 @@ public final class PulseClickGuiScreen extends Screen {
         float center=x+width/2, right=x+width;
         float grip=updateUiHover("frame:grip",draggingWindow || (Math.abs(hx-center)<32 && hy>=y && hy<=y+12),dt);
         ctx.fillPill(center-22-grip*5,y+4,44+10*grip,2,ColorUtil.scaleAlpha(scheme.onSurface(),(.13f+.45f*grip)*alpha));
+        if (atmosphereEditor != null) {
+            atmosphereEditor.draw(ctx,x+168,y+12,width-180,428,hx,hy,alpha,dt);
+            return;
+        }
         renderAppBar(ctx,scheme,x+157,y,width-157,54,hx,hy,alpha,dt);
         ctx.fillRect(x+166,y+52,width-176,.55f,edge);
         if(wardrobe) {
@@ -1569,6 +1592,7 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private void switchTab(NavTab tab) {
+        atmosphereEditor = null;
         rememberCategoryScroll();
         favoritesOnly=false;
         filter = ModuleFilter.ALL;
@@ -1578,7 +1602,11 @@ public final class PulseClickGuiScreen extends Screen {
         groupedQuery=null;
         tabDirection = tab.ordinal() < activeTab.ordinal() ? -1 : 1;
         activeTab = tab;
-        if(tab!=NavTab.COSMETICS) lastActiveTab=tab;
+        if (tab.category != null) {
+            lastActiveTab = tab;
+            M3ThemeManager.getInstance().setMenuCategory(tab.category);
+            PulseConfig.getInstance().markDirty();
+        }
         searchQuery = "";
         searchFocused = configInputFocused = false;
         expandedModule=null;
@@ -2428,7 +2456,18 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void selectModule(Module module) {
         if (module instanceof dev.workutadlc.module.impl.AmbienceModule atmosphere && minecraft != null) {
-            minecraft.gui.setScreen(new AtmosphereScreen(this, atmosphere));
+            if (activeTab != NavTab.RENDER || !searchQuery.isBlank() || favoritesOnly) switchTab(NavTab.RENDER);
+            else selectModule(null);
+            profilesOpen = preview = searchFocused = false;
+            expandedModule = null;
+            expansion.snapTo(0);
+            panX = panY = 0;
+            atmosphereEditor = new AtmosphereEditor(atmosphere, () -> {
+                atmosphereEditor = null;
+                hitRects.clear();
+                PulseConfig.getInstance().saveAsync();
+                playUiClick();
+            });
             return;
         }
         if(module==null || !frostLayout()) pinned.clear();
@@ -4749,6 +4788,9 @@ public final class PulseClickGuiScreen extends Screen {
         float mx = transform.localX(event.x());
         float my = transform.localY(event.y());
         int button = event.button();
+        if (atmosphereEditor != null) {
+            if (button != InputConstants.MOUSE_BUTTON_LEFT || atmosphereEditor.click(mx,my) || atmosphereEditor.side()) return true;
+        }
         if (editingSlot>=0) finishPresetName(true);
 
         if (listeningModule != null) {
@@ -4847,6 +4889,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (atmosphereEditor != null && atmosphereEditor.release(transform.localX(event.x()))) return true;
         if (activeDrag != null) {
             if (draggingSliderKey != null) {
                 activeDrag.onDrag(transform.localX(event.x()), transform.localY(event.y()));
@@ -4864,6 +4907,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (atmosphereEditor != null && atmosphereEditor.drag(transform.localX(event.x()))) return true;
         if (draggingWindow && !columnsVisible()) {
             float boundX=Math.max(0,transform.cx()-lastWinW*transform.scale()/2);
             float boundY=Math.max(0,transform.cy()-lastWinH*transform.scale()/2);
@@ -4884,6 +4928,10 @@ public final class PulseClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (atmosphereEditor != null) {
+            atmosphereEditor.scroll(verticalAmount);
+            return true;
+        }
         if (closing) return true;
         if (profilesOpen) {
             profileOffset = Math.max(0, profileOffset - (int)Math.signum(verticalAmount));
@@ -4925,6 +4973,12 @@ public final class PulseClickGuiScreen extends Screen {
     }
 
     private boolean handleKeyPressed(KeyEvent event) {
+        if (atmosphereEditor != null) {
+            var key = BindManager.getInstance().getClickGuiBoundKey();
+            if (event.key() == InputConstants.KEY_ESCAPE ||
+                    (key.getType() == InputConstants.Type.KEYBOARD && key.getValue() == event.key())) requestClose();
+            return true;
+        }
         if (closing) return true;
         if (profilesOpen) {
             profilesOpen = false;

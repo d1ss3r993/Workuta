@@ -757,6 +757,86 @@ public final class UiCheck implements FabricClientGameTest {
         }
     }
 
+    private static void checkAtmosphere(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> mc.options.renderDistance().set(4));
+        try (var world = ctx.worldBuilder().create()) {
+            ctx.waitFor(mc -> mc.player != null && mc.level != null && mc.gui.screen()==null, 900);
+            ctx.runOnClient(mc -> {
+                var theme = M3ThemeManager.getInstance();
+                theme.setClickLayout(M3ThemeManager.ClickLayout.CLASSIC);
+                theme.setSideAtmosphere(false);
+                theme.setMenuCategory(dev.workutadlc.module.Category.COMBAT);
+                CosmeticCatalog.apply(CosmeticCatalog.Audience.SELF,java.util.List.of(206));
+            });
+            ctx.waitTicks(35);
+            ctx.getInput().holdKey(InputConstants.KEY_H);
+            try {
+                ctx.waitTicks(15);
+                shot(ctx,"apple-inspect");
+            } finally {
+                ctx.getInput().releaseKey(InputConstants.KEY_H);
+            }
+            shot(ctx,"apple-wrist");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT));
+            shot(ctx,"apple-avatar");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+            ctx.setScreen(PulseClickGuiScreen::new);
+            ctx.waitTicks(22);
+            editorShortcut(ctx,InputConstants.KEY_F);
+            ctx.getInput().typeChars("Atmosphere");
+            ctx.waitTicks(12);
+            ctx.getInput().pressKey(InputConstants.KEY_RETURN);
+            shot(ctx,"atmosphere-inline");
+            ctx.runOnClient(mc -> {
+                if (M3ThemeManager.getInstance().menuCategory()!=dev.workutadlc.module.Category.RENDER)
+                    throw new AssertionError("Search did not select Visuals");
+            });
+            click(ctx,765,270,MOUSE_BUTTON_LEFT);
+            shot(ctx,"atmosphere-winter");
+            click(ctx,1085,129,MOUSE_BUTTON_LEFT);
+            shot(ctx,"atmosphere-side");
+            ctx.runOnClient(mc -> {
+                if (!M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Side mode");
+            });
+            click(ctx,1076,105,MOUSE_BUTTON_LEFT);
+            click(ctx,520,296,MOUSE_BUTTON_LEFT);
+            shot(ctx,"atmosphere-light");
+            ctx.runOnClient(mc -> {
+                if (M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Embedded mode");
+            });
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc->mc.gui.screen()==null,100);
+            ctx.setScreen(PulseClickGuiScreen::new);
+            shot(ctx,"visuals-reopened");
+            click(ctx,556,309,InputConstants.MOUSE_BUTTON_RIGHT);
+            click(ctx,281,613,MOUSE_BUTTON_LEFT);
+            ctx.runOnClient(mc -> {
+                if (!M3ThemeManager.getInstance().sideAtmosphere())
+                    throw new AssertionError("Reopened tab did not expose Atmosphere preview");
+            });
+            ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen()==null,100);
+            ctx.runOnClient(mc -> {
+                var theme = M3ThemeManager.getInstance();
+                theme.setClickLayout(M3ThemeManager.ClickLayout.FROST);
+                theme.setBlurEnabled(false);
+            });
+            ctx.setScreen(PulseClickGuiScreen::new);
+            ctx.waitTicks(22);
+            editorShortcut(ctx,InputConstants.KEY_F);
+            ctx.getInput().typeChars("Atmosphere");
+            ctx.waitTicks(12);
+            ctx.getInput().pressKey(InputConstants.KEY_RETURN);
+            ctx.waitTicks(15);
+            click(ctx,1076,105,MOUSE_BUTTON_LEFT);
+            shot(ctx,"atmosphere-frost");
+            ctx.runOnClient(mc -> {
+                if (M3ThemeManager.getInstance().sideAtmosphere()) throw new AssertionError("Frost editor");
+            });
+            ctx.setScreen(() -> null);
+        }
+    }
+
     private static void checkWinter(ClientGameTestContext ctx) {
         ctx.runOnClient(mc -> {
             M3ThemeManager.getInstance().setSnow(85);
@@ -844,6 +924,10 @@ public final class UiCheck implements FabricClientGameTest {
                     multi.setSelected("Media Player", false);
             }
         });
+        if (Boolean.getBoolean("workuta.test.atmosphereOnly")) {
+            checkAtmosphere(ctx);
+            return;
+        }
         if (Boolean.getBoolean("workuta.test.winterOnly")) {
             checkWinter(ctx);
             return;

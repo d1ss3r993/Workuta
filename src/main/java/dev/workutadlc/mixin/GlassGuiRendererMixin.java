@@ -25,7 +25,7 @@ public final class GlassGuiRendererMixin {
     private void workutadlc$drawWithBackdrop(Supplier<String> name, RenderTarget target,
                                         GpuBufferSlice transforms, int start, int end,
                                         Operation<Void> original) {
-        if (!GlassPanel.requested()) {
+        if (!GlassPanel.requested() || GlassPanel.useWorldSnapshot(target)) {
             original.call(name, target, transforms, start, end);
             return;
         }

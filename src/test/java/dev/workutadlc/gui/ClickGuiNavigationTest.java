@@ -10,6 +10,39 @@ import static dev.workutadlc.gui.PulseClickGuiScreen.RAIL_TABS;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClickGuiNavigationTest {
+    @Test void atmosphereAndLastCategorySurviveReload() {
+        var theme = dev.workutadlc.theme.M3ThemeManager.getInstance();
+        var config = dev.workutadlc.config.PulseConfig.getInstance();
+        var original = config.serialize(false);
+        try {
+            for (var tab : RAIL_TABS) {
+                if (tab.category == null) continue;
+                theme.setMenuCategory(tab.category);
+                theme.setSideAtmosphere(true);
+                var saved = config.serialize(false);
+                theme.setMenuCategory(Category.COMBAT);
+                theme.setSideAtmosphere(false);
+                config.deserialize(saved,false);
+                assertEquals(tab, PulseClickGuiScreen.menuTab(theme.menuCategory()));
+                assertTrue(theme.sideAtmosphere());
+            }
+        } finally {
+            config.deserialize(original,false);
+        }
+    }
+
+    @Test void sidePanelStaysInsideSmallAndWideScreens() {
+        for (int w : new int[]{320, 720, 1280, 1920}) {
+            for (int h : new int[]{200, 450, 720}) {
+                var t = AtmosphereEditor.sideTransform(w,h,140);
+                assertTrue(t.localX(w) >= (w + 464) / 2f);
+                assertTrue(t.localX(w*.3f) < (w - 464) / 2f);
+                assertTrue(t.localY(0) < (h - 436) / 2f);
+                assertTrue(t.localY(h) > (h + 436) / 2f);
+            }
+        }
+    }
+
     @Test
     void staggeredRowsFinishTogetherAndNeverReverse() {
         for (float delay : new float[]{0, .055f, .3f, .45f}) {

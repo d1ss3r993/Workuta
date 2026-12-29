@@ -32,7 +32,7 @@ public final class WristWatch {
     private static int strap(int style) {
         return switch(style) {
             case 0->0xffbcc8d6; case 1->0xffff8c35; case 3->0xffb37968;
-            case APPLE->0xff29344b; case DATEJUST->0xffce9e51; case SUB->0xff92a2b3;
+            case APPLE->0xffa4acbe; case DATEJUST->0xffce9e51; case SUB->0xff92a2b3;
             case 4->0xff334672; default->0xff20232d;
         };
     }
@@ -197,7 +197,7 @@ public final class WristWatch {
     }
 
     private static void caseAndDial(PoseStack.Pose p, VertexConsumer v, int style, int rim) {
-        boolean square = style == 1 || style == 5 || style == APPLE;
+        boolean square = style == 1 || style == 5;
         float[] shape = CONTOURS[square ? 1 : 0];
         float r = square ? .077f : .086f;
         int side = Draw3D.shadeColor(rim, .58f);
@@ -212,11 +212,10 @@ public final class WristWatch {
         profile(p,v,shape,r*.86f,.121f,side,r*.84f,.121f,bevel);
         profile(p,v,shape,r*.84f,.121f,dial,0,.121f,Draw3D.shadeColor(dial,1.55f));
         var crown = p.copy();
-        crown.pose().translate(r-.002f,style==APPLE?.034f:0,.110f).rotateY((float)Math.PI/2);
+        crown.pose().translate(r-.002f,0,.110f).rotateY((float)Math.PI/2);
         profile(crown,v,CONTOURS[0],.009f,0,side,.009f,.011f,rim);
         profile(crown,v,CONTOURS[0],.009f,.011f,rim,.007f,.013f,bevel);
-        profile(crown,v,CONTOURS[0],.007f,.013f,bevel,0,.013f,style==APPLE ? 0xffff713b : rim);
-        if (style == APPLE) box(p,v,r,-.024f,.11f,.006f,.034f,.009f,bevel);
+        profile(crown,v,CONTOURS[0],.007f,.013f,bevel,0,.013f,rim);
     }
     public static float angle(float units,float period) {return (float)(-Math.PI*2*units/period);}
     private static void bracelet(PoseStack.Pose p, VertexConsumer v, int band, float width, String material) {
@@ -359,19 +358,20 @@ public final class WristWatch {
     private static void wrist(PoseStack.Pose p,VertexConsumer v,int style,LocalTime now,int day,boolean inspect,float width) {
         String material = strapChoice();
         int band = bandColor(style,material);
-        if (style==APPLE && material.equals("По модели")) material="Каучук";
+        boolean stockApple = style == APPLE && material.equals("По модели");
         int trim=style==DATEJUST ? GOLD : style==SUB ? 0xff5ce4ff : style==4?0xff7be5ff:style==2?0xff97ffc9:0xffff8762;
         int rim=metal(style);
-        bracelet(p,v,band,width,material);
+        if (!stockApple) bracelet(p,v,band,width,material);
         var face = p.copy();
         var options = dev.workutadlc.module.ModuleManager.getInstance().getInspect();
         float size = options == null ? 1f : options.caseScale();
         face.pose().scale(size,style==APPLE ? size*1.12f : size,1);
-        caseAndDial(face,v,style,rim);
         if (style == APPLE) {
+            AppleWatchMesh.draw(p,v,size,width,stockApple);
             digital(face,v,now,inspect);
             return;
         }
+        caseAndDial(face,v,style,rim);
         boolean classic = style==DATEJUST || style==SUB;
         if (classic) {
             bezel(face,v,style,day,inspect);

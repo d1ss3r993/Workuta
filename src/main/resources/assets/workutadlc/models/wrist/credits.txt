@@ -1,0 +1,10 @@
+Model Information:
+* title:	PSX Apple Watch low-poly
+* source:	https://sketchfab.com/3d-models/psx-apple-watch-low-poly-e8ca4339f767453b9464e57a1f263ee7
+* author:	Dimon Wolf (https://sketchfab.com/dimonwolf)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works
+
+WorkutaDLC adaptation: wrist fit, vertex colour bake and live display.

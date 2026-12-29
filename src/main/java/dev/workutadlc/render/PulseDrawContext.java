@@ -431,6 +431,24 @@ public final class PulseDrawContext {
         submitGlassPanel(x, y, w, h, radius, color, alpha * .9f, liquid ? 4f : 1f);
     }
 
+    /** A sharp, centre-cropped view of the current world, before HUD extraction reaches the target. */
+    public void drawWorldPreview(float x, float y, float w, float h, float radius, float alpha) {
+        if (w <= 0 || h <= 0 || alpha <= 0 || isScissorCulled()) return;
+        flushBatches();
+        submitGlassPanel(x,y,w,h,radius,0xffffffff,alpha,GlassPanel.WORLD_PREVIEW);
+    }
+
+    /** Local frosted surface. Do not feed the whole world through the pause-menu blur. */
+    public void drawAtmosphereGlass(float x, float y, float w, float h, float radius, int color, float alpha) {
+        var theme = M3ThemeManager.getInstance();
+        if (!theme.isBlurEnabled()) {
+            fillRoundedRect(x,y,w,h,radius,ColorUtil.scaleAlpha(color,.95f*alpha));
+            return;
+        }
+        flushBatches();
+        submitGlassPanel(x,y,w,h,radius,color,alpha,6f+theme.getBlurStrength());
+    }
+
     private void submitGlassPanel(float x, float y, float w, float h, float radius,
                                   int color, float opacity, float mode) {
         int tint = ColorUtil.scaleAlpha(color, opacity);
