@@ -18,7 +18,7 @@ final class WardrobeCamera {
         static View forItem(CosmeticDef item) {
             return switch (item.type) {
                 case "wings" -> WINGS;
-                case "cape" -> BACK;
+                case "bodywear", "cape" -> BACK;
                 case "watch" -> WRIST;
                 default -> FRONT;
             };

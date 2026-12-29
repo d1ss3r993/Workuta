@@ -5,6 +5,23 @@ import static dev.workutadlc.cosmetic.CosmeticCatalog.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CosmeticCatalogTest {
+    @Test void comparePresetsByEquippedItemsRegardlessOfOrder() {
+        var previous = save();
+        try {
+            apply(Audience.SELF, java.util.List.of(28, 63, 206));
+            savePreset(Audience.SELF, 0);
+            var saved = preset(Audience.SELF, 0);
+            apply(Audience.SELF, java.util.List.of(206, 63, 28));
+            assertTrue(sameOutfit(saved, selection(Audience.SELF, null)));
+            toggle(Audience.SELF, get(64));
+            assertFalse(sameOutfit(saved, selection(Audience.SELF, null)));
+            toggle(Audience.SELF, get(64));
+            assertFalse(sameOutfit(saved, selection(Audience.SELF, null)));
+        } finally {
+            load(previous);
+        }
+    }
+
     @Test void presetsAreIndependentSnapshotsAndFavoritesRoundTrip() {
         var previous = save();
         try {

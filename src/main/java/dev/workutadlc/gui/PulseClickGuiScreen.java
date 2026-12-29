@@ -1001,11 +1001,12 @@ public final class PulseClickGuiScreen extends Screen {
                 hitRects.clear();
             }
             if(frostLayout()) ctx.strokeRoundedRect(x,y,width,height,16,.95f,ColorUtil.scaleAlpha(0xffe6deff,.62f*alpha*rail));
-            Frost.edge(ctx,x,y,width,16,alpha*rail);
-            Frost.garland(ctx,x+17,y+1,width-34,alpha*rail,0,56);
             float grip=updateUiHover("frame:grip",draggingWindow || (Math.abs(hx-x-width/2)<32 && hy>=y && hy<=y+12),dt);
             ctx.fillPill(x+width/2-22-grip*5,y+4,44+10*grip,2,ColorUtil.scaleAlpha(scheme.onSurface(),(.13f+.45f*grip)*alpha*rail));
         }
+        // The grip disappears as the editor docks. Close the gap without respawning the lights.
+        Frost.edge(ctx,x,y,width,16,alpha);
+        Frost.garland(ctx,x+17,y+rail,width-34,alpha,0,56*rail);
         ctx.strokeRoundedRect(x,y,width,height,16,.85f,edge);
         if (atmosphereEditor != null) {
             float inset=12-2*dock;
@@ -1738,6 +1739,7 @@ public final class PulseClickGuiScreen extends Screen {
         groupedQuery=null;
         tabDirection = tab.ordinal() < activeTab.ordinal() ? -1 : 1;
         activeTab = tab;
+        releasedCard = null;
         if (tab.category != null) {
             lastActiveTab = tab;
             M3ThemeManager.getInstance().setMenuCategory(tab.category);
@@ -1950,6 +1952,14 @@ public final class PulseClickGuiScreen extends Screen {
     private final WardrobeCamera wardrobeCamera = new WardrobeCamera();
     private List<Integer> previewLook;
     private CosmeticDef previewItem;
+    private ReleasedCard releasedCard;
+
+    // Removing an item must take precedence over hover, including a card sliding into its place.
+    private record ReleasedCard(float x, float y, float w, float h) {
+        boolean contains(float mx, float my) {
+            return mx>=x && mx<x+w && my>=y && my<y+h;
+        }
+    }
     private List<Integer> previewOutfit;
     private dev.workutadlc.cosmetic.CosmeticRenderer.PreviewBounds outfitBounds;
     private final SpringAnimation collectionEnter = new SpringAnimation(1, GLIDE);
@@ -1987,6 +1997,7 @@ public final class PulseClickGuiScreen extends Screen {
         }
         wardrobeItems.sort(java.util.Comparator.comparing(item -> item.displayName, String.CASE_INSENSITIVE_ORDER));
         if (changed) {
+            releasedCard = null;
             frameWardrobe();
             scrollAnim.snapTo(targetScroll = 0);
             collectionEnter.snapTo(query.isEmpty() ? 0 : .52f);
@@ -1997,6 +2008,8 @@ public final class PulseClickGuiScreen extends Screen {
     private void frameWardrobe() {
         var view = WardrobeCamera.View.FRONT;
         if (collection == CollectionTab.WINGS) view = WardrobeCamera.View.WINGS;
+        else if (collection == CollectionTab.BODY) view = WardrobeCamera.View.BACK;
+        else if (collection == CollectionTab.WATCHES) view = WardrobeCamera.View.WRIST;
         else if (!searchQuery.isBlank() && wardrobeItems.size() == 1)
             view = WardrobeCamera.View.forItem(wardrobeItems.getFirst());
         else if (collection == CollectionTab.ALL || collection == CollectionTab.EQUIPPED) {
@@ -2019,7 +2032,7 @@ public final class PulseClickGuiScreen extends Screen {
 
     private void changeLook(List<Integer> next) {
         var current = CosmeticCatalog.selection(audience, null);
-        if (next == null || next.equals(current)) return;
+        if (next == null || CosmeticCatalog.sameOutfit(next,current)) return;
         previousLook = current;
         CosmeticCatalog.apply(audience, next);
         frameWardrobe();
@@ -2035,7 +2048,7 @@ public final class PulseClickGuiScreen extends Screen {
                 wardrobeMessage(PulseLocalization.ui("Сначала надень предмет", "Equip an item first"));
                 return;
             }
-            if (!stored.isEmpty() && !stored.equals(worn)
+            if (!stored.isEmpty() && !CosmeticCatalog.sameOutfit(stored,worn)
                     && (pendingSlot != slot || System.currentTimeMillis() >= messageUntil)) {
                 wardrobeMessage(PulseLocalization.ui("Ещё раз ПКМ для замены", "Right-click again to replace"));
                 pendingSlot = slot;
@@ -2126,6 +2139,7 @@ public final class PulseClickGuiScreen extends Screen {
         int start = hitRects.size();
         ctx.pushScissor(gridX, gridTop, gridW, gridH);
         CosmeticDef hovered = null;
+        if (releasedCard != null && !releasedCard.contains(mx,my)) releasedCard = null;
         for (int i = 0; i < wardrobeItems.size(); i++) {
             float ty = gridTop + i / cols * step - scroll;
             if (ty >= bottom) break;
@@ -2138,7 +2152,7 @@ public final class PulseClickGuiScreen extends Screen {
             CosmeticDef item = wardrobeItems.get(i);
             float tx = gridX + i % cols * cell, cw = cell - 4, ch = step - 5;
             boolean hover = mx >= tx && mx < tx + cw && my >= Math.max(gridTop, ty) && my < Math.min(bottom, ty + ch);
-            if (hover) hovered = item;
+            if (hover && releasedCard == null) hovered = item;
             boolean equipped = CosmeticCatalog.equipped(audience, item);
             float emphasis = updateUiHover("cosmetic:" + item.index, hover, dt);
             float selected = updateUiActive("worn:" + item.index, equipped, dt);
@@ -2168,13 +2182,18 @@ public final class PulseClickGuiScreen extends Screen {
                         : PulseLocalization.ui("Убрано из избранного", "Removed from favorites"));
                 playUiClick();
             };
+            float cardY = ty;
             hitRects.add(new HitRect(tx, ty, cw, ch, () -> {
                 var before = CosmeticCatalog.selection(audience,null);
                 if (CosmeticCatalog.toggle(audience,item)) {
                     previousLook = before;
-                    if (CosmeticCatalog.equipped(audience,item))
+                    if (CosmeticCatalog.equipped(audience,item)) {
+                        releasedCard = null;
                         wardrobeCamera.focus(WardrobeCamera.View.forItem(item));
-                    else frameWardrobe();
+                    } else {
+                        releasedCard = new ReleasedCard(tx,cardY,cw,ch);
+                        frameWardrobe();
+                    }
                     PulseConfig.getInstance().markDirty();
                     wardrobeMessage("");
                     playUiClick();
@@ -2208,7 +2227,7 @@ public final class PulseClickGuiScreen extends Screen {
         boolean blocked = hovered != null && !CosmeticCatalog.canEquip(audience,hovered);
         boolean feedback = !wardrobeMessage.isEmpty() && System.currentTimeMillis() < messageUntil;
         String caption = feedback ? wardrobeMessage : blocked ? (outfit.size() < CosmeticCatalog.LIMIT
-                ? PulseLocalization.ui("Свободно для маски", "Mask slot only")
+                ? PulseLocalization.ui("Основные слоты заняты", "Standard slots full")
                 : PulseLocalization.ui("Все слоты заняты", "All slots full"))
                 : hovered == null ? PulseLocalization.ui("Примерка", "Preview") : hovered.displayName;
         MenuFrame.label(ctx,ctx.truncateText(caption, previewW-37,9,false),x+7,top+11,9,
@@ -2254,7 +2273,7 @@ public final class PulseClickGuiScreen extends Screen {
         for (int i=0; i<CosmeticCatalog.SLOTS; i++) {
             int slot = i;
             var saved = CosmeticCatalog.preset(audience,slot);
-            boolean active = !saved.isEmpty() && saved.equals(outfit);
+            boolean active = !saved.isEmpty() && CosmeticCatalog.sameOutfit(saved,outfit);
             float left = x+i*(slotWidth+4);
             boolean over = mx>=left && mx<left+slotWidth && my>=bottom-47 && my<bottom-26;
             float focus = updateUiHover("preset:"+i,over,dt);
@@ -4811,6 +4830,7 @@ public final class PulseClickGuiScreen extends Screen {
         float mx = transform.localX(mouseX);
         float my = transform.localY(mouseY);
         if (mx >= lastWinX && mx <= lastWinX + lastWinW && my >= lastWinY && my <= lastWinY + lastWinH) {
+            if (dialog == null && activeTab == NavTab.COSMETICS) releasedCard = null;
             if (dialog == null && activeTab == NavTab.COSMETICS && mx >= previewLeft && mx < previewLeft+previewWidth
                     && my >= previewTop && my < previewTop+previewHeight) {
                 wardrobeCamera.scroll((float)verticalAmount);

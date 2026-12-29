@@ -740,7 +740,47 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.setScreen(PulseClickGuiScreen::new);
             shot(ctx,"garlands-panels");
             ctx.setScreen(() -> null);
+            checkWardrobePreview(ctx);
         }
+    }
+
+    private static void checkWardrobePreview(ClientGameTestContext ctx) {
+        var self = CosmeticCatalog.Audience.SELF;
+        ctx.runOnClient(mc -> {
+            var theme = M3ThemeManager.getInstance();
+            theme.setClickLayout(M3ThemeManager.ClickLayout.CLASSIC);
+            theme.setBlurEnabled(true);
+            CosmeticCatalog.load(new com.google.gson.JsonObject());
+        });
+        ctx.setScreen(PulseClickGuiScreen::new);
+        ctx.waitTicks(22);
+        click(ctx,265,500,MOUSE_BUTTON_LEFT);
+        shot(ctx,"wardrobe-overview");
+        click(ctx,794,265,MOUSE_BUTTON_LEFT);
+        click(ctx,805,350,MOUSE_BUTTON_LEFT);
+        shot(ctx,"wardrobe-mask");
+        if (!CosmeticCatalog.equipped(self,CosmeticCatalog.get(63))) throw new AssertionError("Equip mask");
+        click(ctx,805,350,MOUSE_BUTTON_LEFT);
+        // Keep the cursor on the card. The preview should now show a bare face.
+        shot(ctx,"wardrobe-removed");
+        if (!CosmeticCatalog.selection(self,null).isEmpty()) throw new AssertionError("Remove mask");
+        click(ctx,805,350,MOUSE_BUTTON_LEFT);
+        click(ctx,477,739,MOUSE_BUTTON_LEFT);
+        click(ctx,505,782,MOUSE_BUTTON_LEFT);
+        if (!CosmeticCatalog.selection(self,null).isEmpty()) throw new AssertionError("Clear outfit");
+        click(ctx,477,739,MOUSE_BUTTON_LEFT);
+        if (!CosmeticCatalog.equipped(self,CosmeticCatalog.get(63))) throw new AssertionError("Restore mask");
+        click(ctx,795,230,MOUSE_BUTTON_LEFT);
+        click(ctx,1085,127,MOUSE_BUTTON_LEFT);
+        ctx.getInput().typeChars("28");
+        ctx.waitTicks(14);
+        click(ctx,805,350,MOUSE_BUTTON_LEFT);
+        shot(ctx,"wardrobe-backpack");
+        if (!CosmeticCatalog.equipped(self,CosmeticCatalog.get(28))) throw new AssertionError("Equip backpack");
+        ctx.setScreen(() -> null);
+        ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK));
+        shot(ctx,"backpack-world");
+        ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
     }
 
     private static void checkHudLayout(ClientGameTestContext ctx) {

@@ -1,5 +1,6 @@
 package dev.workutadlc.gui;
 
+import dev.workutadlc.cosmetic.CosmeticCatalog;
 import org.junit.jupiter.api.Test;
 import static dev.workutadlc.gui.WardrobeCamera.View.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -9,6 +10,12 @@ class WardrobeCameraTest {
 
     private void settle(WardrobeCamera.View view) {
         for (int i = 0; i < 100; i++) camera.update(.016f, view);
+    }
+
+    @Test void focusTheSideThatShowsTheAccessory() {
+        assertSame(BACK, WardrobeCamera.View.forItem(CosmeticCatalog.get(28)));
+        assertSame(FRONT, WardrobeCamera.View.forItem(CosmeticCatalog.get(63)));
+        assertSame(WRIST, WardrobeCamera.View.forItem(CosmeticCatalog.get(206)));
     }
 
     @Test void frameWingsFromBehindAndKeepUserZoom() {

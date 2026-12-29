@@ -134,6 +134,11 @@ public final class CosmeticCatalog {
         return List.copyOf(copy.values());
     }
 
+    /** Slot selections are unique by type. The order in which they were equipped is immaterial. */
+    public static boolean sameOutfit(List<Integer> a, List<Integer> b) {
+        return a == b || (a.size() == b.size() && a.containsAll(b));
+    }
+
     public static synchronized List<Integer> preset(Audience who, int slot) {
         return presets.get(who).get(slot);
     }
