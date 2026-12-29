@@ -1,5 +1,6 @@
 package dev.workutadlc.gui;
 
+import java.lang.ref.WeakReference;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 import net.minecraft.client.User;
@@ -13,7 +14,8 @@ public final class SessionNickname {
             + "Stone Hawk Vale Pine Ghost Wing Spark Bloom Kite Wave Shade Blade Pulse Storm "
             + "Byte Wind Cat Fish Flame Lake Orbit Trail Comet Zero Wolfie Raven Light Soul Paw").split(" ");
     private static final String[] LETTERS = {"x","z","V","i","q","s","X","y","K","R"};
-    private record Alias(User owner, String original, String name) {}
+    // Switching accounts replaces User. A local alias must not retain a previous signed-in session.
+    private record Alias(WeakReference<User> owner, String original, String name) {}
     private static volatile Alias current;
 
     private SessionNickname() {}
@@ -35,17 +37,17 @@ public final class SessionNickname {
 
     public static String alias(User user) {
         Alias a = current;
-        return a != null && a.owner == user ? a.name : null;
+        return a != null && a.owner.refersTo(user) ? a.name : null;
     }
 
     static String original(User user) {
         Alias a = current;
-        return a != null && a.owner == user ? a.original : user.getName();
+        return a != null && a.owner.refersTo(user) ? a.original : user.getName();
     }
 
     static void apply(User user, String name) {
         String original = original(user);
         if (original.equals(name)) current = null;
-        else if (valid(name)) current = new Alias(user,original,name);
+        else if (valid(name)) current = new Alias(new WeakReference<>(user),original,name);
     }
 }

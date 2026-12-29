@@ -19,6 +19,25 @@ class SessionNicknameTest {
         assertFalse(SessionNickname.valid("12345678901234567"));
     }
 
+    @Test void aliasIsScopedToOneSessionEvenWhenSigningBackIntoTheSameProfile() {
+        var id = java.util.UUID.randomUUID();
+        var empty = java.util.Optional.<String>empty();
+        var first = new net.minecraft.client.User("Profile", id, "", empty, empty);
+        var next = new net.minecraft.client.User("Profile", id, "", empty, empty);
+        try {
+            SessionNickname.apply(first, "SkyWolf");
+            assertEquals("SkyWolf", SessionNickname.alias(first));
+            assertNull(SessionNickname.alias(next));
+            assertEquals("Profile", SessionNickname.original(next));
+            SessionNickname.apply(next, "NewAlias");
+            assertNull(SessionNickname.alias(first));
+            SessionNickname.apply(next, "Profile");
+            assertNull(SessionNickname.alias(next));
+        } finally {
+            SessionNickname.apply(next, "Profile");
+        }
+    }
+
     @Test void proxyInputIsOptionalAndMasked() throws Exception {
         assertNull(GameProxy.parse(""));
         assertNotNull(GameProxy.parse("127.0.0.1:1080"));

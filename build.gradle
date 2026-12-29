@@ -12,9 +12,17 @@ base {
 
 repositories {
     mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeModule 'maven.modrinth', 'in-game-account-switcher' }
+    }
 }
 
 dependencies {
+    // Use the same unmodified IAS release at development time and inside the distributed JAR.
+    def accounts = 'maven.modrinth:in-game-account-switcher:9.0.8+26.3-fabric'
+    implementation(accounts) { transitive = false }
+    include(accounts) { transitive = false }
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"

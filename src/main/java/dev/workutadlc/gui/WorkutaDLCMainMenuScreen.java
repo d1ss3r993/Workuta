@@ -661,7 +661,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     private void altButton(PulseDrawContext c, String key, String label, float x, float y, float w,
                            float mx, float my, float dt, float a, boolean primary, Runnable action) {
-        boolean needsName = primary || key.equals("names:add") || key.equals("names:prism");
+        boolean needsName = primary || key.equals("names:add");
         boolean enabled = resolving == null && (!needsName || SessionNickname.valid(nick));
         float focus = updateHover(key,enabled && mx>=x && mx<x+w && my>=y && my<y+28,dt);
         int background = primary ? ColorUtil.lerp(0xffdae5fd,0xfff5f8ff,focus)
@@ -748,8 +748,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             if (namePage>0) altButton(c,"names:prev","<",x+112,y+39,20,mx,my,dt,a,false,()->namePage--);
             if (start+4<visibleNames.size()) altButton(c,"names:next",">",x+136,y+39,20,mx,my,dt,a,false,()->namePage++);
         }
-        altButton(c,"names:prism",en?"Prism account":"Лицензия Prism",x,y+202,156,mx,my,dt,a,false,()->{
-            if (SessionNickname.valid(nick)) minecraft.gui.setScreen(new PrismProfileScreen(this,nick));
+        altButton(c,"alt:accounts",en?"Accounts":"Аккаунты",x,y+202,156,mx,my,dt,a,false,()->{
+            if (minecraft.level == null) minecraft.gui.setScreen(new ru.vidtu.ias.screen.AccountScreen(this));
         });
     }
 
@@ -789,9 +789,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         });
         String hint=proxyError ? (en?"Check proxy address and port":"Проверь адрес и порт прокси")
                 : !valid ? (en?"Use 3–16 letters, numbers or _":"Введи 3–16 латинских букв, цифр или _")
-                : (nick.equals(SessionNickname.original(minecraft.getUser()))
-                    ? (en?"Current launcher profile":"Исходный профиль лаунчера")
-                    : (en?"Apply for offline play. Prism uses a signed-in account.":"«Применить» для офлайн-игры. Для лицензии выбери профиль Prism."));
+                : (en?"Offline name only. For Microsoft sign-in, open Accounts."
+                      :"Ник для офлайн-игры. Вход через Microsoft — в «Аккаунтах».");
         row = y + 6*(1-last);
         MenuFrame.label(c,hint,x+18,row+174,9,ColorUtil.scaleAlpha(ColorUtil.lerp(muted,0xffff9292,error),last));
         altButton(c,"alt:original",en?"Original name":"Исходный ник",x+18,row+202,133,mx,my,dt,last,false,

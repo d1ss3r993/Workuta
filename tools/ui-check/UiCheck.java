@@ -876,11 +876,31 @@ public final class UiCheck implements FabricClientGameTest {
             socks.setSoTimeout(5000);
             String original = ctx.computeOnClient(mc -> mc.getUser().getName());
             click(ctx,720,680,MOUSE_BUTTON_LEFT);
+            input.pressKey(InputConstants.KEY_BACKSPACE); // Account login must work with no offline name.
             click(ctx,1040,610,MOUSE_BUTTON_LEFT);
-            ctx.waitFor(mc -> mc.gui.screen() instanceof dev.workutadlc.gui.PrismProfileScreen, 80);
-            shot(ctx,"prism-account");
+            ctx.runOnClient(mc -> {
+                var screen = mc.gui.screen();
+                if (screen instanceof net.minecraft.client.gui.screens.AlertScreen
+                        && screen.getTitle().getString().equals(net.minecraft.network.chat.Component.translatable("ias.disclaimer.title").getString())) {
+                    screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                            .filter(b -> b.getMessage().equals(net.minecraft.network.chat.CommonComponents.GUI_CONTINUE))
+                            .findFirst().orElseThrow().onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN,0,0));
+                }
+            });
+            ctx.waitFor(mc -> mc.gui.screen() instanceof ru.vidtu.ias.screen.AccountScreen, 80);
+            shot(ctx,"ias-accounts");
+            ctx.runOnClient(mc -> mc.gui.screen().children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(b -> b.getMessage().getString().equals(net.minecraft.network.chat.Component.translatable("ias.accounts.add").getString()))
+                    .findFirst().orElseThrow().onPress(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_RETURN,0,0)));
+            ctx.waitFor(mc -> mc.gui.screen().children().stream().anyMatch(child -> child instanceof Button button
+                    && button.active && button.visible && button.getMessage().getString().equals("Microsoft")),80);
+            shot(ctx,"ias-add");
+            input.pressKey(InputConstants.KEY_ESCAPE);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof ru.vidtu.ias.screen.AccountScreen, 80);
             input.pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitFor(mc -> mc.gui.screen() instanceof WorkutaDLCMainMenuScreen, 80);
+            if (!ctx.computeOnClient(mc -> mc.getUser().getName().equals(original)))
+                throw new AssertionError("Cancelled account selection changed the user");
             ctx.waitTicks(12);
             click(ctx,720,680,MOUSE_BUTTON_LEFT);
             click(ctx,743,370,MOUSE_BUTTON_LEFT);
