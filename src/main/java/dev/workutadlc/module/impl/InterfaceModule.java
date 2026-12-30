@@ -1522,7 +1522,7 @@ public final class InterfaceModule extends Module {
         float boxSize = 18, boxX = x + 6, boxY = y + 5;
         var theme = M3ThemeManager.getInstance();
         boolean dark = theme.isDarkMode();
-        int accent = isFriend ? FriendManager.FRIEND_COLOR : dark ? 0xFF8AD4FF : 0xFF075E92;
+        int accent = isFriend ? FriendManager.FRIEND_COLOR : scheme.primary();
         int gold = dark ? GOLD_HEART_LIGHT : GOLD_HEART_OUTLINE;
         String rawName = cachedTargetName.isEmpty() ? "WorkutaDLC" : cachedTargetName;
         String distance = Math.round((preview && trackedTarget == null ? 3.2f : cachedTargetDist)*10) / 10f + " m";

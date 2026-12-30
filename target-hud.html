@@ -51,8 +51,14 @@ section{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin:26px 0 
 .arcade .face{border-radius:0}
 .hearts{display:flex;justify-content:space-between;margin-top:.5em;font-size:1.28em}
 .hearts i{width:1em;text-align:center;line-height:1;font-style:normal;background:linear-gradient(90deg,#ff637d var(--fill),#574355 0);background-clip:text;color:transparent}
-.strip{font-size:min(21px,3.45cqw);width:27em;align-items:flex-start;flex-direction:column;gap:.55em;--t:#8ad4ff}
-.miniTop,.miniDock,#gold{display:flex;align-items:center;background:#101523ed;border-radius:.65em;box-shadow:inset 0 0 0 1px #ffffff1a}
+.strip{font-size:min(21px,3.45cqw);width:27em;align-items:flex-start;flex-direction:column;gap:.55em;--t:#d3baff}
+.miniTop,.miniDock,#gold{display:flex;align-items:center;position:relative;background:linear-gradient(155deg,#362c50cc,#161324dc);border-radius:.72em;backdrop-filter:blur(10px);box-shadow:inset 0 0 0 1px #f1dcff42,inset 0 2px 6px #eee6ff17,0 3px 10px #0b081a33}
+.miniTop:before,.miniDock:before,#gold:before{content:"";position:absolute;pointer-events:none;left:.28em;right:.28em;top:-.72em;height:1em;background:var(--frost) center/100% 100% no-repeat;filter:drop-shadow(0 2px 1px #7bb0ea66)}
+.miniTop:after,.miniDock:after,#gold:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#eee5ff,#c7a8ff) left center/.12em .65em no-repeat,linear-gradient(#eee5ff,#c7a8ff) right center/.12em .65em no-repeat;opacity:.68}
+.snow{position:absolute;inset:0;overflow:hidden;pointer-events:none;color:#f3faff}
+.snow i{position:absolute;top:-18px;line-height:1;font-style:normal;animation:drift linear infinite;text-shadow:0 0 5px #cee2ff99}
+@keyframes drift{to{transform:translate(42px,370px) rotate(180deg)}}
+@media(prefers-reduced-motion:reduce){.snow i{animation-play-state:paused}}
 .miniTop{gap:.8em;width:22em;padding:.7em .8em;position:relative}
 .miniDock{padding:.34em .55em;gap:.25em}
 .miniDock svg{display:block;width:1.95em;height:1.95em;padding:.16em;fill:#65e2ec;background:#ffffff0c;border-radius:.35em}
@@ -131,6 +137,37 @@ models.forEach(([title,style,html],i)=>{
  card.onclick=()=>{document.querySelectorAll('.card').forEach(el=>el.setAttribute('aria-pressed',el===card));$('#choice').textContent='Выбран №'+(i+1)+' · '+title};
  $('section').append(card);
 });
+// Keep each snow bank stable while the absorption value changes.
+function frost(panel,width,seed){
+ const random=()=> (seed=seed*16807%2147483647)/2147483647;
+ const field=Array.from({length:width+120},random);
+ function noise(x){
+  const i=Math.floor(x),f=x-i;
+  return field[i]+(field[i+1]-field[i])*f*f*(3-2*f);
+ }
+ const edge=[],lip=[];
+ for(let u=0;u<=width;u++){
+  const taper=Math.min(1,u/4,(width-u)/4);
+  const bank=noise(u/16)*.55+noise(u/6+20)*.34+noise(u/2.4+60)*.11;
+  const depth=Math.sqrt(Math.max(0,bank-.14))*(.55+6.25*bank)*taper*(2-taper);
+  edge.push(u+','+(5.2-depth).toFixed(2));
+  lip.push(u+','+(5.2+Math.min(depth,1)*(.35+noise(u/4+80))).toFixed(2));
+ }
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' 7.2" preserveAspectRatio="none"><defs><linearGradient id="ice" x2="0" y2="1"><stop offset=".48" stop-color="white"/><stop offset="1" stop-color="#bad5f5"/></linearGradient></defs><polygon points="'+edge.concat(lip.reverse()).join(' ')+'" fill="url(#ice)"/></svg>';
+ panel.style.setProperty('--frost','url("data:image/svg+xml,'+encodeURIComponent(svg)+'")');
+}
+frost($('.miniTop'),156,21662);
+frost($('#hands'),34,15742);
+frost($('#armor'),66,18568);
+frost($('#gold'),29,20742);
+const snow=document.createElement('div');snow.className='snow';snow.setAttribute('aria-hidden','true');
+$('.strip').before(snow);
+for(let i=0;i<76;i++){
+ const flake=document.createElement('i');
+ flake.textContent=i%9?'•':'❄';
+ flake.style.cssText='left:'+(i*61.8%104-4)+'%;font-size:'+(6+i*7%10)+'px;opacity:'+(0.3+i%6*.1)+';animation-duration:'+(7+i%8)+'s;animation-delay:-'+(i*1.413)+'s';
+ snow.append(flake);
+}
 const equipment=document.createElement('div');
 equipment.innerHTML=gear;
 equipment.querySelectorAll('svg').forEach((icon,i)=>{
