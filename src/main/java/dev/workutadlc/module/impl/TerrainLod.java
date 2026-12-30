@@ -105,15 +105,18 @@ final class TerrainLod {
 
     void draw(WorldRender3D.Context ctx) {
         if (level != ctx.level() || ring.isEmpty() || ctx.cameraState()==null || ctx.cameraState().fogType != net.minecraft.world.level.material.FogType.NONE) return;
+        var fog=ctx.cameraState().fogData;
+        if (fog==null || fog.color==null) return;
+        var mist=TerrainFog.from(fog);
+        float start=Math.max(16f,radius*16f-12f);
+        // The nearest corner of the first overlapping quad is at least start-7 away.
+        if (mist.hiddenBeyond(start-7)) return;
         var camera = ctx.cameraPos();
         var frustum = ctx.cameraState().cullFrustum;
         var visible = new ArrayList<Patch>();
         for (Patch p : ring) if (frustum == null || frustum.isVisible(p.tile.bounds)) visible.add(p);
         if (visible.isEmpty()) return;
-        var fog = ctx.cameraState().fogData;
-        if (fog == null || fog.color == null) return;
         int haze = ARGB.colorFromVector4f(fog.color) | 0xff000000;
-        float start = Math.max(16f, radius*16f-12f);
         float span = extension*16f;
         float light = 0.76f - level.getSkyDarken()*0.06f;
         int floor = level.getMinY();
@@ -129,10 +132,14 @@ final class TerrainLod {
                     float dist=(float)Math.hypot(x+2,z+2);
                     if (dist < start-4 || dist > start+span+12) continue;
                     float y=(float)camera.y+0.12f;
-                    float fade=Math.clamp((dist-start)/span,0f,1f);
+                    float va=mist.visibility(x,a-y,z), vb=mist.visibility(x,b-y,z+4);
+                    float vcorn=mist.visibility(x+4,c-y,z+4), vd=mist.visibility(x+4,d-y,z);
+                    if (va+vb+vcorn+vd==0) continue;
                     int col=Draw3D.shadeColor(p.tile.color[i],light*Math.clamp(1f+(b-d)*0.035f,0.65f,1.1f));
-                    col=ARGB.srgbLerp(0.23f+0.77f*fade,col,haze);
-                    Draw3D.emitQuad(pose,vc,x,a-y,z,col,x,b-y,z+4,col,x+4,c-y,z+4,col,x+4,d-y,z,col);
+                    Draw3D.emitQuad(pose,vc,x,a-y,z,ARGB.srgbLerp(va,haze,col),
+                            x,b-y,z+4,ARGB.srgbLerp(vb,haze,col),
+                            x+4,c-y,z+4,ARGB.srgbLerp(vcorn,haze,col),
+                            x+4,d-y,z,ARGB.srgbLerp(vd,haze,col));
                 }
             }
         });

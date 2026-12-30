@@ -17,6 +17,20 @@ class AtmosphereSceneTest {
                 .map(type::cast).findFirst().orElseThrow();
     }
 
+    @Test void lodAndSeasonalOverlaysFollowBothVanillaFogDistances() {
+        var fog=new TerrainFog(10,90,40,80,1);
+        assertEquals(1f,fog.visibility(0,0,10));
+        assertEquals(.5f,fog.visibility(30,40,0),.0001f);
+        assertEquals(.25f,fog.visibility(70,0,0),.0001f);
+        assertEquals(0f,fog.visibility(0,80,0));
+        assertTrue(fog.hiddenBeyond(81));
+        assertFalse(fog.hiddenBeyond(79));
+        var translucent=new TerrainFog(0,96,0,96,.6f);
+        assertFalse(translucent.hiddenBeyond(180));
+        assertEquals(.4f,translucent.visibility(180,0,0),.0001f);
+        assertEquals(1f,TerrainFog.from(null).visibility(100,200,300));
+    }
+
     @Test void presetSkyAndFogCanUseIndependentColors() {
         var sky = new AmbienceModule();
         sky.setEnabledQuiet(true);

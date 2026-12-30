@@ -222,12 +222,14 @@ final class SeasonalGround {
         seconds+=Math.clamp(ctx.dt(),0f,.1f)*speed;
         Vector3f right=new Vector3f(),up=new Vector3f();
         ctx.fillCameraBasis(right,up);
-        Frame f=new Frame(a,scene,right,up,rainRadius,seconds);
+        TerrainFog fog=TerrainFog.from(ctx.cameraState()==null?null:ctx.cameraState().fogData);
+        Frame f=new Frame(a,scene,right,up,rainRadius,seconds,fog);
         ctx.collector().submitCustomGeometry(ctx.poseStack(), RenderTypes.debugQuads(),(p,v)->{
             if(flash>0) f.bolt(p,v,ctx.nowMs(),flash);
             for(Tile tile:visible) {
                 double dx=tile.cells[0].x+8-ctx.camX(), dz=tile.cells[0].z+8-ctx.camZ();
                 double distance2=dx*dx+dz*dz;
+                if(fog.hiddenBeyond((float)Math.sqrt(distance2)-12)) continue;
                 double height=Math.max(0,ctx.camY()-tile.bounds.maxY);
                 distance2+=height*height;
                 boolean detailed=distance2<21*21;
@@ -240,7 +242,7 @@ final class SeasonalGround {
                         float y=(float)(c.floor-ctx.camY()), top=(float)(c.top-ctx.camY());
                         boolean higher=shade && (cell(c.x-1,c.z).top>c.top || cell(c.x+1,c.z).top>c.top
                                 || cell(c.x,c.z-1).top>c.top || cell(c.x,c.z+1).top>c.top);
-                        f.surface(p,v,c,x,y,z,top,1,higher);
+                        f.surface(p,v,c,x,y,z,top,fog.visibility(x+.5f,y,z+.5f),higher);
                     }
                 }
                 if(amount<=0) continue;
@@ -252,7 +254,7 @@ final class SeasonalGround {
                     if(c.top==NONE) continue;
                     float x=(float)(c.x-ctx.camX()), z=(float)(c.z-ctx.camZ());
                     float r2=(x+.5f)*(x+.5f)+(z+.5f)*(z+.5f);
-                    if(r2>.45f) f.air(p,v,c,x,z,(float)(c.top-ctx.camY()),ctx.camY(),r2,amount*Math.min(1,105/(r2+1)));
+                    if(r2>.45f) f.air(p,v,c,x,z,(float)(c.top-ctx.camY()),ctx.camY(),r2,amount*Math.min(1,105/(r2+1))*fog.visibility(x,Math.max(0,c.top-(float)ctx.camY()),z));
                 }
             }
         });
@@ -264,8 +266,10 @@ final class SeasonalGround {
         private final Vector3f right,up;
         private final int rainRadius;
         private final double t;
+        private final TerrainFog fog;
 
-        Frame(AmbienceModule a,Scene scene,Vector3f right,Vector3f up,int rainRadius,double t) {
+        Frame(AmbienceModule a,Scene scene,Vector3f right,Vector3f up,int rainRadius,double t,TerrainFog fog) {
+            this.fog=fog;
             this.a=a; this.scene=scene; this.right=right; this.up=up; this.rainRadius=rainRadius; this.t=t;
         }
         private int leaf(float k) {
@@ -343,8 +347,11 @@ final class SeasonalGround {
         }
 
         private void run(PoseStack.Pose p,VertexConsumer v,float x,float y,float z,int length,int depth,int color) {
-            if((color>>>24)!=0) Draw3D.emitQuad(p,v,x,y,z,color,x,y,z+depth,color,
-                    x+length,y,z+depth,color,x+length,y,z,color);
+            if((color>>>24)==0) return;
+            Draw3D.emitQuad(p,v,x,y,z,scaleAlpha(color,fog.visibility(x,y,z)),
+                    x,y,z+depth,scaleAlpha(color,fog.visibility(x,y,z+depth)),
+                    x+length,y,z+depth,scaleAlpha(color,fog.visibility(x+length,y,z+depth)),
+                    x+length,y,z,scaleAlpha(color,fog.visibility(x+length,y,z)));
         }
 
         private void surface(PoseStack.Pose p, VertexConsumer v, Cell c,float x,float y,float z,float top,float fade,boolean higher) {
