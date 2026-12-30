@@ -43,7 +43,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
     // Launcher colours are independent of the in-game HUD palette.
     private static final float WIDTH = 646, HEIGHT = 352, RAIL = 202;
-    private static final float LOGO_Y = 94, LOGO_SIZE = 86;
+    private static final float LOGO_Y = 101, LOGO_SIZE = 94;
     private static final M3ColorScheme GRAPHITE = new M3ColorScheme(
             0xfff5f5f5,0xff090909,0xff292929,0xffffffff,
             0xffbcbcbc,0xff101010,0xff222222,0xffededed,
@@ -168,7 +168,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
         hitRects.clear();
 
-        sky.draw(ctx, mouseX, mouseY, dt, 1, false);
+        sky.drawMenu(ctx, mouseX, mouseY, dt);
 
         // Seasonal menu audio follows the existing preference.
         SeasonalTheme.Season activeSeason = theme.getActiveSeason();
@@ -180,7 +180,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
 
         float cardW = WIDTH, cardH = HEIGHT;
-        float fit = Math.max(.01f, Math.min(.88f, Math.min((lw - 16) / cardW, (lh - 16) / cardH)));
+        float fit = Math.max(.01f, Math.min(Math.clamp(lw / 1100f, .88f, 1.02f), Math.min((lw - 16) / cardW, (lh - 16) / cardH)));
         float cx = (lw - cardW) * 0.5f;
         float cy = (lh - cardH) * 0.5f;
         float heroW = RAIL;
@@ -201,13 +201,16 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
         boolean en = PulseLocalization.isEnglish();
         int text = ColorUtil.scaleAlpha(scheme.onSurface(), alpha);
-        int muted = ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha);
         float brandCx = cx + heroW / 2;
-        ctx.drawElevationShadow(cx, cy, cardW, cardH, 22, 4, ColorUtil.scaleAlpha(scheme.shadow(), .82f * alpha));
-        ctx.fillRoundedRectGradientV(cx,cy,cardW,cardH,22,ColorUtil.scaleAlpha(0xff1a1c21,alpha),ColorUtil.scaleAlpha(0xff090a0d,alpha));
-        ctx.fillRoundedRect(cx,cy,heroW,cardH,22,0,0,22,ColorUtil.scaleAlpha(0xff08090c,.9f*alpha));
-        ctx.strokeRoundedRect(cx,cy,cardW,cardH,22,.95f,ColorUtil.scaleAlpha(0xff464951,alpha));
-        ctx.fillPill(cx+34,cy+.6f,cardW-68,.7f,ColorUtil.scaleAlpha(0xffffffff,.12f*alpha));
+        ctx.drawElevationShadow(cx,cy,cardW,cardH,22,5,ColorUtil.scaleAlpha(scheme.shadow(),.95f*alpha));
+        ctx.fillRoundedRect(cx,cy,cardW,cardH,22,22,22,22,
+                ColorUtil.scaleAlpha(0xff191f2c,alpha), ColorUtil.scaleAlpha(0xff090d16,alpha),
+                ColorUtil.scaleAlpha(0xff0c0d16,alpha), ColorUtil.scaleAlpha(0xff1d1d2c,alpha));
+        ctx.fillRoundedRect(cx,cy,heroW,cardH,22,0,0,22,
+                ColorUtil.scaleAlpha(0xff102134,alpha),ColorUtil.scaleAlpha(0xff070b12,alpha),
+                ColorUtil.scaleAlpha(0xff0b0c18,alpha),ColorUtil.scaleAlpha(0xff14182a,alpha));
+        ctx.strokeRoundedRect(cx,cy,cardW,cardH,22,.95f,ColorUtil.scaleAlpha(0xff63748f,.64f*alpha));
+        ctx.fillPill(cx+34,cy+.6f,cardW-68,.7f,ColorUtil.scaleAlpha(0xffffffff,.16f*alpha));
         Frost.edge(ctx,cx,cy,cardW,22,.80f*alpha);
         float sweep=.5f+.5f*(float)Math.sin(ambientTime*.48f);
         float sx=cx+88+(cardW-176)*sweep;
@@ -218,7 +221,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 dev.workutadlc.render.GlowBatchRenderState.MODE_ORB,2.2f);
         ctx.endGlowBatch();
         Frost.garland(ctx,cx+22,cy+1,cardW-44,alpha);
-        ctx.fillRect(cx+heroW,cy+18,.8f,cardH-36,ColorUtil.scaleAlpha(0xffb4c7e4,.16f*alpha));
+        ctx.fillRoundedRectGradientV(cx+heroW,cy+10,.8f,cardH-20,0,
+                ColorUtil.scaleAlpha(0xffb4dbff,.34f*alpha),ColorUtil.scaleAlpha(0xff96a9dc,.05f*alpha));
         float brand = MenuLoading.ease(enter/.86f);
         float focus = updateHover("logo", Math.abs(mx-brandCx)<63 && Math.abs(my-cy-LOGO_Y)<63, dt);
         float logoY = cy + LOGO_Y;
@@ -227,19 +231,25 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             float floatY = (float)Math.sin(ambientTime*1.35f)*1.6f - focus*2;
             ThemeEmblemRenderer.drawW(ctx,scheme,brandCx+dx*4,logoY+floatY+dy*3,LOGO_SIZE+4*focus,alpha);
         }
-        ctx.drawCenteredText("WorkutaDLC",brandCx,cy+184+(1-brand)*5,21,ColorUtil.scaleAlpha(text,brand),true);
-        float rule = (15 + 6 * focus) * brand;
-        int silver = ColorUtil.scaleAlpha(0xffb5c7e4, alpha * brand * (.36f + .38f * focus));
-        ctx.fillPill(brandCx-rule-39,cy+209,rule,.8f,silver);
-        ctx.fillPill(brandCx+39,cy+209,rule,.8f,silver);
-        ctx.drawCenteredText("Fabric  /  26.3",brandCx,cy+209,9.5f,
-                ColorUtil.scaleAlpha(0xffb4c6df,alpha*brand),false);
-        float chipX=cx+15,chipW=heroW-30,chipH=29;
-        float langY=cy+cardH-47;
-        float bgmY=langY-34;
+        ctx.drawCenteredText("WorkutaDLC",brandCx,cy+191+(1-brand)*5,22,ColorUtil.scaleAlpha(text,brand),true);
+        float rule = (17 + 6 * focus) * brand;
+        int silver = ColorUtil.scaleAlpha(0xffaacaff,alpha*brand*(.6f+.35f*focus));
+        ctx.fillRoundedRectGradientH(brandCx-rule-43,cy+215,rule,.8f,0,0x00aacaff,silver);
+        ctx.fillRoundedRectGradientH(brandCx+43,cy+215,rule,.8f,0,silver,0x00aacaff);
+        ctx.drawCenteredText("FABRIC   /   26.3",brandCx,cy+215,9.3f,
+                ColorUtil.scaleAlpha(0xffb5cbe6,alpha*brand),true);
+        float chipX=cx+15,chipW=heroW-30,chipH=34;
+        float langY=cy+cardH-54;
+        float bgmY=langY-37;
         float foot = MenuLoading.ease((enter-.24f)/.76f);
+        boolean winter=activeSeason==SeasonalTheme.Season.WINTER;
+        float dockY=winter ? bgmY : langY, dockH=langY+chipH-dockY;
+        ctx.fillRoundedRectGradientV(chipX,dockY,chipW,dockH,12,
+                ColorUtil.scaleAlpha(0xffaccdff,.088f*foot*alpha),ColorUtil.scaleAlpha(0xffc1cbff,.04f*foot*alpha));
+        ctx.strokeRoundedRect(chipX,dockY,chipW,dockH,12,.7f,ColorUtil.scaleAlpha(0xffc5d7fe,.14f*foot*alpha));
+        if (winter) ctx.fillRect(chipX+11,langY-2,chipW-22,.65f,ColorUtil.scaleAlpha(0xffc3d6ff,.12f*foot*alpha));
 
-        if (activeSeason == SeasonalTheme.Season.WINTER) {
+        if (winter) {
             boolean musOn = theme.isMenuMusicEnabled();
             String musLabel = en ? "Menu music" : "Музыка меню";
             renderChip(ctx, scheme, "chip:bgm", musLabel, PulseIcon.MUSIC, chipX, bgmY, chipW, chipH,
@@ -265,13 +275,15 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.drawBoldText(en ? "Play" : "Играть",rx+4*(1-translation),cy+23,21,
                 ColorUtil.scaleAlpha(scheme.onSurface(),copyAlpha));
         String profile = this.minecraft.getUser().getName();
-        float nameW = Math.min(115,ctx.measureText(profile,10));
-        ctx.fillRoundedRect(rx+rw-nameW-38,cy+25,nameW+38,24,12,ColorUtil.scaleAlpha(0xffb9cfff,.085f*alpha));
-        ctx.drawIcon(PulseIcon.PLAYER,rx+rw-nameW-24,cy+37,13,ColorUtil.scaleAlpha(0xffbfd6fa,alpha));
-        MenuFrame.label(ctx,ctx.truncateText(profile,115,10,false),rx+rw-nameW-11,cy+37,10.0f,text);
-
+        float nameW = Math.min(115,ctx.measureText(profile,10.5f));
+        float px = rx+rw-nameW-46;
+        ctx.fillRoundedRect(px,cy+23,nameW+46,28,14,ColorUtil.scaleAlpha(0xff090d18,.76f*alpha));
+        ctx.strokeRoundedRect(px,cy+23,nameW+46,28,14,.7f,ColorUtil.scaleAlpha(0xffb8cbff,.19f*alpha));
+        ctx.fillCircle(px+14,cy+37,10.5f,ColorUtil.scaleAlpha(0xff314465,alpha));
+        ctx.drawIcon(PulseIcon.PLAYER,px+14,cy+37,12,ColorUtil.scaleAlpha(0xffd5ecff,alpha));
+        MenuFrame.label(ctx,ctx.truncateText(profile,115,10.5f,false),px+31,cy+37,10.5f,text);
         if (!GameProxy.input().isEmpty()) {
-            float left = rx+rw-nameW-99;
+            float left = px-61;
             ctx.fillRoundedRect(left,cy+27,55,20,7,ColorUtil.scaleAlpha(0xff203b38,alpha));
             ctx.drawCenteredText("SOCKS5",left+27.5f,cy+37,8.5f,ColorUtil.scaleAlpha(0xff8fe7ce,alpha),true);
         }
@@ -310,27 +322,44 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float listY = heroBtnY + heroBtnH + 36;
         float rowH = 41.0f;
         float rowGap = 8.0f;
-        MenuFrame.label(ctx, en ? "System" : "Система", rx + 1, listY - 16 + 6*(1-upper), 10.0f, ColorUtil.scaleAlpha(muted,upper));
+        float dockAlpha=upper*alpha;
+        float dockTop=listY+8*(1-upper)-2;
+        String system=en ? "System" : "Система";
+        float lineX=rx+ctx.measureText(system,10)+11;
+        float lineY=listY-16+6*(1-upper);
+        MenuFrame.label(ctx,system,rx+1,lineY,10,ColorUtil.scaleAlpha(0xffacbcd6,dockAlpha));
+        float hint=updateHover("alt:hint",mx>=rx && mx<=rx+halfW && my>=listY+rowH+rowGap && my<=listY+90,dt);
+        String shortcut=en ? "Right-click to change nickname" : "ПКМ для смены ника";
+        float hintWidth=ctx.measureText(shortcut,9);
+        if (hint>.01f) MenuFrame.label(ctx,shortcut,rx+rw-hintWidth,lineY,9,ColorUtil.scaleAlpha(0xffa4efda,hint*dockAlpha));
+        ctx.fillRoundedRectGradientH(lineX,lineY,rx+rw-lineX-hint*(hintWidth+10),.65f,0,
+                ColorUtil.scaleAlpha(0xffa9bfe6,dockAlpha*.24f),ColorUtil.scaleAlpha(0xffa9bfe6,dockAlpha*.045f));
+        ctx.fillRoundedRectGradientV(rx,dockTop,rw,94,14,
+                ColorUtil.scaleAlpha(0xffb9c9f8,.081f*dockAlpha),ColorUtil.scaleAlpha(0xffa9bbfa,.039f*dockAlpha));
+        int divider=ColorUtil.scaleAlpha(0xffcae2ff,.115f*dockAlpha);
+        ctx.strokeRoundedRect(rx,dockTop,rw,94,14,.7f,divider);
+        ctx.fillRect(rx+rw/2,dockTop+11,.65f,72,divider);
+        ctx.fillRect(rx+12,dockTop+47,rw-24,.65f,divider);
 
-        renderMenuButton(ctx, scheme, "btn:opts",
+        renderMenuButton(ctx, "btn:opts",
                 en ? "Options" : "Настройки игры",
-                PulseIcon.MISC, rx, listY + 8*(1-upper), halfW, rowH, 10.0f, 0, mx, my, alpha*upper, dt, () -> {
+                PulseIcon.MISC, rx, listY + 8*(1-upper), halfW, rowH, 10.0f, mx, my, alpha*upper, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options));
                     }
                 });
-        renderMenuButton(ctx, scheme, "btn:language",
+        renderMenuButton(ctx, "btn:language",
                 en ? "Game language" : "Язык игры",
-                PulseIcon.LANGUAGE, rx + halfW + gap, listY + 8*(1-upper), halfW, rowH, 10.0f, 0, mx, my, alpha*upper, dt, () -> {
+                PulseIcon.LANGUAGE, rx + halfW + gap, listY + 8*(1-upper), halfW, rowH, 10.0f, mx, my, alpha*upper, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null && this.minecraft.gui != null) {
                         this.minecraft.gui.setScreen(new LanguageSelectScreen(this, this.minecraft.options, this.minecraft.getLanguageManager()));
                     }
                 });
-        renderMenuButton(ctx, scheme, "btn:alts",
+        renderMenuButton(ctx, "btn:alts",
                 "Alt Manager",
-                PulseIcon.PLAYER, rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 0, mx, my, alpha*lower, dt, () -> {
+                PulseIcon.PLAYER, rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, mx, my, alpha*lower, dt, () -> {
                     playUiClick();
                     if (minecraft != null && minecraft.level == null) {
                         minecraft.gui.setScreen(new ru.vidtu.ias.screen.AccountScreen(this));
@@ -338,9 +367,9 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
                 });
         offlineSettingsButton = new HitRect(rx, listY + rowH + rowGap + 8*(1-lower), halfW, rowH,
                 this::openOfflineSettings);
-        renderMenuButton(ctx, scheme, "btn:quit",
+        renderMenuButton(ctx, "btn:quit",
                 en ? "Quit Game" : "Выйти из игры",
-                PulseIcon.EXIT, rx + halfW + gap, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, 3, mx, my, alpha*lower, dt, () -> {
+                PulseIcon.EXIT, rx + halfW + gap, listY + rowH + rowGap + 8*(1-lower), halfW, rowH, 10.0f, mx, my, alpha*lower, dt, () -> {
                     playUiClick();
                     if (this.minecraft != null) {
                         this.minecraft.stop();
@@ -367,19 +396,46 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
     }
 
     private void drawOrbit(PulseDrawContext ctx, float x, float y, float focus, float opacity) {
-        float t = ambientTime * .32f;
+        float t=ambientTime*.23f;
+        float radius=61+3*focus;
+        int ice=ColorUtil.scaleAlpha(0xffbfeaff,opacity);
         ctx.beginGlowBatch();
-        ctx.drawGlowSprite(x,y,98,98,ColorUtil.scaleAlpha(0xffabc8f1,(.22f+.12f*focus)*opacity),
-                GlowBatchRenderState.MODE_ORB,2.4f);
+        ctx.drawGlowOrb(x-17,y-5,85,ColorUtil.scaleAlpha(0xff589bfa,(.34f+.12f*focus)*opacity),2.1f);
+        ctx.drawGlowOrb(x+29,y+13,68,ColorUtil.scaleAlpha(0xff9175ff,.23f*opacity),2.2f);
+        ctx.drawGlowSprite(x,y+47,62,9,ColorUtil.scaleAlpha(0xff8fc6ff,(.26f+.3f*focus)*opacity),GlowBatchRenderState.MODE_ORB,2.4f);
         ctx.endGlowBatch();
-        for (int i=0; i<3; i++) {
-            float r = 55 + i * 11 + focus * (i+1);
-            float a = (i == 1 ? -t : t) * (1+i*.23f) + i*2.7f-.62f;
-            ctx.strokeCircle(x,y,r,.7f,ColorUtil.scaleAlpha(0xffafc9f1,(.21f-.052f*i)*opacity));
-            float px = x+r*(float)Math.cos(a), py = y+r*(float)Math.sin(a);
-            ctx.fillCircle(px,py,1.8f-.28f*i,ColorUtil.scaleAlpha(0xffebf4ff,opacity));
-            ctx.drawShadow(px-1,py-1,2,2,1,7,0,ColorUtil.scaleAlpha(0xffc7deff,.72f*opacity));
+        ctx.beginSdfBatch();
+        ctx.fillCircle(x,y,radius-8,ColorUtil.scaleAlpha(0xff0a1221,.57f*opacity));
+        ctx.strokeCircle(x,y,radius-8,.78f,ColorUtil.scaleAlpha(ice,.35f));
+        ctx.strokeCircle(x,y,radius,.65f,ColorUtil.scaleAlpha(ice,.23f));
+        ctx.strokeCircle(x,y,radius+12,.6f,ColorUtil.scaleAlpha(ice,.115f));
+        for (int i=0;i<36;i++) {
+            double angle=i*2.39996;
+            float r=29+(i*19)%58;
+            float twinkle=.5f+.34f*(float)Math.sin(t*5+i*4.3);
+            ctx.fillCircle(x+r*(float)Math.cos(angle),y+r*(float)Math.sin(angle),
+                    i%4==0 ? .9f : .52f,ColorUtil.scaleAlpha(ice,twinkle));
         }
+        ctx.endSdfBatch();
+        ctx.beginMeshBatch();
+        for (int i=0;i<60;i++) {
+            double angle=i*Math.PI/30+t*.18f;
+            float dx=(float)Math.cos(angle),dy=(float)Math.sin(angle);
+            float len=i%5==0 ? 4.1f : 1.7f;
+            float start=radius+4;
+            int color=ColorUtil.scaleAlpha(ice,i%5==0 ? .6f : .24f);
+            ctx.drawLine(x+dx*start,y+dy*start,x+dx*(start+len),y+dy*(start+len),.76f,color);
+        }
+        ctx.endMeshBatch();
+        ctx.beginGlowBatch();
+        for(int i=0;i<3;i++) {
+            float angle=i*2.24f+(i==1 ? -t : t)-.46f;
+            float r=radius+(i-1)*11;
+            float px=x+r*(float)Math.cos(angle),py=y+r*(float)Math.sin(angle);
+            ctx.drawGlowOrb(px,py,12,ColorUtil.scaleAlpha(ice,.52f),2.4f);
+            ctx.drawGlowStar(px,py,7+2*focus,ice,1.3f);
+        }
+        ctx.endGlowBatch();
     }
 
     // A shared horizon joins the night and sunrise cards. Keep the edges pinned during parallax.
@@ -401,8 +457,8 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
 
         ctx.beginGlowBatch();
         ctx.drawGlowSprite(x+width*.52f,y+44,width*.49f,42,
-                ColorUtil.scaleAlpha(night ? 0xff7196fb : 0xffffae7b,.74f*alpha),GlowBatchRenderState.MODE_ORB,1.7f);
-        ctx.drawGlowOrb(sunX,sunY,26,ColorUtil.scaleAlpha(light,(night ? .32f : .82f)*alpha),2.15f);
+                ColorUtil.scaleAlpha(night ? 0xff7196fb : 0xffffae7b,(night ? .74f : .52f)*alpha),GlowBatchRenderState.MODE_ORB,1.7f);
+        ctx.drawGlowOrb(sunX,sunY,26,ColorUtil.scaleAlpha(light,(night ? .32f : .52f)*alpha),2.15f);
         ctx.endGlowBatch();
         if (night) {
             // A slowly drifting ribbon, fading out before the rounded corners.
@@ -428,7 +484,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         ctx.beginSdfBatch();
         ctx.fillCircle(sunX,sunY,night ? 7 : 10,ColorUtil.scaleAlpha(light,alpha));
         if (night) {
-            ctx.fillCircle(sunX+2.7f,sunY-2.2f,5.9f,ColorUtil.scaleAlpha(0xff162441,alpha));
+            ctx.strokeCircle(sunX,sunY,9.2f,.7f,ColorUtil.scaleAlpha(light,.34f*alpha));
             for (int i=0;i<24;i++) {
                 float px=x+9+(i*53)%(int)(width-18)-dx*(i%3);
                 float py=y+5+(i*29)%34-dy*(i%3);
@@ -491,7 +547,7 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
         float hv = Mth.clamp(anim.update(dt), 0.0f, 1.0f);
 
         int accent=primaryStyle?0xff101521:0xfff5f8ff;
-        int top=primaryStyle?0xffffe2cf:0xff162441;
+        int top=primaryStyle?0xffd6d5f1:0xff162441;
         int base=primaryStyle?ColorUtil.lerp(0xffe4ebf8,0xfff7faff,hv):ColorUtil.lerp(0xff10192e,0xff1a2c46,hv);
         float yy=y-hv*2;
         ctx.fillRoundedRectGradientV(x,yy,w,h,14,ColorUtil.scaleAlpha(top,alpha),ColorUtil.scaleAlpha(base,alpha));
@@ -532,48 +588,53 @@ public final class WorkutaDLCMainMenuScreen extends Screen {
             on = musicToggle.update(dt);
         }
         float focus = Math.max(on, hovT);
-        ctx.fillRoundedRect(x,y,w,h,8,ColorUtil.scaleAlpha(0xffcadcff,alpha*(.048f+.055f*focus)));
+        ctx.fillRoundedRect(x+3,y+2,w-6,h-4,9,ColorUtil.scaleAlpha(0xffcadcff,alpha*.08f*hovT));
         if (icon == PulseIcon.MUSIC) {
-            ctx.fillPill(x+w-30,y+h/2-5,20,10,ColorUtil.scaleAlpha(ColorUtil.lerp(0xff414756,0xffdeeeff,on),alpha));
-            ctx.fillCircle(x+w-25+10*on,y+h/2,3.55f,ColorUtil.scaleAlpha(ColorUtil.lerp(0xffdadfe7,0xff10151d,on),alpha));
+            ctx.fillPill(x+w-34,y+h/2-6,23,12,ColorUtil.scaleAlpha(ColorUtil.lerp(0xff3d4a62,0xff89dffd,on),alpha));
+            ctx.fillCircle(x+w-28+11*on,y+h/2,4.2f,ColorUtil.scaleAlpha(ColorUtil.lerp(0xffdadfe7,0xff10151d,on),alpha));
+            if (on>.01f) for(int i=0;i<4;i++) {
+                float bar=6+3.6f*(float)Math.sin(ambientTime*6+i*1.7f);
+                ctx.fillPill(x+w-54+3*i,y+h/2-bar*.5f,1.7f,bar,ColorUtil.scaleAlpha(0xff8ddbff,on*alpha));
+            }
         } else {
-            MenuFrame.label(ctx,PulseLocalization.isEnglish()?"EN":"RU",x+w-26,y+h/2,9,ColorUtil.scaleAlpha(0xffafc1d9,alpha));
+            ctx.fillRoundedRect(x+w-36,y+h/2-8,27,16,5,ColorUtil.scaleAlpha(0xffbedfff,.115f*alpha));
+            ctx.drawCenteredText(PulseLocalization.isEnglish()?"EN":"RU",x+w-22.5f,y+h/2,9,ColorUtil.scaleAlpha(0xffc3d8f8,alpha),true);
         }
-        ctx.drawIcon(icon, x + 15, y + h/2, 13 + hovT,
-                ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.onSurfaceVariant(), scheme.primary(),focus),alpha));
-        MenuFrame.label(ctx, ctx.truncateText(text, w - 66, 11, false), x + 30 + hovT*1.5f, y + h/2, 11,
+        ctx.drawIcon(icon, x + 17, y + h/2, 14 + hovT,
+                ColorUtil.scaleAlpha(ColorUtil.lerp(0xffa8c3ee, scheme.primary(),focus),alpha));
+        MenuFrame.label(ctx, ctx.truncateText(text, w - 66, 11, false), x + 33 + hovT*1.5f, y + h/2, 11,
                 ColorUtil.scaleAlpha(ColorUtil.lerp(0xffc2c9d4,scheme.onSurface(),focus),alpha));
         if (alpha < .24f) return;
         hitRects.add(new HitRect(x, y, w, h, onClick));
     }
 
-    /**
-     * toneKind: 0 = tonal neutral, 1 = primary hero, 2 = secondary container, 3 = error container
-     */
     private void renderMenuButton(
-            PulseDrawContext ctx, M3ColorScheme scheme, String key,
+            PulseDrawContext ctx, String key,
             String label, PulseIcon icon,
-            float x, float y, float w, float h, float radius, int toneKind,
+            float x, float y, float w, float h, float radius,
             float mx, float my, float alpha, float dt, Runnable onClick
     ) {
         boolean hov = mx >= x && mx <= x + w && my >= y && my <= y + h;
         float hovT = updateHover(key, hov, dt);
 
-        int ripCol = toneKind == 3 ? scheme.error() : scheme.primary();
-        int fg = ColorUtil.scaleAlpha(toneKind == 3 ? ColorUtil.lerp(scheme.onSurface(),0xffffafae,hovT) : scheme.onSurface(), alpha);
-        ctx.fillRoundedRect(x, y, w, h, radius, ColorUtil.scaleAlpha(0xffc2d7f4, alpha * (.066f+.075f*hovT)));
-        ctx.strokeRoundedRect(x,y,w,h,radius,.65f, ColorUtil.scaleAlpha(0xffd5e6ff, alpha*(.08f+.16f*hovT)));
-        int accent = ColorUtil.scaleAlpha(toneKind == 3 ? ripCol
-                : ColorUtil.lerp(scheme.onSurfaceVariant(),ripCol,hovT),alpha);
-        if (hovT > .01f) {
-            ctx.fillPill(x+2,y+h/2-7*hovT,2,14*hovT,ColorUtil.scaleAlpha(accent,.8f*hovT));
-        }
-        ctx.fillRoundedRect(x+8,y+h/2-12,24,24,7,ColorUtil.scaleAlpha(0xffb9cfff,alpha*(.07f+.065f*hovT)));
-        ctx.drawIcon(icon, x + 20, y + h / 2, 14 + hovT, accent);
+        int ripCol = switch(icon) {
+            case PLAYER -> 0xff89e4c9;
+            case LANGUAGE -> 0xffc6afff;
+            case EXIT -> 0xffffa4ae;
+            default -> 0xff91caff;
+        };
+        int fg=ColorUtil.scaleAlpha(ColorUtil.lerp(0xffe6edf9,ripCol,hovT*.8f),alpha);
+        int accent=ColorUtil.scaleAlpha(ripCol,alpha);
+        ctx.fillRoundedRectGradientH(x+3,y+1,w-6,h-2,radius,ColorUtil.scaleAlpha(accent,.14f*hovT),
+                ColorUtil.scaleAlpha(accent,.03f*hovT));
+        ctx.fillRoundedRect(x+9,y+h/2-12,24,24,8,ColorUtil.scaleAlpha(accent,.115f+.105f*hovT));
+        ctx.strokeRoundedRect(x+9,y+h/2-12,24,24,8,.65f,ColorUtil.scaleAlpha(accent,.16f+.28f*hovT));
+        ctx.drawIcon(icon,x+21,y+h/2,14+hovT,accent);
         float textSize = w < 150 ? 9 : 11.5f;
         MenuFrame.label(ctx, ctx.truncateText(label,w-63,textSize,false),x+39+1.5f*hovT+3*(1-languageReveal.getValue()),
                 y+h/2,textSize,ColorUtil.scaleAlpha(fg,.58f+.42f*languageReveal.getValue()));
         float ax = x + w - 14 + 2.5f*hovT;
+        accent=ColorUtil.scaleAlpha(accent,.5f+.5f*hovT);
         ctx.drawLine(ax-3,y+h/2-3,ax,y+h/2,1.2f,accent);
         ctx.drawLine(ax,y+h/2,ax-3,y+h/2+3,1.2f,accent);
         if (alpha < .24f) return;

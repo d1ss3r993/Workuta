@@ -20,7 +20,15 @@ final class NightBackdrop {
     private double time;
     private float driftX, driftY;
 
+    void drawMenu(PulseDrawContext ctx, float mx, float my, float dt) {
+        draw(ctx,mx,my,dt,1,false,true);
+    }
+
     void draw(PulseDrawContext ctx, float mx, float my, float dt, float alpha, boolean overlay) {
+        draw(ctx,mx,my,dt,alpha,overlay,false);
+    }
+
+    private void draw(PulseDrawContext ctx, float mx, float my, float dt, float alpha, boolean overlay, boolean title) {
         float w=ctx.getLogicalWidth(), h=ctx.getLogicalHeight();
         if (w<=0 || h<=0) return;
         time += Math.clamp(dt, 0f, .08f);
@@ -29,13 +37,18 @@ final class NightBackdrop {
             driftX += ((.5f-mx/w)*22-driftX)*follow;
             driftY += ((.5f-my/h)*16-driftY)*follow;
         }
-        ctx.fillRoundedRectGradientV(0,0,w,h,0,
-                ColorUtil.scaleAlpha(0xff0d0e11,alpha*(overlay?.69f:1)),
-                ColorUtil.scaleAlpha(0xff020203,alpha*(overlay?.84f:1)));
+        if (title) MenuPanorama.sky(ctx,w,h,time,driftX,driftY);
+        else {
+            ctx.fillRoundedRectGradientV(0,0,w,h,0,
+                    ColorUtil.scaleAlpha(0xff0d0e11,alpha*(overlay?.69f:1)),
+                    ColorUtil.scaleAlpha(0xff020203,alpha*(overlay?.84f:1)));
+        }
 
         ctx.beginMeshBatch();
-        ribbon(ctx,w,h,0,alpha);
-        ribbon(ctx,w,h,1,alpha);
+        if (!title) {
+            ribbon(ctx,w,h,0,alpha);
+            ribbon(ctx,w,h,1,alpha);
+        }
         // A short streak with a transparent tail, once per cycle.
         float t=(float)(time%9)-3;
         if(t>=0 && t<1) {
@@ -60,6 +73,7 @@ final class NightBackdrop {
         }
         ctx.endGlowBatch();
 
+        if (title) MenuPanorama.valley(ctx,w,h,driftX,driftY);
         int snow = dev.workutadlc.theme.M3ThemeManager.getInstance().snow();
         if (snow <= 0) return;
         int flakes = Math.min(FIELD.length, Math.max(1, count * snow / 94));
