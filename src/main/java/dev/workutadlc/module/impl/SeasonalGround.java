@@ -45,7 +45,39 @@ final class SeasonalGround {
             return top!=NONE && depth>=0 && depth<6 && (layers&(1<<depth))!=0;
         }
     }
+    private record Patch(Cell first,int width,int depth) {}
+
     private static final class Tile {
+        final List<Patch> patches=new ArrayList<>();
+
+        private static boolean matches(Cell c,Cell n) {
+            return n.floor==c.floor && n.top==c.top && n.water==c.water && n.solid==c.solid
+                    && n.grass==c.grass && n.layers==c.layers
+                    && (!c.tree || n.leaves.getBlock()==c.leaves.getBlock());
+        }
+
+        // Greedy rectangles stay valid until a column in this chunk changes.
+        void rebuildPatches() {
+            patches.clear();
+            BitSet used=new BitSet(256);
+            for(int i=0;i<256;i=used.nextClearBit(i+1)) {
+                Cell c=cells[i];
+                if(c.top==NONE) continue;
+                int width=1,depth=1;
+                int limit=c.tree?4:16;
+                while(width<limit && (i&15)+width<16 && !used.get(i+width)
+                        && matches(c,cells[i+width])) width++;
+                rows: while(depth<limit && i+depth*16<256) {
+                    int row=i+depth*16;
+                    for(int j=row;j<row+width;j++)
+                        if(used.get(j) || !matches(c,cells[j])) break rows;
+                    depth++;
+                }
+                for(int row=i;row<i+depth*16;row+=16) used.set(row,row+width);
+                patches.add(new Patch(c,width,depth));
+            }
+        }
+
         final Cell[] cells=new Cell[256];
         final BitSet dirty=new BitSet(256);
         AABB bounds;
@@ -120,6 +152,7 @@ final class SeasonalGround {
         for(int i=tile.dirty.nextSetBit(0);i>=0;i=tile.dirty.nextSetBit(i+1))
             sample(world,chunk,tile.cells[i]);
         tile.dirty.clear();
+        tile.rebuildPatches();
         int low=world.getMaxY(), high=world.getMinY();
         tile.trees=false;
         for(Cell c:tile.cells) if(c.top!=NONE) {
@@ -214,11 +247,20 @@ final class SeasonalGround {
             var atlas=models.getParticleMaterial(Blocks.OAK_LEAVES.defaultBlockState()).sprite().atlasLocation();
             // Tint only exposed faces with the active resource pack's transparent leaf sprites.
             ctx.collector().submitCustomGeometry(ctx.poseStack(),RenderTypes.entityTranslucent(atlas,false),(p,v)->{
-                for(Tile tile:visible) if(tile.trees) for(Cell c:tile.cells) {
-                    if(c.top==NONE || !c.tree || scene==Scene.AUTUMN && c.spruce && a.evergreen.get()) continue;
-                    float x=(float)(c.x-ctx.camX()),z=(float)(c.z-ctx.camZ()),y=(float)(c.top-ctx.camY());
-                    TextureAtlasSprite sprite=models.getParticleMaterial(c.leaves).sprite();
-                    if(atlas.equals(sprite.atlasLocation())) f.canopy(p,v,c,sprite,x,y,z,1);
+                for(Tile tile:visible) {
+                    if(!tile.trees) continue;
+                    double dx=tile.cells[0].x+8-ctx.camX(), dz=tile.cells[0].z+8-ctx.camZ();
+                    boolean near=dx*dx+dz*dz<40*40;
+                    int count=near?256:tile.patches.size();
+                    for(int i=0;i<count;i++) {
+                        Patch patch=near?null:tile.patches.get(i);
+                        Cell c=near?tile.cells[i]:patch.first;
+                        if(!c.tree || scene==Scene.AUTUMN && c.spruce && a.evergreen.get()) continue;
+                        float x=(float)(c.x-ctx.camX()),z=(float)(c.z-ctx.camZ()),y=(float)(c.top-ctx.camY());
+                        TextureAtlasSprite sprite=models.getParticleMaterial(c.leaves).sprite();
+                        if(atlas.equals(sprite.atlasLocation()))
+                            f.canopy(p,v,c,sprite,x,y,z,near?1:patch.width,near?1:patch.depth);
+                    }
                 }
             });
         }
@@ -227,26 +269,29 @@ final class SeasonalGround {
             for(Tile tile:visible) {
                 double dx=tile.cells[0].x+8-ctx.camX(), dz=tile.cells[0].z+8-ctx.camZ();
                 double distance2=dx*dx+dz*dz;
-                boolean detailed=distance2<48*48;
+                boolean detailed=distance2<21*21;
                 if(ground && !detailed) f.distant(p,v,tile,ctx);
-                int stride=distance2<32*32 ? 1 : distance2<96*96 ? 4 : 8;
-                for(int i=0;i<256;i+=detailed && ground ? 1 : stride) {
-                    Cell c=tile.cells[i];
-                    if(c.top==NONE) continue;
-                    float x=(float)(c.x-ctx.camX()), z=(float)(c.z-ctx.camZ());
-                    float y=(float)(c.floor-ctx.camY()), top=(float)(c.top-ctx.camY());
-                    if(ground && detailed) {
-                        int higher=0;
-                        if(cell(c.x-1,c.z).top>c.top) higher|=1;
-                        if(cell(c.x+1,c.z).top>c.top) higher|=2;
-                        if(cell(c.x,c.z-1).top>c.top) higher|=4;
-                        if(cell(c.x,c.z+1).top>c.top) higher|=8;
+                if(ground && detailed) {
+                    boolean shade=scene==Scene.WINTER || scene==Scene.AUTUMN;
+                    for(Cell c:tile.cells) {
+                        if(c.top==NONE) continue;
+                        float x=(float)(c.x-ctx.camX()), z=(float)(c.z-ctx.camZ());
+                        float y=(float)(c.floor-ctx.camY()), top=(float)(c.top-ctx.camY());
+                        boolean higher=shade && (cell(c.x-1,c.z).top>c.top || cell(c.x+1,c.z).top>c.top
+                                || cell(c.x,c.z-1).top>c.top || cell(c.x,c.z+1).top>c.top);
                         f.surface(p,v,c,x,y,z,top,1,higher);
                     }
-                    if(amount>0 && i%stride==0) {
-                        float r2=(x+.5f)*(x+.5f)+(z+.5f)*(z+.5f);
-                        if(r2>.45f) f.air(p,v,c,x,z,top,ctx.camY(),r2,amount*Math.min(1,400/(r2+1)));
-                    }
+                }
+                if(amount<=0) continue;
+                int stride=distance2<18*18 ? 1 : distance2<36*36 ? 4 : distance2<80*80 ? 16 : 32;
+                for(int i=0;i<256;i+=stride) {
+                    // Scatter samples inside each group so sparse particles don't form lines.
+                    int seed=tile.cells[i].seed;
+                    Cell c=tile.cells[i+((seed*31 ^ (seed>>>8))&(stride-1))];
+                    if(c.top==NONE) continue;
+                    float x=(float)(c.x-ctx.camX()), z=(float)(c.z-ctx.camZ());
+                    float r2=(x+.5f)*(x+.5f)+(z+.5f)*(z+.5f);
+                    if(r2>.45f) f.air(p,v,c,x,z,(float)(c.top-ctx.camY()),ctx.camY(),r2,amount*Math.min(1,105/(r2+1)));
                 }
             }
         });
@@ -279,7 +324,7 @@ final class SeasonalGround {
             return mask;
         }
 
-        private void canopy(PoseStack.Pose p,VertexConsumer v,Cell c,TextureAtlasSprite uv,float x,float y,float z,float fade) {
+        private void canopy(PoseStack.Pose p,VertexConsumer v,Cell c,TextureAtlasSprite uv,float x,float y,float z,int w,int d) {
             for(int j=0;c.hasLeaf(c.top-j);j++) {
                 int h=c.top-j;
                 float k=unit(c.seed+j*71);
@@ -288,22 +333,31 @@ final class SeasonalGround {
                     case AUTUMN -> scaleAlpha(leaf(k),1-fraction(a.bare)*unit(c.seed+4)*1.5f);
                     default -> scaleAlpha(0xff38243d,fraction(a.wither));
                 };
-                int tint=scaleAlpha(color,fade);
-                if((tint>>>24)==0) continue;
-                float cy=y-j;
-                if(j==0 && cy<0) face(p,v,uv,x+.5f,cy+.002f,z+.5f,0,1,0,tint);
-                if(!c.hasLeaf(h-1) && cy>1) face(p,v,uv,x+.5f,cy-1.002f,z+.5f,0,-1,0,tint);
-                if(x>0 && !cell(c.x-1,c.z).hasLeaf(h)) face(p,v,uv,x-.002f,cy-.5f,z+.5f,-1,0,0,tint);
-                if(x< -1 && !cell(c.x+1,c.z).hasLeaf(h)) face(p,v,uv,x+1.002f,cy-.5f,z+.5f,1,0,0,tint);
-                if(z>0 && !cell(c.x,c.z-1).hasLeaf(h)) face(p,v,uv,x+.5f,cy-.5f,z-.002f,0,0,-1,tint);
-                if(z< -1 && !cell(c.x,c.z+1).hasLeaf(h)) face(p,v,uv,x+.5f,cy-.5f,z+1.002f,0,0,1,tint);
+                if((color>>>24)==0) continue;
+                float cy=y-j, mx=x+w*.5f, mz=z+d*.5f;
+                if(j==0 && cy<0) face(p,v,uv,mx,cy+.002f,mz,0,1,0,color,w,d);
+                if(!c.hasLeaf(h-1) && cy>1) face(p,v,uv,mx,cy-1.002f,mz,0,-1,0,color,w,d);
+                if(x>0 && openEdge(c.x-1,c.z,0,1,d,h))
+                    face(p,v,uv,x-.002f,cy-.5f,mz,-1,0,0,color,d,1);
+                if(x< -w && openEdge(c.x+w,c.z,0,1,d,h))
+                    face(p,v,uv,x+w+.002f,cy-.5f,mz,1,0,0,color,d,1);
+                if(z>0 && openEdge(c.x,c.z-1,1,0,w,h))
+                    face(p,v,uv,mx,cy-.5f,z-.002f,0,0,-1,color,w,1);
+                if(z< -d && openEdge(c.x,c.z+d,1,0,w,h))
+                    face(p,v,uv,mx,cy-.5f,z+d+.002f,0,0,1,color,w,1);
             }
         }
 
+        private boolean openEdge(int x,int z,int dx,int dz,int length,int height) {
+            for(int i=0;i<length;i++)
+                if(!cell(x+dx*i,z+dz*i).hasLeaf(height)) return true;
+            return false;
+        }
+
         private void face(PoseStack.Pose p,VertexConsumer v,TextureAtlasSprite uv,float x,float y,float z,
-                          int nx,int ny,int nz,int color) {
+                          int nx,int ny,int nz,int color,int width,int height) {
             for(int j=0;j<4;j++) {
-                float u=j<2?-.5f:.5f,b=j==0||j==3?-.5f:.5f;
+                float u=(j<2?-.5f:.5f)*width,b=(j==0||j==3?-.5f:.5f)*height;
                 float px=ny!=0?x+u:x+nz*u,py=ny!=0?y:y+b,pz=ny!=0?z-ny*b:z-nx*u;
                 v.addVertex(p,px,py,pz).setColor(color)
                         .setUv(u<0?uv.getU0():uv.getU1(),b<0?uv.getV1():uv.getV0())
@@ -338,50 +392,41 @@ final class SeasonalGround {
             if(exposed(cell(c.x,c.z+1),c.floor)) Draw3D.emitQuad(p,v,x,sw,z+1,cap,x,y,z+1,side,x+1,y,z+1,side,x+1,se,z+1,cap);
         }
 
-        // Distant ground uses horizontal runs: no per-block snow skirts, sparkles or individual litter.
+        // Distant ground uses cached rectangles: no per-block snow skirts, sparkles or individual litter.
         private void distant(PoseStack.Pose p, VertexConsumer v, Tile tile, WorldRender3D.Context ctx) {
             boolean winter=scene==Scene.WINTER, snow=winter || scene==Scene.SNOW;
-            for(int i=0;i<256;) {
-                Cell c=tile.cells[i];
-                int end=i+1;
-                while(end%16!=0) {
-                    Cell next=tile.cells[end];
-                    if(next.floor!=c.floor || next.top!=c.top || next.water!=c.water ||
-                       next.tree!=c.tree || next.solid!=c.solid || next.grass!=c.grass) break;
-                    end++;
-                }
-                int length=end-i;
-                i=end;
-                if(c.top==NONE) continue;
+            for(Patch patch:tile.patches) {
+                Cell c=patch.first;
+                int length=patch.width,depth=patch.depth;
                 float x=(float)(c.x-ctx.camX()), z=(float)(c.z-ctx.camZ());
                 float y=(float)(c.floor-ctx.camY());
                 if(c.tree && snow && c.top<ctx.camY())
-                    run(p,v,x,(float)(c.top-ctx.camY())+.011f,z,length,
+                    run(p,v,x,(float)(c.top-ctx.camY())+.011f,z,length,depth,
                             scaleAlpha(0xffe6f3ff,winter?fraction(a.caps):.74f));
                 if(y>=0 || (!c.water && !c.solid)) continue;
                 if(c.water) {
-                    if(winter) run(p,v,x,y-.096f,z,length,scaleAlpha(0xffa5ddff,fraction(a.ice)*.78f));
+                    if(winter) run(p,v,x,y-.096f,z,length,depth,scaleAlpha(0xffa5ddff,fraction(a.ice)*.78f));
                     else if(scene==Scene.JAPAN || scene==Scene.FIREFLIES)
-                        run(p,v,x,y-.096f,z,length,scaleAlpha(0xffd9dcff,fraction(a.reflection)*.15f));
+                        run(p,v,x,y-.096f,z,length,depth,scaleAlpha(0xffd9dcff,fraction(a.reflection)*.15f));
                 } else if(snow) {
                     if(!winter && (!c.grass || c.tree) || c.tree && unit(c.seed)>fraction(a.roof)) continue;
                     float shadow=winter?.11f+.25f*fraction(a.lunar)+(c.tree?.52f*fraction(a.shade):0):.13f;
-                    run(p,v,x,y+.009f+(winter?.26f*fraction(a.thickness):0),z,length,
+                    run(p,v,x,y+.009f+(winter?.26f*fraction(a.thickness):0),z,length,depth,
                             scaleAlpha(lerp(0xfff8fbff,0xff7694c4,shadow),winter?.97f:.8f));
                 } else if(c.grass && (scene==Scene.AUTUMN || scene==Scene.HALLOWEEN)) {
                     boolean autumn=scene==Scene.AUTUMN;
-                    run(p,v,x,y+.009f,z,length,scaleAlpha(autumn?0xffd89834:0xff26132a,
+                    run(p,v,x,y+.009f,z,length,depth,scaleAlpha(autumn?0xffd89834:0xff26132a,
                             fraction(autumn?a.grass:a.wither)*.88f));
                 }
             }
         }
 
-        private void run(PoseStack.Pose p,VertexConsumer v,float x,float y,float z,int length,int color) {
-            if((color>>>24)!=0) Draw3D.emitQuad(p,v,x,y,z,color,x,y,z+1,color,
-                    x+length,y,z+1,color,x+length,y,z,color);
+        private void run(PoseStack.Pose p,VertexConsumer v,float x,float y,float z,int length,int depth,int color) {
+            if((color>>>24)!=0) Draw3D.emitQuad(p,v,x,y,z,color,x,y,z+depth,color,
+                    x+length,y,z+depth,color,x+length,y,z,color);
         }
 
-        private void surface(PoseStack.Pose p, VertexConsumer v, Cell c,float x,float y,float z,float top,float fade,int higher) {
+        private void surface(PoseStack.Pose p, VertexConsumer v, Cell c,float x,float y,float z,float top,float fade,boolean higher) {
             float seed=unit(c.seed);
             boolean winter=scene==Scene.WINTER, autumn=scene==Scene.AUTUMN, japan=scene==Scene.JAPAN;
             if(c.tree && (winter || scene==Scene.SNOW)) {
@@ -411,7 +456,7 @@ final class SeasonalGround {
                 if(c.tree && (!winter || seed>fraction(a.roof))) return;
                 float base=winter?.26f*fraction(a.thickness):0;
                 float shadow=winter?(.11f+.25f*fraction(a.lunar)+(.11f+.1f*wave)*fraction(a.cloudShadow)
-                        +((higher!=0 || c.tree)?.52f*fraction(a.shade):0)+.17f*(seed-.5f)*fraction(a.texture)):.13f;
+                        +((higher || c.tree)?.52f*fraction(a.shade):0)+.17f*(seed-.5f)*fraction(a.texture)):.13f;
                 int cap=scaleAlpha(lerp(0xfff8fbff,0xff7694c4,Math.clamp(shadow,0f,1f)),fade*(winter?.97f:.8f));
                 snow(p,v,c,x,y,z,base,cap);
                 if(winter && seed<.2f*fraction(a.glints)) sparkle(p,v,x+seed*3,y+base+.025f,z+.53f,c.seed,fade);
@@ -426,7 +471,7 @@ final class SeasonalGround {
             }
             float count=fraction(a.litter)*(japan?2.45f:1.45f);
             if(japan && c.tree) count*=1+fraction(a.nearTrees);
-            if(autumn && higher!=0) count*=1+fraction(a.drift);
+            if(autumn && higher) count*=1+fraction(a.drift);
             for(int j=0;j+seed<count;j++) {
                 int k=c.seed+11*j;
                 float bx=x+.12f+.76f*unit(k+7),bz=z+.12f+.76f*unit(k+8),by=y+.006f+j*.002f;
@@ -536,7 +581,7 @@ final class SeasonalGround {
         private void light(PoseStack.Pose p,VertexConsumer v,float x,float y,float z,int color,float fade,float size) {
             if(fade<.03f) return;
             float glow=fraction(a.glow);
-            if(glow>0) Draw3D.emitAdditiveGlowDisc(p,v,x,y,z,right.x,right.y,right.z,up.x,up.y,up.z,
+            if(glow>0 && x*x+z*z<144) Draw3D.emitAdditiveGlowDisc(p,v,x,y,z,right.x,right.y,right.z,up.x,up.y,up.z,
                     size*(3+7*glow),scaleAlpha(color,fade*.33f),color&0xffffff,8);
             sprite(p,v,x,y,z,size,size,0,scaleAlpha(lerp(color,0xffffffff,.36f),fade));
         }
