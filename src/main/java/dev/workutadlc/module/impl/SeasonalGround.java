@@ -36,7 +36,12 @@ final class SeasonalGround {
         int x,z,top=NONE,floor=NONE,seed;
         boolean tree,water,solid,grass;
     }
-    private record Patch(Cell first,int width,int depth) {}
+    private record Patch(Cell first,int width,int depth,AABB fieldBounds) {
+        Patch(Cell c,int width,int depth) {
+            this(c,width,depth,c.grass ? new AABB(c.x-.4,c.floor-.5,c.z-.4,
+                    c.x+width+.4,c.floor+1.2,c.z+depth+.4) : null);
+        }
+    }
 
     private static final class Tile {
         final List<Patch> patches=new ArrayList<>();
@@ -238,7 +243,7 @@ final class SeasonalGround {
                 if(fog.hiddenBeyond((float)Math.sqrt(distance2)-12)) continue;
                 double height=Math.max(0,ctx.camY()-tile.bounds.maxY);
                 distance2+=height*height;
-                boolean detailed=distance2<21*21;
+                boolean detailed=scene!=Scene.FIELD && distance2<21*21;
                 if(ground && !detailed) f.distant(p,v,tile,ctx);
                 if(ground && detailed) {
                     boolean shade=scene==Scene.WINTER || scene==Scene.AUTUMN;
@@ -345,7 +350,20 @@ final class SeasonalGround {
                     run(p,v,x,y+.009f+(winter?.26f*fraction(a.thickness):0),z,length,depth,
                             scaleAlpha(lerp(0xfff8fbff,0xff7694c4,shadow),winter?.97f:.8f));
                 } else if(c.grass && scene==Scene.FIELD) {
-                    run(p,v,x,y+.009f,z,length,depth,scaleAlpha(0xffdfae51,.76f*fraction(a.meadow)));
+                    var frustum=ctx.cameraState()==null?null:ctx.cameraState().cullFrustum;
+                    if(frustum!=null && !frustum.isVisible(patch.fieldBounds)) continue;
+                    float amount=fraction(a.meadow);
+                    run(p,v,x,y+.009f,z,length,depth,scaleAlpha(0xffdfae51,.76f*amount));
+                    int start=index(c.x,c.z);
+                    for(int row=0;row<depth;row++) for(int col=0;col<length;col++) {
+                        Cell plant=tile.cells[start+row*16+col];
+                        float px=x+col,pz=z+row;
+                        float fade=fog.visibility(px+.5f,y,pz+.5f);
+                        if(fade<=0) continue;
+                        float d2=px*px+y*y+pz*pz;
+                        if(d2<361) pasture(p,v,plant,px,y+.009f,pz,fade);
+                        if(d2>181) distantWheat(p,v,plant,px,y+.009f,pz,d2,amount,fade);
+                    }
                 } else if(c.grass && (scene==Scene.AUTUMN || scene==Scene.HALLOWEEN)) {
                     boolean autumn=scene==Scene.AUTUMN;
                     run(p,v,x,y+.009f,z,length,depth,scaleAlpha(autumn?0xffd89834:0xff26132a,
@@ -376,10 +394,10 @@ final class SeasonalGround {
                     light(p,v,bx,top-.32f-seed*.6f,bz,a.bulb.get(),fade*(.78f+.21f*(float)Math.sin(t*2+c.seed)),.042f);
                 }
             }
-            if((y>=0 && scene!=Scene.FIELD) || (!c.solid && !c.water)) return;
+            if(y>=0 || (!c.solid && !c.water)) return;
             y+=c.water?-.096f:.009f;
-            if(scene==Scene.FIELD || scene==Scene.MEADOW) {
-                if(c.grass && (scene==Scene.FIELD || !c.tree)) pasture(p,v,c,x,y,z,fade);
+            if(scene==Scene.MEADOW) {
+                if(c.grass && !c.tree) pasture(p,v,c,x,y,z,fade);
                 return;
             }
             float wave=(float)Math.sin(c.x*.52+c.z*.43+t*.41);
@@ -445,12 +463,28 @@ final class SeasonalGround {
             }
         }
 
+        // One camera-facing blade replaces the close stalk as its leaves and grains fade.
+        private void distantWheat(PoseStack.Pose p,VertexConsumer v,Cell c,float x,float y,float z,
+                                  float d2,float amount,float fade) {
+            int k=c.seed;
+            float density=Math.clamp(4096f/d2,.12f,1f);
+            float alpha=fade*Math.clamp((d2-181)/180,0,1)*Math.clamp((amount*density-unit(k+42))*7,0,1);
+            if(alpha<.01f) return;
+            float bx=x+.06f+unit(k+17)*.88f,bz=z+.06f+unit(k+3)*.88f;
+            float ty=y+.73f+unit(k+41)*.27f;
+            float width=Math.clamp(.025f+d2*.000008f,.025f,.16f);
+            float dx=right.x*width,dz=right.z*width;
+            float tx=bx+.06f*(unit(k)-.5f);
+            int root=scaleAlpha(0xff97662a,alpha),tip=scaleAlpha(0xffffdf87,alpha);
+            Draw3D.emitDoubleSidedQuad(p,v,bx-dx*.4f,y,bz-dz*.4f,root,bx+dx*.4f,y,bz+dz*.4f,root,
+                    tx+dx,ty,bz+dz,tip,tx-dx,ty,bz-dz,tip);
+        }
+
         // Ground decorations never place blocks or change collision. Geometry and
         // seed positions are fixed in the world, so crossing a chunk cannot reshuffle flowers.
         private void pasture(PoseStack.Pose p,VertexConsumer v,Cell c,float x,float y,float z,float fade) {
             boolean wheat=scene==Scene.FIELD;
             float amount=fraction(a.meadow);
-            if(wheat) tile(p,v,x,y,z,scaleAlpha(0xffdfae51,fade*.76f*amount));
             float dist=x*x+y*y+z*z;
             float near=Math.clamp((361-dist)/180,0,1);
             if(near<=0 || amount<=0) return;
