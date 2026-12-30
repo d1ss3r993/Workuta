@@ -749,6 +749,11 @@ public final class PulseClickGuiScreen extends Screen {
         }
     }
 
+    private boolean prismGlass() {
+        var hud=ModuleManager.getInstance().getInterfaceModule();
+        return hud!=null && hud.prism();
+    }
+
     private boolean frostLayout() {
         return dialog==null && M3ThemeManager.getInstance().clickLayout()==M3ThemeManager.ClickLayout.FROST;
     }
@@ -1038,8 +1043,16 @@ public final class PulseClickGuiScreen extends Screen {
             ctx.fillPill(x+width/2-22-grip*5,y+4,44+10*grip,2,ColorUtil.scaleAlpha(scheme.onSurface(),(.13f+.45f*grip)*alpha*rail));
         }
         // The grip disappears as the editor docks. Close the gap without respawning the lights.
-        Frost.edge(ctx,x,y,width,16,alpha);
-        Frost.garland(ctx,x+17,y+rail,width-34,alpha,0,56*rail);
+        if (frostLayout() && prismGlass()) {
+            ctx.drawGlassSheen(x,y,width,height,16,.82f*alpha);
+            ctx.fillRoundedRectGradientH(x+16,y-.45f,width*.48f,1.1f,.5f,
+                    ColorUtil.scaleAlpha(0xfffafaff,alpha),0x00c5cbff);
+            ctx.fillRoundedRectGradientH(x+width*.52f-16,y+height-.65f,width*.48f,1.1f,.5f,
+                    0x00c5cbff,ColorUtil.scaleAlpha(0xffe6e9ff,alpha));
+        } else {
+            Frost.edge(ctx,x,y,width,16,alpha);
+            Frost.garland(ctx,x+17,y+rail,width-34,alpha,0,56*rail);
+        }
         ctx.strokeRoundedRect(x,y,width,height,16,.85f,edge);
         if (atmosphereEditor != null) {
             float inset=12-2*dock;
@@ -2569,6 +2582,11 @@ public final class PulseClickGuiScreen extends Screen {
         ctx.fillRoundedRectGradientV(x,y,w,37,6,ColorUtil.scaleAlpha(s.onSurface(),(.079f+.044f*focus)*a),
                 ColorUtil.scaleAlpha(s.primary(),(.045f+.063f*on)*a));
         ctx.strokeRoundedRect(x,y,w,37,6,.68f,ColorUtil.scaleAlpha(accent,.14f+.27f*focus+.25f*on));
+        if(prismGlass()) {
+            float shine=.25f+.42f*focus+.28f*on;
+            ctx.fillRoundedRectGradientH(x+6,y-.45f,w-12,1,.5f,ColorUtil.scaleAlpha(0xfff3f5ff,a*shine),0x00ccd9ff);
+            ctx.fillRoundedRectGradientH(x+6,y+36.5f,w-12,.8f,.4f,0x00ccd9ff,ColorUtil.scaleAlpha(0xffd0dbff,shine*a));
+        }
         ModuleIcons.draw(ctx,m.getId(),x+11,cy,11+focus,accent);
         ctx.drawBoldText(ctx.truncateText(m.getName(),w-95,9.5f,true),x+21,cy-6,9.5f,ink);
         MenuFrame.label(ctx,ctx.truncateText(PulseLocalization.moduleSummary(m),w-14,8.35f,false),x+8,y+27,8.35f,muted);

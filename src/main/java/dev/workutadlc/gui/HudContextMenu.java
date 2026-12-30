@@ -89,6 +89,7 @@ final class HudContextMenu {
                 new Widget("media_hud","Media Player",elements),
                 new Widget("island","Dynamic Island",find(hud,"Dynamic Island")),
                 new Widget("hotbar","Custom Hotbar",find(hud,"Custom Hotbar"))));
+        if (hud.prism()) widgets.add(new Widget("inventory_hud","Inventory HUD",find(hud,"Inventory HUD")));
         var helper = ModuleManager.getInstance().getFuntimeHelper();
         if (helper != null && helper.isEnabled())
             widgets.add(new Widget("funtime_hud","FuntimeHelper",find(helper,"Show HUD")));
@@ -104,7 +105,7 @@ final class HudContextMenu {
             setting("HUD Scale");
             return;
         }
-        String key = id.equals("armor_vertical") ? "armor_hud" : id;
+        String key = id.equals("armor_vertical") || id.equals("prism_armor") ? "armor_hud" : id;
         Widget selected = widgets.stream().filter(w -> w.id().equals(key)).findFirst().orElse(null);
         if (selected == null || !selected.visible()) { close(); return; }
         title = optionLabel(selected.name());
@@ -117,7 +118,13 @@ final class HudContextMenu {
                 toggle(ui("Сердца","Hearts"),hearts.get(),hearts::toggle);
                 toggle(ui("Индикатор голода","Hunger"),hunger.get(),hunger::toggle);
             }
-            case "armor_hud" -> { setting("Armor Layout"); option(options,"Show Totems"); }
+            case "inventory_hud" -> setting("Vertical Inventory");
+            case "armor_hud" -> {
+                var layout = (ModeSetting)find(hud,"Armor Layout");
+                toggle(ui("Вертикально","Vertical"),layout.is("Vertical"),
+                        () -> layout.setValue(layout.is("Vertical") ? "Horizontal" : "Vertical"));
+                option(options,"Show Totems");
+            }
             case "arraylist" -> setting("ArrayList Categories");
             case "media_hud" -> option(options,"Media Lyrics");
             case "keystrokes" -> option(options,"Mouse & CPS");
@@ -164,8 +171,8 @@ final class HudContextMenu {
             else n.setValue(n.getDefaultValue());
         } else if (row.click != null) row.click.run();
         if (open()) {
-            if (id.equals("armor_vertical") || id.equals("armor_hud"))
-                id = ((ModeSetting)find(hud,"Armor Layout")).is("Vertical") ? "armor_vertical" : "armor_hud";
+            if (id.equals("armor_vertical") || id.equals("armor_hud") || id.equals("prism_armor"))
+                id = ((ModeSetting)find(hud,"Armor Layout")).is("Vertical") ? "armor_vertical" : hud.prism() ? "prism_armor" : "armor_hud";
             rebuild();
         }
     }

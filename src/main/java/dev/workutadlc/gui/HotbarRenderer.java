@@ -72,7 +72,9 @@ public final class HotbarRenderer {
         var c = new PulseDrawContext(graphics, dpi, BUFFERS);
         var theme = M3ThemeManager.getInstance();
         var scheme = theme.getScheme();
-        int accent = scheme.primary();
+        var hud=dev.workutadlc.module.ModuleManager.getInstance().getInterfaceModule();
+        boolean prism=hud!=null && hud.prism();
+        int accent = prism?scheme.onSurface():scheme.primary();
         c.beginSdfBatch();
         if (selected) {
             long now = System.nanoTime();
@@ -92,7 +94,10 @@ public final class HotbarRenderer {
             int base = ColorUtil.lerp(scheme.surfaceContainerLowest(), accent, .09f);
             c.fillRoundedRect(bx, by, w, 22, 5, ColorUtil.scaleAlpha(base, theme.getEffectiveHudAlpha()));
             c.strokeRoundedRect(bx, by, w, 22, 5, .6f, ColorUtil.scaleAlpha(scheme.onSurface(), .23f));
-            Frost.edge(c, bx, by, w, 5, theme.getEffectiveHudAlpha());
+            if (prism) {
+                c.fillRoundedRectGradientV(bx,by,w,22,5,0x24f0f3ff,0x060b1025);
+                c.fillPill(bx+5,by-.4f,w-10,.95f,0xcceef3ff);
+            } else Frost.edge(c, bx, by, w, 5, theme.getEffectiveHudAlpha());
             for (int i=0; i<(bar ? 9 : 1); i++) {
                 c.fillRoundedRect(bx+2+i*20, by+2, 18, 18, 3, ColorUtil.scaleAlpha(scheme.onSurface(), .075f));
             }

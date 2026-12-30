@@ -83,6 +83,13 @@ public final class InterfaceModule extends Module {
             EquipmentSlot.FEET
     };
 
+    private final BooleanSetting inventoryHud = addSetting(new BooleanSetting(
+            "Inventory HUD", "Show main inventory slots above the hotbar", true));
+    private final BooleanSetting inventoryVertical = addSetting(new BooleanSetting(
+            "Vertical Inventory", "Arrange inventory in three columns", false), inventoryHud::get);
+
+    public boolean prism() { return true; }
+
     private final BooleanSetting dynamicIsland = addSetting(new BooleanSetting(
             "Dynamic Island","Clock, module status, connection, music and health",true
     ));
@@ -176,10 +183,6 @@ public final class InterfaceModule extends Module {
     private final NumberSetting effectSeconds = addSetting(new NumberSetting(
             "Effect Time", "Seconds before effect expiry warning", 3.0, 15.0, 1.0, 5.0, "s"
     ), () -> dynamicIsland.get() && alerts.isSelected("Окончание эффектов"));
-    private final ModeSetting hudStyle = new ModeSetting(
-            "HUD Style", "Always compact spacing",
-            List.of("Compact"), "Compact"
-    );
     private final BooleanSetting lockHud = addSetting(new BooleanSetting(
             "Lock HUD", "Keep HUD positions fixed when opening chat", false
     ));
@@ -338,7 +341,7 @@ public final class InterfaceModule extends Module {
         super("interface", "Interface", "WorkutaDLC draggable compact HUD widgets (drag in chat)",
                 Category.RENDER, Bind.NONE, true);
         for (String id : List.of("watermark", "coordinates", "arraylist", "target_hud", "potion_hud",
-                "keybinds_hud", "armor_hud", "keystrokes", "media_hud", "island")) {
+                "keybinds_hud", "armor_hud", "keystrokes", "media_hud", "island", "inventory_hud")) {
             widgetScales.put(id, addSetting(new NumberSetting("Scale " + id, "", .65, 1.5, .05, 1, "x")));
         }
     }
@@ -733,6 +736,9 @@ public final class InterfaceModule extends Module {
         if (isHudEnabled("ArrayList") || !editorPreview && arrayListVisAnim.getValue() > 0.02f) {
             renderArrayList(ctx, scheme, expressive, scaled("arraylist", sc), dt, modAlpha, editorPreview);
         }
+        if (inventoryHud.get()) {
+            PrismHud.inventory(ctx,mc,scheme,scaled("inventory_hud",sc),theme.getEffectiveHudAlpha(),modAlpha,inventoryVertical.get());
+        }
         if (isHudEnabled("Target HUD") || !editorPreview && targetVisAnim.getValue() > 0.02f) {
             renderTargetHud(ctx, mc, scheme, scaled("target_hud", sc), dt, modAlpha, editorPreview);
         }
@@ -1007,8 +1013,12 @@ public final class InterfaceModule extends Module {
                 islandTransition.current().warning()?0xffff808c:primary,pulse);
         float corner = row * .5f;
         ctx.drawElevationShadow(x, y, w, h, corner, 2, ColorUtil.scaleAlpha(0xff000000, .65f * alpha));
-        ctx.fillRoundedRect(x, y, w, h, corner, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
-        Frost.edge(ctx,x,y,w,corner,alpha,71);
+        if (prism()) {
+            PrismHud.glass(ctx,scheme,x,y,w,h,corner,M3ThemeManager.getInstance().getEffectiveHudAlpha(),alpha);
+        } else {
+            ctx.fillRoundedRect(x, y, w, h, corner, ColorUtil.scaleAlpha(0xff08090c, .97f * alpha));
+            Frost.edge(ctx,x,y,w,corner,alpha,71);
+        }
         ctx.strokeRoundedRect(x, y, w, h, corner, .7f, ColorUtil.scaleAlpha(accent, (.28f + .36f * focus + .35f * (1-pulse)) * alpha));
         float minute = clockReveal.update(dt);
         if (minute < .99f) drawIslandLabel(ctx,lastClockLabel,x-21,cy-5*minute,9.5f,alpha*(1-minute));
@@ -1068,8 +1078,18 @@ public final class InterfaceModule extends Module {
         int primary = ColorUtil.lerp(scheme.primary(),0xffffffff,.19f);
         if (page == IslandTransition.Page.BRAND) {
             float start=x+(w-68-18*equalizer)*.5f;
-            ThemeEmblemRenderer.drawW(ctx,scheme,start+13,cy,10+focus*1.5f,alpha);
-            ctx.drawCenteredText("Workuta",start+40,cy,9.5f,ColorUtil.scaleAlpha(0xffffffff,alpha),true);
+            if (prism()) {
+                int ink=ColorUtil.scaleAlpha(scheme.onSurface(),alpha);
+                ctx.drawCenteredText("Workuta",start+34,cy,10,ink,true);
+                for(int dx=8;dx<=60;dx+=52) {
+                    float r=2.3f+.55f*(float)Math.sin(now*.003+dx);
+                    ctx.fillPill(start+dx-.4f,cy-r,.8f,2*r,ink);
+                    ctx.fillPill(start+dx-r,cy-.4f,2*r,.8f,ink);
+                }
+            } else {
+                ThemeEmblemRenderer.drawW(ctx,scheme,start+13,cy,10+focus*1.5f,alpha);
+                ctx.drawCenteredText("Workuta",start+40,cy,9.5f,ColorUtil.scaleAlpha(0xffffffff,alpha),true);
+            }
             if (equalizer>.01f) drawEqualizer(ctx,start+64,cy,now,primary,alpha*equalizer);
             return;
         }
@@ -1116,8 +1136,12 @@ public final class InterfaceModule extends Module {
         return x >= profileX && x < profileX + profileWidth && y >= profileY && y < profileY + profileHeight;
     }
 
-    private static void hudSurface(PulseDrawContext ctx, M3ColorScheme scheme, float x, float y,
+    private void hudSurface(PulseDrawContext ctx, M3ColorScheme scheme, float x, float y,
                                    float w, float h, float radius, float opacity, float alpha) {
+        if (prism()) {
+            PrismHud.glass(ctx,scheme,x,y,w,h,radius+2,opacity,alpha);
+            return;
+        }
         int base=ColorUtil.lerp(scheme.surfaceContainerLowest(),scheme.primary(),.11f);
         radius=Math.min(h*.45f,radius+1.5f);
         ctx.drawPanel(x,y,w,h,radius,base,opacity*.88f*alpha);
@@ -1187,7 +1211,7 @@ public final class InterfaceModule extends Module {
         float userPillW = wUser + 16;
         float wFps = ctx.measureText(fpsText, subSize);
         float wCoords = coordText.isEmpty() ? 0.0f : ctx.measureText(coordText, subSize);
-        float targetW=padH+iconSize+4.5f+wBrand+7.6f+userPillW+7.6f+wFps+padH;
+        float targetW=prism()?padH*2+iconSize+12+wFps:padH+iconSize+4.5f+wBrand+7.6f+userPillW+7.6f+wFps+padH;
         if(!coordText.isEmpty() && cVis>.03f) {
             float baseScale = sc;
             sc = scaled("coordinates", sc);
@@ -1246,6 +1270,16 @@ public final class InterfaceModule extends Module {
         float dot2X = userPillX + userPillW + 3.8f;
         float fpsX = dot2X + 3.8f;
 
+        if (prism()) {
+            profileX=x; profileY=y; profileWidth=totalW*sc; profileHeight=pillH*sc;
+            PrismHud.glass(ctx,scheme,x,y,totalW,pillH,pillH/2,theme.getEffectiveHudAlpha(),alpha);
+            ThemeEmblemRenderer.drawW(ctx,scheme,cx+iconSize/2,cy,iconSize,alpha);
+            ctx.fillPill(cx+iconSize+5,cy-4,.7f,8,ColorUtil.scaleAlpha(scheme.onSurface(),.45f*alpha));
+            ctx.drawText(fpsText,cx+iconSize+11,cy-ctx.lineHeight(subSize)/2,subSize,ColorUtil.scaleAlpha(scheme.onSurface(),alpha));
+            if(clipW) ctx.popScissor();
+            ctx.popTransform();
+            return;
+        }
         profileX = x + (userPillX - x) * sc;
         profileY = y;
         profileWidth = userPillW * sc;
@@ -1521,6 +1555,11 @@ public final class InterfaceModule extends Module {
         targetAbsVisAnim.setTarget(abs > 0.05f ? 1.0f : 0.0f);
         float absVis = Mth.clamp(targetAbsVisAnim.update(dt), 0.0f, 1.0f);
 
+        if (prism()) {
+            renderPrismTarget(ctx,mc,scheme,trackedTarget,preview,sc,Math.clamp(vis,0,1)*modAlpha,
+                    (.84f+.16f*vis)*swScale*(1+.024f*hurt),hurt,animHpRatio,trailRatio,shownHp,shownAbs,maxHp);
+            return;
+        }
         float cardW = 160, headerH = 28, gap = 4, handsH = 19, armorH = 23;
         float cardH = handsH + headerH + armorH + 2 * gap;
         HudDragManager drag = HudDragManager.getInstance();
@@ -1649,6 +1688,41 @@ public final class InterfaceModule extends Module {
             }
         }
         ctx.popTransform();
+    }
+
+    private void renderPrismTarget(PulseDrawContext c, Minecraft mc, M3ColorScheme s, LivingEntity target,
+            boolean preview, float scale, float alpha, float enter, float hurt, float ratio, float trail,
+            float hp, float bonus, float maxHp) {
+        var drag=HudDragManager.getInstance();
+        final float w=145,h=36;
+        float x=drag.resolveX("target_hud",w*scale,c.getLogicalWidth());
+        float y=drag.resolveY("target_hud",h*scale,c.getLogicalHeight());
+        drag.recordBounds("target_hud","Target HUD",x,y,w*scale,h*scale);
+        float cy=y+h/2;
+        c.pushTransform();
+        c.scaleAround(x,y,scale,scale);
+        c.scaleAround(x+w/2,cy,enter,enter);
+        PrismHud.glass(c,s,x,y,w,h,7,M3ThemeManager.getInstance().getEffectiveHudAlpha(),alpha);
+        int ink=ColorUtil.scaleAlpha(s.onSurface(),alpha);
+        int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),alpha);
+        String name=cachedTargetName.isBlank()?"WorkutaDLC":cachedTargetName;
+        c.drawBoldText(c.truncateText(name,77,9,true),x+7,y+6,9,
+                cachedTargetFriend&&!preview?ColorUtil.scaleAlpha(FriendManager.FRIEND_COLOR,alpha):ink);
+        String dist=Math.round((preview&&target==null?3.2f:cachedTargetDist)*10)/10f+" m";
+        c.drawText(dist,x+7,y+20,7.3f,muted);
+        if(bonus>.05f) c.drawBoldText(c.truncateText("+"+formatAbsorptionHp(bonus),35,7,true),x+47,y+20,7,
+                ColorUtil.scaleAlpha(M3ThemeManager.getInstance().isDarkMode()?GOLD_HEART_LIGHT:GOLD_HEART_OUTLINE,alpha));
+        PrismHud.gauge(c,x+99,cy,ratio,trail,bonus/Math.max(1,maxHp),hurt,alpha);
+        String number=formatAbsorptionHp(hp);
+        float size=Math.min(8,8*16/Math.max(1,c.measureBoldText(number,8)));
+        c.drawCenteredText(number,x+99,cy,size,ink,true);
+        float side=23-2*hurt, left=x+w-17-side/2;
+        c.fillRoundedRect(x+w-30,cy-13,26,26,4,ColorUtil.scaleAlpha(s.onSurface(),.15f*alpha));
+        PlayerSkin skin=preview&&target==null&&mc!=null&&mc.player!=null?resolveAvatarSkin(mc,mc.player):cachedTargetSkin;
+        if(skin!=null) c.drawPlayerHead(skin,left,cy-side/2,side,ColorUtil.scaleAlpha(ColorUtil.lerp(0xffffffff,0xffff8785,.72f*hurt),alpha));
+        else if(!cachedTargetMobIcon.isEmpty()) c.drawItem(cachedTargetMobIcon,left,cy-side/2,side);
+        else c.drawCenteredText(name.substring(0,name.offsetByCodePoints(0,1)),x+w-17,cy,12,ink,true);
+        c.popTransform();
     }
 
     private static PlayerSkin resolveAvatarSkin(Minecraft mc, LivingEntity entity) {
@@ -1782,7 +1856,7 @@ public final class InterfaceModule extends Module {
         return width;
     }
 
-    private static void drawEffectGroup(PulseDrawContext ctx, M3ColorScheme scheme,
+    private void drawEffectGroup(PulseDrawContext ctx, M3ColorScheme scheme,
             HudRows<PotionRow, Holder<MobEffect>> rows, boolean negative, float x, float y, float width,
             float rowH, float headerH, float textSize, float durSize, float icon, float alpha) {
         if (rows.isEmpty()) return;
@@ -1966,7 +2040,7 @@ public final class InterfaceModule extends Module {
         float slotW = vertical ? 18 : 32;
         float slotH = vertical ? 22 : 15;
         float gap = 2, pad = 2.5f;
-        String anchor = vertical ? "armor_vertical" : "armor_hud";
+        String anchor = vertical ? "armor_vertical" : prism() ? "prism_armor" : "armor_hud";
         float stepX = vertical ? 0 : slotW + gap;
         float stepY = vertical ? slotH + gap : 0;
         armorSlotsAnim.setTarget(slotCount);
@@ -2155,7 +2229,7 @@ public final class InterfaceModule extends Module {
         ctx.popTransform();
     }
 
-    private static void drawKeycap(
+    private void drawKeycap(
             PulseDrawContext ctx, M3ColorScheme scheme,
             float x, float y, float w, float h,
             String label, String sub, float pressAnim, float modAlpha
@@ -2174,9 +2248,13 @@ public final class InterfaceModule extends Module {
         ctx.scaleAround(x + w * 0.5f, y + h * 0.5f, scale, scale);
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, w, h, rad, 1, ColorUtil.scaleAlpha(scheme.shadow(), (1.0f - 0.5f * p) * modAlpha));
-        ctx.drawPanel(x, y, w, h, rad, bg, M3ThemeManager.getInstance().getEffectiveHudAlpha() * modAlpha);
-        Frost.edge(ctx,x,y,w,rad,modAlpha,label.hashCode());
-        if (M3ThemeManager.getInstance().isLiquidGlass() && p > .01f) {
+        if (prism()) {
+            PrismHud.glass(ctx,scheme,x,y,w,h,rad,M3ThemeManager.getInstance().getEffectiveHudAlpha(),modAlpha);
+        } else {
+            ctx.drawPanel(x, y, w, h, rad, bg, M3ThemeManager.getInstance().getEffectiveHudAlpha() * modAlpha);
+            Frost.edge(ctx,x,y,w,rad,modAlpha,label.hashCode());
+        }
+        if ((prism() || M3ThemeManager.getInstance().isLiquidGlass()) && p > .01f) {
             ctx.fillRoundedRect(x, y, w, h, rad, ColorUtil.scaleAlpha(scheme.primary(), modAlpha * p * .85f));
         }
         ctx.strokePanel(x, y, w, h, rad, 0.7f + 0.35f * p,
