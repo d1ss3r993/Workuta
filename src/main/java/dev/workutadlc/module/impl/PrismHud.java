@@ -43,11 +43,11 @@ final class PrismHud {
         else if(value>.002f) c.fillRingSector(x,y,r-width,r,-90+value*180,value*180,width*.47f,color);
     }
 
-    static void inventory(PulseDrawContext c,Minecraft mc,M3ColorScheme s,float scale,float opacity,float a,boolean vertical) {
+    static void inventory(PulseDrawContext c,Minecraft mc,M3ColorScheme s,float scale,float opacity,float a) {
         if(mc==null || mc.player==null) return;
         var drag=HudDragManager.getInstance();
         var inventory=mc.player.getInventory();
-        int columns=vertical ? 3 : 9;
+        final int columns=9;
         float w=columns*16+7,h=(27/columns)*16+7;
         float x=drag.resolveX("inventory_hud",w*scale,c.getLogicalWidth());
         float y=drag.resolveY("inventory_hud",h*scale,c.getLogicalHeight());

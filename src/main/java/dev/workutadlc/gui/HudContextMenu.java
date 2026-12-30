@@ -118,7 +118,6 @@ final class HudContextMenu {
                 toggle(ui("Сердца","Hearts"),hearts.get(),hearts::toggle);
                 toggle(ui("Индикатор голода","Hunger"),hunger.get(),hunger::toggle);
             }
-            case "inventory_hud" -> setting("Vertical Inventory");
             case "armor_hud" -> {
                 var layout = (ModeSetting)find(hud,"Armor Layout");
                 toggle(ui("Вертикально","Vertical"),layout.is("Vertical"),

@@ -314,7 +314,6 @@ public final class PulseLocalization {
             Map.entry("Island levels", "Островок · опыт"),
             Map.entry("Media Player", "Медиа-плеер"),
             Map.entry("Media Lyrics", "Текст песни"),
-            Map.entry("Vertical Inventory", "Вертикально"),
             Map.entry("Inventory HUD", "Инвентарь"),
             Map.entry("Lock HUD", "Закрепить HUD"),
             Map.entry("Snap Grid", "Привязка к сетке"),

@@ -85,8 +85,6 @@ public final class InterfaceModule extends Module {
 
     private final BooleanSetting inventoryHud = addSetting(new BooleanSetting(
             "Inventory HUD", "Show main inventory slots above the hotbar", true));
-    private final BooleanSetting inventoryVertical = addSetting(new BooleanSetting(
-            "Vertical Inventory", "Arrange inventory in three columns", false), inventoryHud::get);
 
     public boolean prism() { return true; }
 
@@ -737,7 +735,7 @@ public final class InterfaceModule extends Module {
             renderArrayList(ctx, scheme, expressive, scaled("arraylist", sc), dt, modAlpha, editorPreview);
         }
         if (inventoryHud.get()) {
-            PrismHud.inventory(ctx,mc,scheme,scaled("inventory_hud",sc),theme.getEffectiveHudAlpha(),modAlpha,inventoryVertical.get());
+            PrismHud.inventory(ctx,mc,scheme,scaled("inventory_hud",sc),theme.getEffectiveHudAlpha(),modAlpha);
         }
         if (isHudEnabled("Target HUD") || !editorPreview && targetVisAnim.getValue() > 0.02f) {
             renderTargetHud(ctx, mc, scheme, scaled("target_hud", sc), dt, modAlpha, editorPreview);
