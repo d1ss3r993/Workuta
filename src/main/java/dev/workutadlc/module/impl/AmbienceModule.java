@@ -67,7 +67,9 @@ public final class AmbienceModule extends Module {
             new Scene("Млечный путь",0xff574976,0xff080922,17700,"Nebula"),
             new Scene("Зима",0xff638dbc,0xff081533,17500,"Aurora"),
             new Scene("Светлячки",0xff395d7a,0xff080e2a,16900,"Nebula"),
-            new Scene("Хэллоуин",0xff515977,0xff100f22,18600,"Nebula"));
+            new Scene("Хэллоуин",0xff515977,0xff100f22,18600,"Nebula"),
+            new Scene("Золотое поле",0xffffe2b9,0xff658fc1,9500,"Cumulus"),
+            new Scene("Альпийский луг",0xffd5e0ed,0xff396eb0,5400,"Cumulus"));
     private final ModeSetting atmosphere=addSetting(new ModeSetting("Atmosphere","Палитра, время и частицы",
             SCENES.stream().map(Scene::title).toList(),"Вручную"));
     private final NumberSetting clouds = addSetting(new NumberSetting(
@@ -81,8 +83,9 @@ public final class AmbienceModule extends Module {
     private final NumberSetting seasonalDensity=addSetting(new NumberSetting(
             "Частицы сезона","Снежинки, пыль, лепестки и искры",0,2,.1,1,"x"),()->in("Пыль","Япония","Осень","Угли","Снег","Зима","Светлячки","Хэллоуин","Гроза"));
     private final BooleanSetting groundCover=addSetting(new BooleanSetting(
-            "Покров","Иней на траве, осенняя листва и лепестки сакуры",true),
-            ()->in("Снег","Зима","Осень","Япония","Хэллоуин"));
+            "Покров","Иней, листва, лепестки сакуры, колосья и луговые цветы",true),
+            ()->in("Снег","Зима","Осень","Япония","Хэллоуин","Золотое поле","Альпийский луг"));
+    final NumberSetting meadow = pct("Густота травы","Колосья или ромашки на открытой траве",76,"Золотое поле","Альпийский луг");
     private boolean in(String... names) {
         for (String name : names) if (atmosphere.is(name)) return true;
         return false;
@@ -97,7 +100,7 @@ public final class AmbienceModule extends Module {
     private final NumberSetting haze = pct("Дымка", "Плотность воздуха у горизонта", 50);
     private final NumberSetting tint = pct("Тонировка", "Насыщенность освещения мира", 100);
     private final NumberSetting vignette = pct("Виньетка", "Затемнение по краям экрана", 40);
-    final NumberSetting wind = pct("Ветер", "Боковое движение осадков", 30, "Зима","Гроза","Снег","Пыль","Осень");
+    final NumberSetting wind = pct("Ветер", "Боковое движение осадков", 30, "Зима","Гроза","Снег","Пыль","Осень","Золотое поле","Альпийский луг");
     final NumberSetting litter = pct("На земле", "Плотность лепестков и листьев", 100,"Осень","Япония","Хэллоуин");
     final NumberSetting drift = pct("У стен", "Сугробы и скопления листьев у препятствий", 50,"Зима","Осень");
     final NumberSetting shade = pct("Холодные тени", "Глубина теней у стен и под кронами", 60,"Зима","Хэллоуин");
@@ -117,11 +120,11 @@ public final class AmbienceModule extends Module {
     final NumberSetting lunar = pct("Лунные тени", "Ночное освещение снега", 70,"Зима");
     private final NumberSetting moon = pct("Луна", "Яркость диска и ореола", 60,"Зима","Светлячки","Япония","Ночь","Хэллоуин");
     private final NumberSetting aurora = pct("Сияние", "Световые ленты в небе", 60,"Зима","Полярное сияние","Япония");
-    private final NumberSetting rays = pct("Лучи солнца", "Свет сквозь облака", 75,"Рассвет","Осень","Пыль");
-    private final NumberSetting raySoft = pct("Рассеивание", "Мягкость лучей", 60,"Рассвет","Осень","Пыль");
-    private final ColorSetting rayColor = addSetting(new ColorSetting("Цвет лучей","Тон солнечного света",0xffffad7a),()->in("Рассвет","Осень","Пыль"));
-    private final NumberSetting mist = pct("Приземный туман", "Плотность низкого тумана",35,"Рассвет","Хэллоуин","Япония");
-    private final NumberSetting altitude = addSetting(new NumberSetting("Высота дымки","Уровень рассеивания по Y",-64,320,1,76," м"),()->in("Рассвет","Хэллоуин","Япония"));
+    private final NumberSetting rays = pct("Лучи солнца", "Свет сквозь облака", 75,"Рассвет","Осень","Пыль","Золотое поле","Альпийский луг");
+    private final NumberSetting raySoft = pct("Рассеивание", "Мягкость лучей", 60,"Рассвет","Осень","Пыль","Золотое поле","Альпийский луг");
+    private final ColorSetting rayColor = addSetting(new ColorSetting("Цвет лучей","Тон солнечного света",0xffffad7a),()->in("Рассвет","Осень","Пыль","Золотое поле","Альпийский луг"));
+    private final NumberSetting mist = pct("Приземный туман", "Плотность низкого тумана",35,"Рассвет","Хэллоуин","Япония","Золотое поле","Альпийский луг","Лунная долина");
+    private final NumberSetting altitude = addSetting(new NumberSetting("Высота дымки","Уровень рассеивания по Y",-64,320,1,76," м"),()->in("Рассвет","Хэллоуин","Япония","Золотое поле","Альпийский луг","Лунная долина"));
     final ColorSetting flower = addSetting(new ColorSetting("Сакура","Цвет лепестков и крон",0xfff6c3d5),()->atmosphere.is("Япония"));
     final NumberSetting blossom = pct("Цветение", "Цветы на деревьях",70,"Япония");
     final NumberSetting flowers = pct("Целые цветы", "Цветки с пятью лепестками",5,"Япония");

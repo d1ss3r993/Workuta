@@ -85,7 +85,7 @@ class AtmosphereSceneTest {
             sky.populateSkyUniforms(new Vector4f(), offsets, new Matrix4f());
             assertTrue(scenes.add(Math.round(offsets.y)),preset);
         }
-        assertEquals(15, scenes.size());
+        assertEquals(17, scenes.size());
     }
 
     @Test void sceneOptionsKeepTheirValuesAndAreOnlyShownWhenApplicable() {

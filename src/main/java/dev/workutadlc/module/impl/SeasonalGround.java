@@ -188,10 +188,12 @@ final class SeasonalGround {
         return result;
     }
 
-    private enum Scene { WINTER, SNOW, JAPAN, AUTUMN, FIREFLIES, DUST, HALLOWEEN, STORM, EMBERS }
+    private enum Scene { WINTER, SNOW, JAPAN, AUTUMN, FIREFLIES, DUST, HALLOWEEN, STORM, EMBERS, FIELD, MEADOW }
     void render(WorldRender3D.Context ctx, AmbienceModule a, String name,float density,boolean cover,float speed) {
         if(ctx.level()==null || ctx.level().dimension()!=net.minecraft.world.level.Level.OVERWORLD) return;
         Scene scene=switch(name) {
+            case "Золотое поле" -> Scene.FIELD;
+            case "Альпийский луг" -> Scene.MEADOW;
             case "Зима" -> Scene.WINTER;
             case "Снег" -> Scene.SNOW;
             case "Япония" -> Scene.JAPAN;
@@ -215,6 +217,10 @@ final class SeasonalGround {
             if(rain!=null) rainRadius=rain.localRadius();
         }
         ParticleStatus quality=ctx.mc().options.particles().get();
+        if(scene==Scene.FIELD || scene==Scene.MEADOW) {
+            if(!cover || a.meadow.getFloat()<=0) return;
+            density=0;
+        }
         float amount=density*(quality==ParticleStatus.MINIMAL?0:quality==ParticleStatus.DECREASED?.45f:1f);
         boolean ground=cover && scene!=Scene.DUST && scene!=Scene.STORM && scene!=Scene.EMBERS;
         if(!ground && amount<=0 && flash==0) return;
@@ -318,7 +324,7 @@ final class SeasonalGround {
 
         // Distant ground uses cached rectangles: no per-block snow skirts, sparkles or individual litter.
         private void distant(PoseStack.Pose p, VertexConsumer v, Tile tile, WorldRender3D.Context ctx) {
-            if(!tile.water && (scene==Scene.JAPAN || scene==Scene.FIREFLIES)) return;
+            if(scene==Scene.MEADOW || !tile.water && (scene==Scene.JAPAN || scene==Scene.FIREFLIES)) return;
             boolean winter=scene==Scene.WINTER, snow=winter || scene==Scene.SNOW;
             for(Patch patch:tile.patches) {
                 Cell c=patch.first;
@@ -328,7 +334,7 @@ final class SeasonalGround {
                 if(c.tree && snow && c.top<ctx.camY())
                     run(p,v,x,(float)(c.top-ctx.camY())+.011f,z,length,depth,
                             scaleAlpha(0xffe6f3ff,winter?fraction(a.caps):.74f));
-                if(y>=0 || (!c.water && !c.solid)) continue;
+                if((y>=0 && scene!=Scene.FIELD) || (!c.water && !c.solid)) continue;
                 if(c.water) {
                     if(winter) run(p,v,x,y-.096f,z,length,depth,scaleAlpha(0xffa5ddff,fraction(a.ice)*.78f));
                     else if(scene==Scene.JAPAN || scene==Scene.FIREFLIES)
@@ -338,6 +344,8 @@ final class SeasonalGround {
                     float shadow=winter?.11f+.25f*fraction(a.lunar)+(c.tree?.52f*fraction(a.shade):0):.13f;
                     run(p,v,x,y+.009f+(winter?.26f*fraction(a.thickness):0),z,length,depth,
                             scaleAlpha(lerp(0xfff8fbff,0xff7694c4,shadow),winter?.97f:.8f));
+                } else if(c.grass && scene==Scene.FIELD) {
+                    run(p,v,x,y+.009f,z,length,depth,scaleAlpha(0xffdfae51,.76f*fraction(a.meadow)));
                 } else if(c.grass && (scene==Scene.AUTUMN || scene==Scene.HALLOWEEN)) {
                     boolean autumn=scene==Scene.AUTUMN;
                     run(p,v,x,y+.009f,z,length,depth,scaleAlpha(autumn?0xffd89834:0xff26132a,
@@ -368,8 +376,12 @@ final class SeasonalGround {
                     light(p,v,bx,top-.32f-seed*.6f,bz,a.bulb.get(),fade*(.78f+.21f*(float)Math.sin(t*2+c.seed)),.042f);
                 }
             }
-            if(y>=0 || (!c.solid && !c.water)) return;
+            if((y>=0 && scene!=Scene.FIELD) || (!c.solid && !c.water)) return;
             y+=c.water?-.096f:.009f;
+            if(scene==Scene.FIELD || scene==Scene.MEADOW) {
+                if(c.grass && (scene==Scene.FIELD || !c.tree)) pasture(p,v,c,x,y,z,fade);
+                return;
+            }
             float wave=(float)Math.sin(c.x*.52+c.z*.43+t*.41);
             if(c.water && (japan || scene==Scene.FIREFLIES)) {
                 tile(p,v,x,y,z,scaleAlpha(0xffd9dcff,fade*fraction(a.reflection)*(.15f+.13f*wave)));
@@ -408,6 +420,73 @@ final class SeasonalGround {
                 float dx=l*(float)Math.cos(k),dz=l*(float)Math.sin(k);
                 Draw3D.emitDoubleSidedQuad(p,v,bx-dx,by,bz-dz,col,bx+dz*.54f,by,bz-dx*.54f,col,
                         bx+dx,by,bz+dz,col,bx-dz*.54f,by,bz+dx*.54f,col);
+            }
+        }
+
+        // Ground decorations never place blocks or change collision. Geometry and
+        // seed positions are fixed in the world, so crossing a chunk cannot reshuffle flowers.
+        private void pasture(PoseStack.Pose p,VertexConsumer v,Cell c,float x,float y,float z,float fade) {
+            boolean wheat=scene==Scene.FIELD;
+            float amount=fraction(a.meadow);
+            if(wheat) tile(p,v,x,y,z,scaleAlpha(0xffdfae51,fade*.76f*amount));
+            float dist=x*x+y*y+z*z;
+            float near=Math.clamp((361-dist)/180,0,1);
+            if(near<=0 || amount<=0) return;
+            float breeze=(float)Math.sin(c.x*.71+c.z*.54+t*1.63)*fraction(a.wind);
+            float count=wheat?amount*(1+4*Math.clamp((166-dist)/128,0,1)):amount*.45f;
+            for(int i=0;i<5 && i<count;i++) {
+                int k=c.seed+i*251;
+                float age=Math.clamp((count-i-unit(k+42))*7,0,1)*near;
+                if(age<.02f) continue;
+                float bx=x+.06f+unit(k+17)*.88f, bz=z+.06f+unit(k+3)*.88f;
+                float height=(wheat?.62f:.42f)+unit(k+41)*.27f;
+                float tx=bx+.19f*breeze+.06f*(unit(k)-.5f),ty=y+height;
+                int base=scaleAlpha(wheat?0xff906126:0xff385824,fade*age);
+                int tip=scaleAlpha(wheat?0xffffe39b:0xffa1c25f,fade*age);
+                float r=wheat?.016f:.011f;
+                float dx=right.x*r,dz=right.z*r;
+                Draw3D.emitDoubleSidedQuad(p,v,bx-dx,y,bz-dz,base,bx+dx,y,bz+dz,base,
+                        tx+dx,ty,bz+dz,tip,tx-dx,ty,bz-dz,tip);
+                if(wheat) {
+                    int grain=scaleAlpha(lerp(0xffe6a544,0xffffeeaf,unit(k+19)),fade*age);
+                    float bend=.25f*breeze+(unit(k+7)-.5f)*.38f;
+                    sprite(p,v,tx,ty-.04f,bz,.034f,.147f,-bend,grain);
+                    if (dist<65) {
+                        // Alternating grains on the rachis. Only the nearest stalks need detail.
+                        float detail=Math.min(1,(65-dist)/22);
+                        for (int n=0;n<6;n++) {
+                            float side=(n%2==0?1:-1), offset=(n-2.5f)*.034f;
+                            float lx=offset*bend+side*.021f;
+                            int hue=lerp(grain,tip,.45f+.35f*side);
+                            sprite(p,v,tx+right.x*lx,ty-.046f+offset,bz+right.z*lx,.018f,.063f,
+                                    -bend-side*.42f,scaleAlpha(hue,detail));
+                        }
+                    }
+                } else {
+                    int petals=scaleAlpha(unit(k+9)<.19f?0xff99afff:0xfffff9e9,age*fade);
+                    for(int n=0;n<6;n++) {
+                        double angle=n*Math.PI/3+unit(k+82);
+                        float px=.072f*(float)Math.cos(angle),py=.072f*(float)Math.sin(angle);
+                        sprite(p,v,tx+right.x*px+up.x*py,ty+up.y*py,bz+right.z*px+up.z*py,
+                                .055f,.034f,angle,petals);
+                    }
+                    sprite(p,v,tx,ty,bz,.043f,.043f,.78,scaleAlpha(0xffffb935,age*fade));
+                    float side=unit(k+16)>.5f?1:-1;
+                    sprite(p,v,(tx+bx)*.5f+right.x*.059f*side,(ty+y)*.5f,bz+right.z*.059f*side,
+                            .094f,.028f,.6f*side,scaleAlpha(0xff79ad42,age*fade));
+                }
+            }
+        }
+
+        private void goldStar(PoseStack.Pose p,VertexConsumer v,float x,float y,float z,float size,double angle,float alpha) {
+            int color=scaleAlpha(0xffffe787,alpha);
+            Draw3D.emitAdditiveGlowDisc(p,v,x,y,z,right.x,right.y,right.z,up.x,up.y,up.z,
+                    size*2.9f,scaleAlpha(0xffffa127,alpha*.44f),0x00ff9227,10);
+            for(int i=0;i<5;i++) {
+                double a=angle+i*Math.PI*.4;
+                float dx=(float)Math.cos(a)*size,dy=(float)Math.sin(a)*size;
+                sprite(p,v,x+.46f*(right.x*dx+up.x*dy),y+.46f*(right.y*dx+up.y*dy),
+                        z+.46f*(right.z*dx+up.z*dy),size*.55f,size*.32f,a,color);
             }
         }
 

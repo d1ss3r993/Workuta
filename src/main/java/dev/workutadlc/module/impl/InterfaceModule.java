@@ -1696,7 +1696,7 @@ public final class InterfaceModule extends Module {
         float x=drag.resolveX("target_hud",w*scale,c.getLogicalWidth());
         float y=drag.resolveY("target_hud",h*scale,c.getLogicalHeight());
         drag.recordBounds("target_hud","Target HUD",x,y,w*scale,h*scale);
-        float cy=y+h/2;
+        float cy=y+h/2, avatarX=x+17, textX=x+36, healthX=x+w-17;
         c.pushTransform();
         c.scaleAround(x,y,scale,scale);
         c.scaleAround(x+w/2,cy,enter,enter);
@@ -1704,22 +1704,22 @@ public final class InterfaceModule extends Module {
         int ink=ColorUtil.scaleAlpha(s.onSurface(),alpha);
         int muted=ColorUtil.scaleAlpha(s.onSurfaceVariant(),alpha);
         String name=cachedTargetName.isBlank()?"WorkutaDLC":cachedTargetName;
-        c.drawBoldText(c.truncateText(name,77,9,true),x+7,y+6,9,
+        c.drawBoldText(c.truncateText(name,77,9,true),textX,y+6,9,
                 cachedTargetFriend&&!preview?ColorUtil.scaleAlpha(FriendManager.FRIEND_COLOR,alpha):ink);
         String dist=Math.round((preview&&target==null?3.2f:cachedTargetDist)*10)/10f+" m";
-        c.drawText(dist,x+7,y+20,7.3f,muted);
-        if(bonus>.05f) c.drawBoldText(c.truncateText("+"+formatAbsorptionHp(bonus),35,7,true),x+47,y+20,7,
+        c.drawText(dist,textX,y+20,7.3f,muted);
+        if(bonus>.05f) c.drawBoldText(c.truncateText("+"+formatAbsorptionHp(bonus),35,7,true),textX+40,y+20,7,
                 ColorUtil.scaleAlpha(M3ThemeManager.getInstance().isDarkMode()?GOLD_HEART_LIGHT:GOLD_HEART_OUTLINE,alpha));
-        PrismHud.gauge(c,x+99,cy,ratio,trail,bonus/Math.max(1,maxHp),hurt,alpha);
+        PrismHud.gauge(c,healthX,cy,ratio,trail,bonus/Math.max(1,maxHp),hurt,alpha);
         String number=formatAbsorptionHp(hp);
         float size=Math.min(8,8*16/Math.max(1,c.measureBoldText(number,8)));
-        c.drawCenteredText(number,x+99,cy,size,ink,true);
-        float side=23-2*hurt, left=x+w-17-side/2;
-        c.fillRoundedRect(x+w-30,cy-13,26,26,4,ColorUtil.scaleAlpha(s.onSurface(),.15f*alpha));
+        c.drawCenteredText(number,healthX,cy,size,ink,true);
+        float side=23-2*hurt, left=avatarX-side/2;
+        c.fillRoundedRect(avatarX-13,cy-13,26,26,4,ColorUtil.scaleAlpha(s.onSurface(),.15f*alpha));
         PlayerSkin skin=preview&&target==null&&mc!=null&&mc.player!=null?resolveAvatarSkin(mc,mc.player):cachedTargetSkin;
         if(skin!=null) c.drawPlayerHead(skin,left,cy-side/2,side,ColorUtil.scaleAlpha(ColorUtil.lerp(0xffffffff,0xffff8785,.72f*hurt),alpha));
         else if(!cachedTargetMobIcon.isEmpty()) c.drawItem(cachedTargetMobIcon,left,cy-side/2,side);
-        else c.drawCenteredText(name.substring(0,name.offsetByCodePoints(0,1)),x+w-17,cy,12,ink,true);
+        else c.drawCenteredText(name.substring(0,name.offsetByCodePoints(0,1)),avatarX,cy,12,ink,true);
         c.popTransform();
     }
 
