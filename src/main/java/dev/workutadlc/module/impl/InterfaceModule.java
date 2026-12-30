@@ -134,14 +134,14 @@ public final class InterfaceModule extends Module {
             "HUD Elements",
             "Select which HUD widgets appear on screen",
             List.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Keybinds HUD", "Armor HUD", "Keystrokes", "Media Player"),
-            Set.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Armor HUD", "Media Player")
+            Set.of("Watermark", "ArrayList", "Target HUD", "Potion HUD", "Keybinds HUD", "Armor HUD", "Keystrokes", "Media Player")
     ));
     private final ModeSetting armorLayout = addSetting(new ModeSetting(
             "Armor Layout", "Arrange armor and totems in a row or column",
             List.of("Horizontal", "Vertical"), "Horizontal"
     ), () -> hudElements.isSelected("Armor HUD"));
     private final BooleanSetting customHotbar = addSetting(new BooleanSetting(
-            "Custom Hotbar", "Use themed slots and a sliding selection", true
+            "Custom Hotbar", "Use themed slots, smooth selection and rounded hearts", true
     ));
     public boolean usesCustomHotbar() { return isEnabled() && customHotbar.get(); }
 
@@ -187,10 +187,10 @@ public final class InterfaceModule extends Module {
     private record ArrayRow(Module module, String name, String keyTag, float nameW, float keyTagW, float pillW, float anim) {
     }
 
-    private record PotionRow(Holder<MobEffect> effect, String name, String duration, float durW, MobEffectCategory cat, boolean expiring, int effectColor) {
+    private record PotionRow(Holder<MobEffect> effect, String name, String duration, float durW, boolean expiring) {
     }
 
-    private record BindRow(String name, String key, float keyW, BindMode mode) {
+    private record BindRow(String id, String name, String key, float keyW, BindMode mode) {
     }
 
     private final List<Module> arrayListBuf = new ArrayList<>(32);
@@ -213,7 +213,6 @@ public final class InterfaceModule extends Module {
     private final SpringAnimation watermarkFpsAnim = new SpringAnimation(144.0f, SpringAnimation.EFFECTS_DEFAULT);
     private final SpringAnimation coordsVisAnim = new SpringAnimation(1.0f, SpringAnimation.SPATIAL_FAST);
     private final SpringAnimation potionVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
-    private final SpringAnimation potionHeightAnim = new SpringAnimation(48.0f, SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation potionWidthAnim = new SpringAnimation(96.0f, SpringAnimation.SPATIAL_DEFAULT);
     private final HudRows<PotionRow,Holder<MobEffect>> posRows = new HudRows<>(PotionRow::effect);
     private final HudRows<PotionRow,Holder<MobEffect>> negRows = new HudRows<>(PotionRow::effect);
@@ -221,9 +220,8 @@ public final class InterfaceModule extends Module {
     private float effectsDpi;
     private int effectCount;
     private final SpringAnimation keybindsVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
-    private final SpringAnimation keybindsHeightAnim = new SpringAnimation(40.0f, SpringAnimation.SPATIAL_DEFAULT);
     private final SpringAnimation keybindsWidthAnim = new SpringAnimation(96.0f, SpringAnimation.SPATIAL_DEFAULT);
-    private final HudRows<BindRow,String> bindRows = new HudRows<>(BindRow::name);
+    private final HudRows<BindRow,String> bindRows = new HudRows<>(BindRow::id);
     private record BindLabel(Bind bind, float dpi, BindRow row) {}
     private final Map<Module,BindLabel> bindLabels = new java.util.IdentityHashMap<>();
     private final SpringAnimation armorVisAnim = new SpringAnimation(0.0f, SpringAnimation.SPATIAL_FAST);
@@ -1682,8 +1680,8 @@ public final class InterfaceModule extends Module {
         float textSize = compact ? 6.8f : 7.3f;
         float durSize = compact ? 6.0f : 6.4f;
         float iconSize = compact ? 9.5f : 11.0f;
-        float rowH = compact ? 14 : 16;
-        float headerH = compact ? 16 : 19;
+        float rowH = compact ? 17 : 19;
+        float headerH = 14;
 
         int effects = mc != null && mc.player != null ? mc.player.getActiveEffects().size() : 0;
         if (effectsDirty || effectsPreview != preview || effectsDpi != ctx.getPhysicalPixelsPerDp() || effectCount != effects) {
@@ -1707,8 +1705,7 @@ public final class InterfaceModule extends Module {
                     float durW = ctx.measureBoldText(dur, durSize) + 7.0f;
                     boolean exp = !inst.isInfiniteDuration() && inst.getDuration() > 0 && inst.getDuration() <= 200;
                     MobEffectCategory cat = holder.value().getCategory();
-                    int effCol = 0xFF000000 | holder.value().getColor();
-                    PotionRow row = new PotionRow(holder, fullName, dur, durW, cat, exp, effCol);
+                    PotionRow row = new PotionRow(holder, fullName, dur, durW, exp);
                     if (cat == MobEffectCategory.HARMFUL) {
                         liveNegScratch.add(row);
                     } else {
@@ -1717,9 +1714,9 @@ public final class InterfaceModule extends Module {
                 }
             }
             if (livePosScratch.isEmpty() && liveNegScratch.isEmpty() && preview) {
-                livePosScratch.add(new PotionRow(MobEffects.SPEED, "Speed II", "1:45", ctx.measureBoldText("1:45", durSize) + 7.0f, MobEffectCategory.BENEFICIAL, false, 0xFF33EBFF));
-                livePosScratch.add(new PotionRow(MobEffects.STRENGTH, "Strength II", "0:08", ctx.measureBoldText("0:08", durSize) + 7.0f, MobEffectCategory.BENEFICIAL, true, 0xFFFFC700));
-                liveNegScratch.add(new PotionRow(MobEffects.POISON, "Poison I", "0:12", ctx.measureBoldText("0:12", durSize) + 7.0f, MobEffectCategory.HARMFUL, true, 0xFF87A363));
+                livePosScratch.add(new PotionRow(MobEffects.SPEED, PulseLocalization.ui("Скорость II", "Speed II"), "1:45", ctx.measureBoldText("1:45", durSize) + 7.0f, false));
+                livePosScratch.add(new PotionRow(MobEffects.STRENGTH, PulseLocalization.ui("Сила II", "Strength II"), "0:08", ctx.measureBoldText("0:08", durSize) + 7.0f, true));
+                liveNegScratch.add(new PotionRow(MobEffects.POISON, PulseLocalization.ui("Отравление I", "Poison I"), "0:12", ctx.measureBoldText("0:12", durSize) + 7.0f, true));
             }
         }
 
@@ -1736,210 +1733,82 @@ public final class InterfaceModule extends Module {
             return;
         }
         float alpha = Math.min(1,vis)*modAlpha;
-        float negativeAlpha = alpha * negRows.sectionVisibility();
-        float negHeaderH = negRows.sectionVisibility() * (compact ? 11f : 12f);
-        float sectionGap = 2.5f*posRows.sectionVisibility()*negRows.sectionVisibility();
-        String negativeLabel = PulseLocalization.ui("Вредные", "Negative");
-        float pad = compact ? 5.0f : 6.0f;
-
-        float maxW = ctx.measureText(PulseLocalization.ui("Эффекты", "Effects"), 8.5f) + 36;
-        if (!negRows.isEmpty()) {
-            maxW = Math.max(maxW, ctx.measureBoldText(negativeLabel, 6.2f) + 24.0f);
-        }
-        for (int i = 0; i < posRows.size(); i++) {
-            PotionRow r = posRows.get(i);
-            float w = iconSize + 7.0f + ctx.measureText(r.name(), textSize) + 8.0f + r.durW() + 1.0f;
-            maxW = Math.max(maxW, w);
-        }
-        for (int i = 0; i < negRows.size(); i++) {
-            PotionRow r = negRows.get(i);
-            float w = iconSize + 7.0f + ctx.measureBoldText(r.name(), textSize) + 8.0f + r.durW() + 1.0f;
-            maxW = Math.max(maxW, w);
-        }
-
-        float targetCardW = Math.min(168.0f, maxW + pad * 2.0f);
-        float targetCardH = pad + headerH + 3.5f
-                + posRows.extent() * rowH + sectionGap + negHeaderH + negRows.extent() * rowH
-                + pad;
-        potionWidthAnim.setTarget(targetCardW);
-        potionHeightAnim.setTarget(targetCardH);
-        float cardW = preview ? targetCardW : Math.max(54.0f, potionWidthAnim.update(dt));
-        float cardH = preview ? targetCardH : Math.max(24.0f, potionHeightAnim.update(dt));
-
+        float width = Math.max(100, Math.max(effectWidth(ctx, posRows, textSize, iconSize),
+                effectWidth(ctx, negRows, textSize, iconSize)));
+        potionWidthAnim.setTarget(Math.min(168, width));
+        width = preview ? potionWidthAnim.getTarget() : Mth.clamp(potionWidthAnim.update(dt), 90, 168);
+        float gap = 3 * posRows.sectionVisibility() * negRows.sectionVisibility();
+        float posH = headerH * posRows.sectionVisibility() + posRows.extent() * rowH;
+        float height = Math.max(1, posH + gap + headerH * negRows.sectionVisibility() + negRows.extent() * rowH);
         HudDragManager drag = HudDragManager.getInstance();
-        float x = drag.resolveX("potion_hud", targetCardW * sc, ctx.getLogicalWidth());
-        float y = drag.resolveY("potion_hud", targetCardH * sc, ctx.getLogicalHeight());
-        drag.recordBounds("potion_hud", "Potion HUD", x, y, cardW * sc, cardH * sc);
-
+        float x = drag.resolveX("potion_hud", width * sc, ctx.getLogicalWidth());
+        float y = drag.resolveY("potion_hud", height * sc, ctx.getLogicalHeight());
+        drag.recordBounds("potion_hud", "Potion HUD", x, y, width * sc, height * sc);
         ctx.pushTransform();
         ctx.scaleAround(x, y, sc, sc);
-        applyWindowEnterTransform(ctx, x, y, cardW, cardH, vis);
-        boolean clipBox = cardH < targetCardH - 0.5f || cardW < targetCardW - 0.5f;
-        if (clipBox) {
-            ctx.pushScissor(x - 1.0f, y - 1.0f, cardW + 2.0f, cardH + 2.0f);
-        }
-
-        M3ThemeManager theme = M3ThemeManager.getInstance();
-        boolean dark = theme.isDarkMode();
-        float hudAlpha = theme.getEffectiveHudAlpha();
-        int negAccent = dark ? 0xFFEF4444 : 0xFFDC2626;
-        int negText = dark ? 0xFFFF7878 : 0xFFB91C1C;
-        int negBg = dark ? 0xFF5A1616 : 0xFFFEE2E2;
-
-        double nowSec = System.currentTimeMillis() * 0.0055;
-        float expPulse = 0.65f + 0.35f * (float) Math.sin(nowSec * 1.4);
-
-        float radius = compact ? 5.0f : 7.0f;
-        float curY = y + pad;
-        float headerCy = curY + headerH * 0.5f;
-        String countBadge = String.valueOf(posRows.count() + negRows.count());
-        float cbW = Math.max(12.0f, ctx.measureBoldText(countBadge, 6.2f) + 6.0f);
-        boolean onlyNeg = posRows.isEmpty() && !negRows.isEmpty();
-        float posY = y + pad + headerH + 3.5f;
-        float negY = posY + posRows.extent()*rowH + sectionGap + negHeaderH;
-
-        ctx.beginSdfBatch();
-        ctx.drawElevationShadow(x, y, cardW, cardH, radius, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha));
-        hudSurface(ctx, scheme, x, y, cardW, cardH, radius, hudAlpha, alpha);
-        ctx.fillPill(x+pad+16,headerCy-5,1,10,ColorUtil.scaleAlpha(scheme.onSurface(),.23f*alpha));
-        ctx.fillRoundedRect(x+pad-2,headerCy-7,14,14,5,ColorUtil.scaleAlpha(scheme.primary(),alpha));
-        int effectInk = ColorUtil.scaleAlpha(scheme.onPrimary(), alpha);
-        ctx.strokeCircle(x + pad + 5, headerCy, 4, 1, effectInk);
-        ctx.fillRect(x + pad + 4.5f, headerCy - 2.5f, 1, 3, effectInk);
-        ctx.fillRect(x + pad + 5, headerCy, 2, 1, effectInk);
-        ctx.fillPill(x + cardW - pad - cbW, headerCy - 5.0f, cbW, 10.0f,
-                ColorUtil.scaleAlpha(onlyNeg ? negBg : scheme.primaryContainer(), alpha));
-        curY += headerH + 1.5f;
-        ctx.fillPill(x + pad, curY, cardW - pad * 2.0f, 0.8f, ColorUtil.scaleAlpha(scheme.outlineVariant(), 0.45f * alpha));
-        curY += 2.0f;
-
-        for (int i = 0; i < posRows.size(); i++) {
-            PotionRow r = posRows.get(i);
-            curY = posY + posRows.y(i)*rowH;
-            float ra = alpha * posRows.alpha(i);
-            float cy = curY + rowH * 0.5f;
-            int effTint = ColorUtil.lerp(r.effectColor(), scheme.primary(), 0.35f);
-            ctx.fillPill(x + pad + (1.0f - posRows.alpha(i)) * -7.0f, curY + 2.2f, 1.5f, rowH - 4.4f, ColorUtil.scaleAlpha(effTint, 0.90f * ra));
-            float durW = r.durW();
-            int durBg = r.expiring()
-                    ? ColorUtil.lerp(scheme.tertiaryContainer(), scheme.errorContainer(), expPulse * 0.55f)
-                    : scheme.surfaceContainerHighest();
-            float dx = x + cardW - pad - durW - (1.0f - posRows.alpha(i)) * 7.0f;
-            ctx.fillRoundedRect(dx, cy - 5.0f, durW, 10.0f, 3, ColorUtil.scaleAlpha(durBg, ra));
-        }
-
-        if (!negRows.isEmpty()) {
-            curY = negY - negHeaderH - sectionGap;
-            if (!posRows.isEmpty()) {
-                curY += sectionGap * .4f;
-                ctx.fillPill(x + pad, curY, cardW - pad * 2.0f, 0.7f, ColorUtil.scaleAlpha(negAccent, 0.42f * alpha));
-                curY += sectionGap * .6f;
-            }
-            float negHeaderCy = negY - negHeaderH * 0.5f;
-            ctx.fillCircle(x + pad + 2.2f, negHeaderCy, 1.8f, ColorUtil.scaleAlpha(negAccent, expPulse * negativeAlpha));
-            String negCount = String.valueOf(negRows.count());
-            float ncbW = Math.max(11.0f, ctx.measureBoldText(negCount, 5.7f) + 5.5f);
-            ctx.fillPill(x + cardW - pad - ncbW, negHeaderCy - 4.2f, ncbW, 8.4f, ColorUtil.scaleAlpha(negBg, 0.90f * negativeAlpha));
-
-            for (int i = 0; i < negRows.size(); i++) {
-                PotionRow r = negRows.get(i);
-                curY = negY + negRows.y(i)*rowH;
-                float ra = alpha * negRows.alpha(i);
-                float cy = curY + rowH * 0.5f;
-                ctx.fillRoundedRect(x + pad, curY + 0.8f, cardW - pad * 2.0f, rowH - 1.6f, 5.5f,
-                        ColorUtil.scaleAlpha(negBg, 0.34f * ra));
-                ctx.fillPill(x + pad + 1.0f, curY + 2.2f, 1.5f, rowH - 4.4f, ColorUtil.scaleAlpha(negAccent, 0.92f * ra));
-                float durW = r.durW();
-                float dx = x + cardW - pad - durW - (1.0f - negRows.alpha(i)) * 7.0f;
-                ctx.fillRoundedRect(dx, cy - 5.0f, durW, 10.0f, 3, ColorUtil.scaleAlpha(negBg, 0.92f * ra));
-            }
-        }
-        ctx.endSdfBatch();
-
-        // Draw vanilla MobEffect sprite icons cleanly outside SDF/text batches
-        float iconX = x + pad + 3.0f;
-        for (int i = 0; i < posRows.size(); i++) {
-            PotionRow r = posRows.get(i);
-            curY = posY + posRows.y(i)*rowH;
-            float ra = alpha * posRows.alpha(i);
-            float slide = (1.0f - posRows.alpha(i)) * -7.0f;
-            float cy = curY + rowH * 0.5f;
-            ctx.drawMobEffectIcon(r.effect(), iconX + slide, cy - iconSize * 0.5f, iconSize, ColorUtil.scaleAlpha(0xFFFFFFFF, ra));
-        }
-        if (!negRows.isEmpty()) {
-            for (int i = 0; i < negRows.size(); i++) {
-                PotionRow r = negRows.get(i);
-                curY = negY + negRows.y(i)*rowH;
-                float ra = alpha * negRows.alpha(i);
-                float slide = (1.0f - negRows.alpha(i)) * -7.0f;
-                float cy = curY + rowH * 0.5f;
-                ctx.drawMobEffectIcon(r.effect(), iconX + slide, cy - iconSize * 0.5f, iconSize, ColorUtil.scaleAlpha(0xFFFFFFFF, ra));
-            }
-        }
-
-        // Batch bold text separately from regular text -> 2 atlas flushes total instead of 2*N!
-        ctx.beginTextBatch();
-        ctx.drawText(PulseLocalization.ui("Эффекты", "Effects"), x + pad + 21, headerCy - ctx.lineHeight(8.5f) / 2, 8.5f,
-                ColorUtil.scaleAlpha(onlyNeg ? negAccent : scheme.primary(), alpha));
-        ctx.drawCenteredText(countBadge, x + cardW - pad - cbW * 0.5f, headerCy, 6.2f,
-                ColorUtil.scaleAlpha(onlyNeg ? negText : scheme.onPrimaryContainer(), alpha), true);
-
-        float rowTextH = ctx.lineHeight(textSize);
-        float textStartX = iconX + iconSize + 3.5f;
-        for (int i = 0; i < posRows.size(); i++) {
-            PotionRow r = posRows.get(i);
-            curY = posY + posRows.y(i)*rowH;
-            float ra = alpha * posRows.alpha(i);
-            float durW = r.durW();
-            int durFg = r.expiring() ? scheme.onTertiaryContainer() : scheme.onSurfaceVariant();
-            float dx = x + cardW - pad - durW - (1.0f - posRows.alpha(i)) * 7.0f;
-            ctx.drawCenteredText(r.duration(), dx + durW * 0.5f, curY + rowH * 0.5f, durSize, ColorUtil.scaleAlpha(durFg, ra), true);
-        }
-        if (!negRows.isEmpty()) {
-            float negHeaderCy = negY - negHeaderH * 0.5f;
-            ctx.drawBoldText(negativeLabel, x + pad + 7.0f, negHeaderCy - ctx.lineHeight(6.1f) * 0.5f, 6.1f,
-                    ColorUtil.scaleAlpha(negAccent, negativeAlpha));
-            String negCount = String.valueOf(negRows.count());
-            float ncbW = Math.max(11.0f, ctx.measureBoldText(negCount, 5.7f) + 5.5f);
-            ctx.drawCenteredText(negCount, x + cardW - pad - ncbW * 0.5f, negHeaderCy, 5.7f,
-                    ColorUtil.scaleAlpha(negText, negativeAlpha), true);
-            for (int i = 0; i < negRows.size(); i++) {
-                PotionRow r = negRows.get(i);
-                curY = negY + negRows.y(i)*rowH;
-                float ra = alpha * negRows.alpha(i);
-                float slide = (1.0f - negRows.alpha(i)) * -7.0f;
-                float cy = curY + rowH * 0.5f;
-                float durW = r.durW();
-                float nameMaxW = (x + cardW - pad - durW - 4.0f) - textStartX;
-                String title = ctx.truncateText(r.name(), Math.max(20.0f, nameMaxW), textSize, true);
-                ctx.drawBoldText(title, textStartX + slide, cy - rowTextH * 0.5f, textSize,
-                        ColorUtil.scaleAlpha(negText, ra));
-                float dx = x + cardW - pad - durW - (1.0f - negRows.alpha(i)) * 7.0f;
-                ctx.drawCenteredText(r.duration(), dx + durW * 0.5f, cy, durSize,
-                        ColorUtil.scaleAlpha(negText, ra), true);
-            }
-        }
-        for (int i = 0; i < posRows.size(); i++) {
-            PotionRow r = posRows.get(i);
-            curY = posY + posRows.y(i)*rowH;
-            float ra = alpha * posRows.alpha(i);
-            float slide = (1.0f - posRows.alpha(i)) * -7.0f;
-            float cy = curY + rowH * 0.5f;
-            float nameMaxW = (x + cardW - pad - r.durW() - 4.0f) - textStartX;
-            String title = ctx.truncateText(r.name(), Math.max(20.0f, nameMaxW), textSize, false);
-            ctx.drawText(title, textStartX + slide, cy - rowTextH * 0.5f, textSize,
-                    ColorUtil.scaleAlpha(scheme.onSurface(), ra));
-        }
-        ctx.endTextBatch();
-        if (clipBox) {
-            ctx.popScissor();
-        }
+        applyWindowEnterTransform(ctx, x, y, width, height, vis);
+        drawEffectGroup(ctx, scheme, posRows, false, x, y, width, rowH, headerH, textSize, durSize, iconSize, alpha);
+        drawEffectGroup(ctx, scheme, negRows, true, x, y + posH + gap, width, rowH, headerH, textSize, durSize, iconSize, alpha);
         ctx.popTransform();
     }
 
+    private static float effectWidth(PulseDrawContext ctx, HudRows<PotionRow, Holder<MobEffect>> rows,
+                                     float size, float icon) {
+        float width = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            PotionRow row = rows.get(i);
+            width = Math.max(width, ctx.measureText(row.name(), size) + icon + row.durW() + 18);
+        }
+        return width;
+    }
+
+    private static void drawEffectGroup(PulseDrawContext ctx, M3ColorScheme scheme,
+            HudRows<PotionRow, Holder<MobEffect>> rows, boolean negative, float x, float y, float width,
+            float rowH, float headerH, float textSize, float durSize, float icon, float alpha) {
+        if (rows.isEmpty()) return;
+        var theme = M3ThemeManager.getInstance();
+        int stripe = negative ? 0xFFFF8799 : 0xFF96E7CC;
+        int timer = theme.isDarkMode() ? 0xFFFFBD91 : 0xFF9B3400;
+        float labelAlpha = alpha * rows.sectionVisibility();
+        String label = negative ? PulseLocalization.ui("Негативные", "Negative")
+                : PulseLocalization.ui("Положительные", "Positive");
+        String count = Integer.toString(rows.count());
+        float ty = y + 1;
+        int shadow = ColorUtil.scaleAlpha(0xFF11101F, labelAlpha * .85f);
+        float right = x + width - 4 - ctx.measureBoldText(count, 6.7f);
+        ctx.beginTextBatch();
+        ctx.drawBoldText(label, x+4, ty+1, 6.7f, shadow);
+        ctx.drawBoldText(count, right, ty+1, 6.7f, shadow);
+        ctx.drawBoldText(label, x+4, ty, 6.7f, ColorUtil.scaleAlpha(0xFFFFFFFF, labelAlpha));
+        ctx.drawBoldText(count, right, ty, 6.7f, ColorUtil.scaleAlpha(stripe, labelAlpha));
+        ctx.endTextBatch();
+        float start = y + headerH * rows.sectionVisibility();
+        float h = rowH - 3;
+        for (int i = 0; i < rows.size(); i++) {
+            PotionRow row = rows.get(i);
+            float t = Mth.clamp(rows.alpha(i), 0, 1);
+            float a = t * alpha;
+            if (a < .01f) continue;
+            float left = x - (1-t)*6;
+            float top = start + rows.y(i)*rowH;
+            float cy = top + h/2;
+            ctx.beginSdfBatch();
+            hudSurface(ctx, scheme, left, top, width, h, 3, theme.getEffectiveHudAlpha(), a);
+            ctx.fillPill(left+.4f, top+2, 1.6f, h-4, ColorUtil.scaleAlpha(stripe, a));
+            ctx.endSdfBatch();
+            ctx.drawMobEffectIcon(row.effect(), left+5, cy-icon/2, icon, ColorUtil.scaleAlpha(0xFFFFFFFF, a));
+            float tx = left+8+icon;
+            float dx = left + width - row.durW() - 2;
+            String title = ctx.truncateText(row.name(), dx-tx-2, textSize, false);
+            ctx.drawText(title, tx, cy-ctx.lineHeight(textSize)/2, textSize, ColorUtil.scaleAlpha(scheme.onSurface(), a));
+            ctx.drawCenteredText(row.duration(), dx+row.durW()/2, cy, durSize,
+                    ColorUtil.scaleAlpha(row.expiring() ? timer : scheme.onSurface(), a), true);
+        }
+    }
+
     private void renderKeybindsHud(PulseDrawContext ctx, M3ColorScheme scheme, float sc, float dt, float modAlpha, boolean preview) {
-        float textSize = 7.3f;
-        float keySize = 6.3f;
+        float textSize = 6.6f;
+        float keySize = 6.2f;
         liveBindRowsScratch.clear();
         for (Module m : ModuleManager.getInstance().getModules()) {
             if (m != this && m.getBind().isBound() && m.isEnabled()) {
@@ -1948,15 +1817,15 @@ public final class InterfaceModule extends Module {
                     String keyName = m.getBind().getKeyDisplayName();
                     float keyW = ctx.measureBoldText(keyName, keySize) + 7;
                     label = new BindLabel(m.getBind(),ctx.getPhysicalPixelsPerDp(),
-                            new BindRow(m.getName(), keyName, keyW, m.getBind().mode()));
+                            new BindRow(m.getId(), m.getName(), keyName, keyW, m.getBind().mode()));
                     bindLabels.put(m,label);
                 }
                 liveBindRowsScratch.add(label.row());
             }
         }
         if (liveBindRowsScratch.isEmpty() && preview) {
-            liveBindRowsScratch.add(new BindRow("TriggerBot", "R", ctx.measureBoldText("R", keySize) + 7.0f, BindMode.HOLD));
-            liveBindRowsScratch.add(new BindRow("AirStuck", "G", ctx.measureBoldText("G", keySize) + 7.0f, BindMode.TOGGLE));
+            liveBindRowsScratch.add(new BindRow("trigger_bot", "TriggerBot", "R", ctx.measureBoldText("R", keySize) + 7.0f, BindMode.HOLD));
+            liveBindRowsScratch.add(new BindRow("air_stuck", "AirStuck", "G", ctx.measureBoldText("G", keySize) + 7.0f, BindMode.TOGGLE));
         }
         boolean hasLive = !liveBindRowsScratch.isEmpty();
         var rows = bindRows;
@@ -1969,82 +1838,44 @@ public final class InterfaceModule extends Module {
         }
 
         float alpha = Math.min(1,vis)*modAlpha;
-        float pad = 6, rowH = 14, headerH = 23;
-        String title = PulseLocalization.ui("Клавиши", "Keybinds");
-        String count = Integer.toString(rows.count());
-        float countW = ctx.measureText(count, 7);
-        float maxW = ctx.measureBoldText(title, 8.2f) + 29 + countW;
-        for (int n=0; n<rows.size(); n++) {
-            BindRow row = rows.get(n);
-            maxW = Math.max(maxW, ctx.measureText(row.name(), textSize) + 6 + Math.max(12, row.keyW()));
+        float rowH = 16, h = 13;
+        float maxW = 81;
+        for (int i = 0; i < rows.size(); i++) {
+            BindRow row = rows.get(i);
+            maxW = Math.max(maxW, ctx.measureBoldText(row.name(), textSize) + row.keyW() + 23);
         }
-        float targetCardW = Mth.clamp(maxW + pad * 2, 74, 124);
-        float targetCardH = headerH + 5 + rows.extent() * rowH;
-        keybindsWidthAnim.setTarget(targetCardW);
-        keybindsHeightAnim.setTarget(targetCardH);
-        float cardW = preview ? targetCardW : Math.max(54.0f, keybindsWidthAnim.update(dt));
-        float cardH = preview ? targetCardH : Math.max(24.0f, keybindsHeightAnim.update(dt));
-
+        keybindsWidthAnim.setTarget(Math.min(132, maxW));
+        float width = preview ? keybindsWidthAnim.getTarget() : Mth.clamp(keybindsWidthAnim.update(dt), 81, 132);
+        float height = Math.max(1, rows.extent()*rowH - 3);
         HudDragManager drag = HudDragManager.getInstance();
-        float x = drag.resolveX("keybinds_hud", targetCardW * sc, ctx.getLogicalWidth());
-        float y = drag.resolveY("keybinds_hud", targetCardH * sc, ctx.getLogicalHeight());
-        drag.recordBounds("keybinds_hud", "Keybinds HUD", x, y, cardW * sc, cardH * sc);
-
+        float x = drag.resolveX("keybinds_hud", width * sc, ctx.getLogicalWidth());
+        float y = drag.resolveY("keybinds_hud", height * sc, ctx.getLogicalHeight());
+        drag.recordBounds("keybinds_hud", "Keybinds HUD", x, y, width * sc, height * sc);
         ctx.pushTransform();
         ctx.scaleAround(x, y, sc, sc);
-        applyWindowEnterTransform(ctx, x, y, cardW, cardH, vis);
-        boolean clipBox = cardH < targetCardH - 0.5f || cardW < targetCardW - 0.5f;
-        if (clipBox) {
-            ctx.pushScissor(x - 1.0f, y - 1.0f, cardW + 2.0f, cardH + 2.0f);
-        }
-
-        float hCy = y + headerH / 2;
-        float right = x + cardW - pad;
-        int accent = ColorUtil.scaleAlpha(scheme.primary(), alpha);
-        ctx.beginSdfBatch();
-        ctx.drawElevationShadow(x, y, cardW, cardH, 6, 1, ColorUtil.scaleAlpha(scheme.shadow(), .65f * alpha));
-        hudSurface(ctx, scheme, x, y, cardW, cardH, 6, M3ThemeManager.getInstance().getEffectiveHudAlpha(), alpha);
-        ctx.fillPill(x+pad+15,hCy-5,1,10,ColorUtil.scaleAlpha(scheme.onSurface(),.23f*alpha));
-        ctx.fillRoundedRect(x+pad-2,hCy-6.5f,13,13,4,accent);
-        accent = ColorUtil.scaleAlpha(scheme.onPrimary(),alpha);
-        ctx.strokeRoundedRect(x + pad, hCy - 3, 9, 6, 1.5f, .8f, accent);
-        for (int k = 0; k < 3; k++) ctx.fillCircle(x + pad + 2.5f + k * 2, hCy - .8f, .55f, accent);
-        ctx.fillRect(x + pad + 2.5f, hCy + 1, 4, .75f, accent);
-        accent = ColorUtil.scaleAlpha(scheme.primary(),alpha);
-        ctx.fillRect(x + pad, y + headerH, cardW - pad * 2, .6f,
-                ColorUtil.scaleAlpha(scheme.outlineVariant(), .42f * alpha));
+        applyWindowEnterTransform(ctx, x, y, width, height, vis);
+        float opacity = M3ThemeManager.getInstance().getEffectiveHudAlpha();
         for (int i = 0; i < rows.size(); i++) {
             BindRow row = rows.get(i);
-            float cy = y + headerH + 2 + (rows.y(i) + .5f) * rowH;
-            float keyW = Mth.clamp(row.keyW(), 12, cardW - 40);
-            int tint = row.mode() == BindMode.HOLD ? scheme.tertiary() : scheme.primary();
-            ctx.fillRoundedRect(right - keyW, cy - 4.6f, keyW, 9.2f, 2.5f,
-                    ColorUtil.scaleAlpha(tint, .14f * alpha * rows.alpha(i)));
-            if (row.mode() == BindMode.HOLD) {
-                ctx.fillRect(right - keyW + 2, cy + 3.8f, keyW - 4, .65f,
-                        ColorUtil.scaleAlpha(tint, .8f * alpha * rows.alpha(i)));
-            }
-        }
-        ctx.endSdfBatch();
-        ctx.beginTextBatch();
-        ctx.drawBoldText(title, x + pad + 21, hCy - ctx.lineHeight(8.2f) / 2, 8.2f,
-                ColorUtil.scaleAlpha(scheme.onSurface(), alpha));
-        ctx.drawText(count, right - countW, hCy - ctx.lineHeight(7) / 2, 7, accent);
-        for (int i = 0; i < rows.size(); i++) {
-            BindRow row = rows.get(i);
-            float cy = y + headerH + 2 + (rows.y(i) + .5f) * rowH;
-            float keyW = Mth.clamp(row.keyW(), 12, cardW - 40);
-            float ra = alpha * rows.alpha(i);
-            String name = ctx.truncateText(row.name(), cardW - 2 * pad - keyW - 6, textSize, false);
-            ctx.drawText(name, x + pad - (1 - rows.alpha(i)) * 3, cy - ctx.lineHeight(textSize) / 2, textSize,
-                    ColorUtil.scaleAlpha(scheme.onSurface(), ra));
-            String key = ctx.truncateText(row.key(), keyW - 4, keySize, true);
-            ctx.drawCenteredText(key, right - keyW / 2, cy, keySize,
-                    ColorUtil.scaleAlpha(row.mode() == BindMode.HOLD ? scheme.tertiary() : scheme.primary(), ra), true);
-        }
-        ctx.endTextBatch();
-        if (clipBox) {
-            ctx.popScissor();
+            float t = Mth.clamp(rows.alpha(i), 0, 1);
+            float a = alpha * t;
+            if (a < .01f) continue;
+            float left = x + 8 * (1-t);
+            float top = y + rows.y(i)*rowH;
+            float cy = top + h/2;
+            int tint = ColorUtil.scaleAlpha(row.mode() == BindMode.HOLD ? scheme.tertiary() : scheme.primary(), a);
+            ctx.beginSdfBatch();
+            hudSurface(ctx, scheme, left, top, width, h, 3, opacity, a);
+            ctx.fillPill(left+.4f, top+2, 1.6f, h-4, tint);
+            ctx.endSdfBatch();
+            ModuleIcons.draw(ctx, row.id(), left+9, cy, 8, tint);
+            float keyW = Math.min(width*.44f, row.keyW());
+            String key = ctx.truncateText(row.key(), keyW, keySize, true);
+            String name = ctx.truncateText(row.name(), width-keyW-21, textSize, true);
+            ctx.beginTextBatch();
+            ctx.drawBoldText(name, left+16, cy-ctx.lineHeight(textSize)/2, textSize, ColorUtil.scaleAlpha(scheme.onSurface(), a));
+            ctx.drawBoldText(key, left+width-5-ctx.measureBoldText(key, keySize), cy-ctx.lineHeight(keySize)/2, keySize, tint);
+            ctx.endTextBatch();
         }
         ctx.popTransform();
     }
@@ -2249,7 +2080,7 @@ public final class InterfaceModule extends Module {
         float gap = 2.5f;
         float totalW = keySize * 3.0f + gap * 2.0f;
         float mouseH = showMouse ? (16.5f + gap) : 0.0f;
-        float targetH = keySize * 2.0f + gap + mouseH + 11.5f;
+        float targetH = keySize * 2.0f + gap * 2 + mouseH + 13;
         keystrokesHeightAnim.setTarget(targetH);
         float totalH = preview ? targetH : Math.max(36.0f, keystrokesHeightAnim.update(dt));
 
@@ -2293,10 +2124,10 @@ public final class InterfaceModule extends Module {
             drawKeycap(ctx, scheme, x + halfW + gap, curY, halfW, 16.5f, "RMB", smoothRCps + " CPS", rP, alpha);
             curY += 16.5f + gap;
         }
-        drawKeycap(ctx, scheme, x, curY, totalW, 11.5f, "SPACE", null, spP, alpha);
+        drawKeycap(ctx, scheme, x, curY, totalW, 13, "SPACE", null, spP, alpha);
         // Subtle M3 primary accent bar at the bottom of SPACE
         float spAccentW = (totalW * 0.44f) * (0.85f + 0.15f * spP);
-        ctx.fillPill(x + (totalW - spAccentW) * 0.5f, curY + 8.6f + 0.65f * spP, spAccentW, 1.3f,
+        ctx.fillPill(x + (totalW - spAccentW) * 0.5f, curY + 10.5f + 0.65f * spP, spAccentW, 1.3f,
                 ColorUtil.scaleAlpha(ColorUtil.lerp(scheme.outline(), scheme.primary(), 0.45f + 0.55f * spP), alpha));
 
         if (clipH) {
@@ -2314,8 +2145,9 @@ public final class InterfaceModule extends Module {
         float scale = 1.0f - 0.06f * p;
         float sinkY = 0.65f * p;
         float rad = Math.min(4.0f, h * 0.30f);
-        int bg = ColorUtil.lerp(scheme.surfaceContainerLow(), scheme.primary(), p);
-        int fg = ColorUtil.lerp(scheme.onSurfaceVariant(), scheme.onPrimary(), p);
+        int base = ColorUtil.lerp(scheme.surfaceContainerLowest(), scheme.primary(), .11f);
+        int bg = ColorUtil.lerp(base, scheme.primary(), p);
+        int fg = ColorUtil.lerp(scheme.onSurface(), scheme.onPrimary(), p);
         int border = ColorUtil.lerp(scheme.outlineVariant(), scheme.primary(), p);
 
         ctx.pushTransform();
@@ -2324,7 +2156,7 @@ public final class InterfaceModule extends Module {
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, w, h, rad, 1, ColorUtil.scaleAlpha(scheme.shadow(), (1.0f - 0.5f * p) * modAlpha));
         ctx.drawPanel(x, y, w, h, rad, bg, M3ThemeManager.getInstance().getEffectiveHudAlpha() * modAlpha);
-        Frost.edge(ctx,x,y,w,rad,modAlpha);
+        Frost.edge(ctx,x,y,w,rad,modAlpha,label.hashCode());
         if (M3ThemeManager.getInstance().isLiquidGlass() && p > .01f) {
             ctx.fillRoundedRect(x, y, w, h, rad, ColorUtil.scaleAlpha(scheme.primary(), modAlpha * p * .85f));
         }

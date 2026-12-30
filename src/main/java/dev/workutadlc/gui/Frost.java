@@ -39,7 +39,9 @@ public final class Frost {
         // Follow the shoulders of the rounded card rather than stopping at the straight section.
         float shoulder = Math.min(7, radius * .62f);
         float span = w - 2 * (radius - shoulder);
-        if (density <= 0 || alpha <= .01f || w < 24 || span < 8) return;
+        if (density <= 0 || alpha <= .01f || w < 16 || span < 8) return;
+        // Leave room for the adjacent key or HUD row in compact layouts.
+        float depthScale = w <= 60 && radius <= 5 ? .52f : radius <= 4.5f ? .65f : 1f;
         int seed = pattern * 239 + 37;
         float start = x + radius - shoulder;
         float a = alpha * Math.min(1, density * 3);
@@ -53,7 +55,7 @@ public final class Frost {
         for (int i = 0; i <= steps; i++) {
             float u = span * i / steps;
             float right = start + u;
-            float h = depth(u, span, density, seed);
+            float h = depth(u, span, density, seed) * depthScale;
             float dx = Math.max(0, shoulder - Math.min(u,span-u));
             float edge = y + radius - (float)Math.sqrt(Math.max(0, radius*radius-dx*dx));
             float lip = edge + Math.min(h, 1) * (.36f + 1.24f * noise(u / 4, seed + 701));
@@ -73,7 +75,7 @@ public final class Frost {
         // Short, translucent tips under heavy patches. Keep the centre of each widget clean.
         for (int i=0; i<Math.min(24,(int)(span/19)); i++) {
             float u = 9 + 19*i + (random(seed+i+85)-.5f)*8;
-            float h = depth(u, span, density, seed);
+            float h = depth(u, span, density, seed) * depthScale;
             if (h < 1.9f || u < shoulder || span-u < shoulder) continue;
             float px = start + u, tip = y + Math.min(4.4f, h * (1 + random(seed+i)*.5f));
             ctx.fillTriangle(px-1.6f,y,ice,px+1.6f,y,white,px,tip,ColorUtil.scaleAlpha(ice,.77f));

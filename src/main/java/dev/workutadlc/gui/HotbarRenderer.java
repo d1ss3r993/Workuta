@@ -8,13 +8,42 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
-/** Paint only the vanilla frames. The game retains items, counts, cooldowns and the attack indicator. */
+/** Style vanilla frames and player hearts. The game retains items, counts, cooldowns and the attack indicator. */
 public final class HotbarRenderer {
     private static final PulseDrawContext.Buffers BUFFERS = new PulseDrawContext.Buffers();
     private static final SpringAnimation SLOT = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
     private static long lastFrame;
 
+    private static final PulseDrawContext.Buffers HEARTS = new PulseDrawContext.Buffers();
+
     private HotbarRenderer() {}
+
+    public static PulseDrawContext beginHearts(GuiGraphicsExtractor graphics) {
+        float dpi = Minecraft.getInstance().getWindow().getGuiScale() * .5f;
+        var ctx = new PulseDrawContext(graphics, dpi, HEARTS);
+        ctx.beginSdfBatch();
+        return ctx;
+    }
+
+    // Vanilla determines row placement, regeneration bounce, damage flash and absorption.
+    public static boolean drawHeart(PulseDrawContext ctx, Identifier sprite, int x, int y) {
+        String path = sprite.getPath();
+        if (!sprite.getNamespace().equals("minecraft") || !path.startsWith("hud/heart/")) return false;
+        boolean blink = path.endsWith("_blinking");
+        boolean container = path.startsWith("hud/heart/container");
+        int color = path.contains("absorbing") ? 0xFFFFD464
+                : path.contains("poisoned") ? 0xFF9CDD57
+                : path.contains("withered") ? 0xFF696079
+                : path.contains("frozen") ? 0xFF7BDEFF : 0xFFFF7899;
+        if (blink) color = ColorUtil.lerp(color, 0xFFFFFFFF, .65f);
+        if (container) {
+            ctx.drawHeart(x+4.5f, y+4.5f, 7.4f, 1, blink ? 0xFFA18CAA : 0xFF45384F, 0xDD171222, 0);
+        } else {
+            ctx.drawHeart(x+4.5f, y+4.5f, 7.4f, path.contains("half") ? .5f : 1,
+                    color, 0, path.contains("hardcore") ? 0xC034122B : 0xAAFFFFFF);
+        }
+        return true;
+    }
 
     public static boolean replace(GuiGraphicsExtractor graphics, Identifier sprite, int x, int y) {
         if (!sprite.getNamespace().equals("minecraft")) return false;
@@ -41,7 +70,6 @@ public final class HotbarRenderer {
             float sx = origin + SLOT.update(Math.min(dt, .05f))*20 + .5f;
             c.fillRoundedRect(sx, y+2, 19, 20, 4, ColorUtil.scaleAlpha(accent, .30f));
             c.strokeRoundedRect(sx, y+2, 19, 20, 4, 1, accent);
-            c.fillPill(sx+5, y+21, 9, 1.3f, accent);
         } else {
             float bx = bar || left ? x : x + 7;
             float by = bar ? y : y + 1;
@@ -49,6 +77,7 @@ public final class HotbarRenderer {
             int base = ColorUtil.lerp(scheme.surfaceContainerLowest(), accent, .09f);
             c.fillRoundedRect(bx, by, w, 22, 5, ColorUtil.scaleAlpha(base, theme.getEffectiveHudAlpha()));
             c.strokeRoundedRect(bx, by, w, 22, 5, .6f, ColorUtil.scaleAlpha(scheme.onSurface(), .23f));
+            Frost.edge(c, bx, by, w, 5, theme.getEffectiveHudAlpha());
             for (int i=0; i<(bar ? 9 : 1); i++) {
                 c.fillRoundedRect(bx+2+i*20, by+2, 18, 18, 3, ColorUtil.scaleAlpha(scheme.onSurface(), .075f));
             }

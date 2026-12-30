@@ -8,6 +8,8 @@ import dev.workutadlc.module.impl.CrosshairModule;
 import dev.workutadlc.module.impl.InterfaceModule;
 import dev.workutadlc.module.impl.NoRenderModule;
 import dev.workutadlc.render.VisualStealth;
+import dev.workutadlc.render.PulseDrawContext;
+import org.spongepowered.asm.mixin.Unique;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -24,6 +26,32 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Hud.class)
 public final class HudMixin {
+    @Unique private PulseDrawContext workuta$hearts;
+
+    @Inject(method = "extractHearts", at = @At("HEAD"))
+    private void workuta$beginHearts(GuiGraphicsExtractor graphics, net.minecraft.world.entity.player.Player player,
+            int x, int y, int spacing, int regen, float max, int hp, int display, int absorption, boolean blink, CallbackInfo ci) {
+        workuta$hearts = null;
+        if (VisualStealth.isHudSuppressed()) return;
+        InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+        if (ui != null && ui.usesCustomHotbar()) workuta$hearts = HotbarRenderer.beginHearts(graphics);
+    }
+
+    @WrapWithCondition(method = "extractHeart", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+    private boolean workuta$heart(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
+                                  int x, int y, int width, int height) {
+        return workuta$hearts == null || !HotbarRenderer.drawHeart(workuta$hearts, sprite, x, y);
+    }
+
+    @Inject(method = "extractHearts", at = @At("RETURN"))
+    private void workuta$endHearts(CallbackInfo ci) {
+        if (workuta$hearts != null) {
+            workuta$hearts.endSdfBatch();
+            workuta$hearts = null;
+        }
+    }
+
     @WrapWithCondition(method = "extractItemHotbar", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
     private boolean workuta$hotbar(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
