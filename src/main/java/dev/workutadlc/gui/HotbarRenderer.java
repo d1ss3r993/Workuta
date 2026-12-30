@@ -14,21 +14,36 @@ public final class HotbarRenderer {
     private static final SpringAnimation SLOT = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
     private static long lastFrame;
 
-    private static final PulseDrawContext.Buffers HEARTS = new PulseDrawContext.Buffers();
+    private static final PulseDrawContext.Buffers VITALS = new PulseDrawContext.Buffers();
 
     private HotbarRenderer() {}
 
-    public static PulseDrawContext beginHearts(GuiGraphicsExtractor graphics) {
+    public static PulseDrawContext beginVitals(GuiGraphicsExtractor graphics) {
         float dpi = Minecraft.getInstance().getWindow().getGuiScale() * .5f;
-        var ctx = new PulseDrawContext(graphics, dpi, HEARTS);
+        var ctx = new PulseDrawContext(graphics, dpi, VITALS);
         ctx.beginSdfBatch();
+        ctx.beginMeshBatch();
         return ctx;
     }
 
     // Vanilla determines row placement, regeneration bounce, damage flash and absorption.
-    public static boolean drawHeart(PulseDrawContext ctx, Identifier sprite, int x, int y) {
+    public static boolean drawVital(PulseDrawContext ctx, Identifier sprite, int x, int y) {
         String path = sprite.getPath();
-        if (!sprite.getNamespace().equals("minecraft") || !path.startsWith("hud/heart/")) return false;
+        if (!sprite.getNamespace().equals("minecraft")) return false;
+        if (path.startsWith("hud/food_")) {
+            boolean empty = path.startsWith("hud/food_empty");
+            int color = empty ? 0xEE46384F : path.endsWith("_hunger") ? 0xFFB8C96C : 0xFFFFCA82;
+            float cx = x+4.5f, cy = y+4.5f;
+            float r = empty ? 4 : 3.35f;
+            int low = ColorUtil.lerp(color, 0xFF32192B, .24f);
+            if (path.startsWith("hud/food_half")) {
+                ctx.fillTriangle(cx,cy-r,color, cx+r,cy,color, cx,cy+r,low);
+            } else {
+                ctx.fillQuad(cx,cy-r,color, cx+r,cy,color, cx,cy+r,low, cx-r,cy,color);
+            }
+            return true;
+        }
+        if (!path.startsWith("hud/heart/")) return false;
         boolean blink = path.endsWith("_blinking");
         boolean container = path.startsWith("hud/heart/container");
         int color = path.contains("absorbing") ? 0xFFFFD464

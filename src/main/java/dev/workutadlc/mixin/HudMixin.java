@@ -26,29 +26,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Hud.class)
 public final class HudMixin {
-    @Unique private PulseDrawContext workuta$hearts;
+    @Unique private PulseDrawContext workuta$vitals;
 
-    @Inject(method = "extractHearts", at = @At("HEAD"))
-    private void workuta$beginHearts(GuiGraphicsExtractor graphics, net.minecraft.world.entity.player.Player player,
-            int x, int y, int spacing, int regen, float max, int hp, int display, int absorption, boolean blink, CallbackInfo ci) {
-        workuta$hearts = null;
-        if (VisualStealth.isHudSuppressed()) return;
-        InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
-        if (ui != null && ui.usesCustomHotbar()) workuta$hearts = HotbarRenderer.beginHearts(graphics);
-    }
-
-    @WrapWithCondition(method = "extractHeart", at = @At(value = "INVOKE",
+    @WrapWithCondition(method = {"extractHeart", "extractFood"}, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
-    private boolean workuta$heart(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
-                                  int x, int y, int width, int height) {
-        return workuta$hearts == null || !HotbarRenderer.drawHeart(workuta$hearts, sprite, x, y);
+    private boolean workuta$vitalSprite(GuiGraphicsExtractor graphics, RenderPipeline pipeline, Identifier sprite,
+                                         int x, int y, int width, int height) {
+        if (workuta$vitals == null) {
+            if (VisualStealth.isHudSuppressed()) return true;
+            InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
+            if (ui == null || !ui.usesCustomHotbar()) return true;
+            workuta$vitals = HotbarRenderer.beginVitals(graphics);
+        }
+        return !HotbarRenderer.drawVital(workuta$vitals, sprite, x, y);
     }
 
-    @Inject(method = "extractHearts", at = @At("RETURN"))
-    private void workuta$endHearts(CallbackInfo ci) {
-        if (workuta$hearts != null) {
-            workuta$hearts.endSdfBatch();
-            workuta$hearts = null;
+    @Inject(method = {"extractHearts", "extractFood"}, at = @At("RETURN"))
+    private void workuta$endVitals(CallbackInfo ci) {
+        if (workuta$vitals != null) {
+            workuta$vitals.endSdfBatch();
+            workuta$vitals.endMeshBatch();
+            workuta$vitals = null;
         }
     }
 

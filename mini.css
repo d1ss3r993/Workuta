@@ -111,7 +111,7 @@ article.selected{border-color:var(--lav);box-shadow:0 0 0 2px #b585ff40}
 .v2 .stats{justify-content:center}
 .v2 .hearts{font-size:1.32em;text-shadow:0 2px 3px #201325}
 .v2 .hearts b:last-child{opacity:.35}
-.v2 .slot.on{border-radius:50%;background:#c5a3ff77}
+.v2 .slot.on{border-radius:.52em;background:#c5a3ff77}
 .v3 .bar,.v5 .bar{padding:0}
 .v3 .slot,.v5 .slot{background:linear-gradient(140deg,#362c50e0,#161324f2);border-radius:.6em}
 .v3 .slot.on,.v5 .slot.on{transform:translateY(-.55em);box-shadow:0 0 1em #dabaff88}
