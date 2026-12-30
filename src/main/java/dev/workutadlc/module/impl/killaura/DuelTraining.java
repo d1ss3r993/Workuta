@@ -22,7 +22,10 @@ public final class DuelTraining {
         t.setDaemon(true);
         return t;
     });
+    public static final int MIN_MOVING=10;
     private final Path directory;
+    public final NeuroLibrary library;
+    private final int[] initialSize=new int[2];
     private final Track[] tracks;
     private final ArrayDeque<Pending> buffer=new ArrayDeque<>();
     private record Pending(Frame frame,boolean mace) {}
@@ -36,16 +39,40 @@ public final class DuelTraining {
     public DuelTraining() { this(null); }
     DuelTraining(Path folder) {
         directory=folder;
+        library=new NeuroLibrary(this::directory,WORKER);
         tracks=new Track[]{new Track(false),new Track(true)};
     }
 
     public Track track(boolean heavy) { return tracks[heavy?1:0]; }
+    private Path directory() {
+        return directory!=null ? directory : FabricLoader.getInstance().getConfigDir().resolve("workuta-duels");
+    }
+    public DuelModel active(boolean heavy) {
+        return library.selected()==NeuroLibrary.CURRENT ? track(heavy).active() : library.model(heavy);
+    }
+    public boolean busy() { return library.busy() || tracks[0].busy() || tracks[1].busy(); }
+    public boolean hasModel() { return tracks[0].model!=null || tracks[1].model!=null; }
+    public void fitRecording(boolean heavy) {
+        if (busy() || teaching || !track(heavy).canFit()) return;
+        track(heavy).fit(true);
+        library.select(NeuroLibrary.CURRENT);
+    }
+    public void saveSlot(int index) {
+        if (!busy() && !teaching) library.save(index,active(false),active(true));
+    }
+    public void useCurrent() {
+        if (busy() || teaching || !hasModel()) return;
+        for (Track t:tracks) if (t.model!=null && !t.enabled) t.enable(true);
+        library.select(NeuroLibrary.CURRENT);
+    }
     public boolean teaching() { return teaching; }
     public boolean paused() { return paused; }
     public boolean mace() { return mace; }
     public Status status() { return status; }
 
     public void start() {
+        if (teaching || busy()) return;
+        for (int i=0;i<2;i++) initialSize[i]=tracks[i].size();
         teaching=true;
         paused=false;
         interrupt(Status.ARMED);
@@ -59,14 +86,24 @@ public final class DuelTraining {
     }
 
     public void finish() {
+        if (!teaching) return;
         teaching=paused=false;
         interrupt(Status.OFF);
         save();
+        boolean changed=false;
+        for(int i=0;i<2;i++) {
+            Track track=tracks[i];
+            if (track.size()>initialSize[i] && track.canFit()) {
+                track.fit(true);
+                changed=true;
+            }
+        }
+        if (changed) library.select(NeuroLibrary.CURRENT);
     }
 
     public void interrupt(Status reason) {
         buffer.clear();
-        previous=null;
+        older=previous=null;
         cut=true;
         opponent=pending=-1;
         lastYaw=lastPitch=0;
@@ -149,11 +186,13 @@ public final class DuelTraining {
     private int previousAge;
     private Observation older;
 
-    public void open() { for (Track t:tracks) t.open(); }
-    public void poll() { for (Track t:tracks) t.poll(); }
+    public void open() { for (Track t:tracks) t.open(); library.open(); }
+    public void poll() { for (Track t:tracks) t.poll(); library.poll(); }
     public void save() { for (Track t:tracks) t.flush(); }
     public void close() {
+        if (teaching) finish();
         save();
+        library.close();
         for (Track t:tracks) {
             // Complete a fit requested just before closing, then persist the selected generation.
             if (t.future!=null) {
@@ -172,12 +211,16 @@ public final class DuelTraining {
         private volatile boolean failed;
         private CompletableFuture<Result> future;
         private CompletableFuture<Void> write;
-        private int rests,flicks;
+        private int rests,flicks,trainedMoving;
         private Track(boolean heavy) { this.heavy=heavy; }
         public int size() { return samples.size(); }
         public int rests() { return rests; }
         public int flicks() { return flicks; }
         public boolean busy() { return future!=null; }
+        public boolean writing() { return write!=null && !write.isDone(); }
+        public boolean canFit() {
+            return !busy() && size()>=DuelModel.MIN_SAMPLES && size()-rests-trainedMoving>=MIN_MOVING;
+        }
         public boolean loading() { return loading; }
         public boolean failed() { return failed; }
         public DuelModel model() { return model; }
@@ -188,8 +231,7 @@ public final class DuelTraining {
             flush();
         }
         private Path path() {
-            Path root=directory!=null ? directory : FabricLoader.getInstance().getConfigDir().resolve("workuta-duels");
-            return root.resolve(heavy ? "mace.bin.gz" : "standard.bin.gz");
+            return directory().resolve(heavy ? "mace.bin.gz" : "standard.bin.gz");
         }
         private void add(Frame f) {
             samples.add(f);
@@ -208,15 +250,17 @@ public final class DuelTraining {
             model=null;
             enabled=false;
             samples.clear();
-            rests=flicks=0;
+            initialSize[heavy?1:0]=0;
+            rests=flicks=trainedMoving=0;
             dirty=true;
             flush();
         }
-        public void train() {
-            if (busy() || size()<DuelModel.MIN_SAMPLES) return;
+        public void train() { fit(false); }
+        private void fit(boolean activate) {
+            if (!canFit()) return;
             Frame[] data=samples.toArray(Frame[]::new);
             flush();
-            future=CompletableFuture.supplyAsync(()->new Result(null,new DuelModel(data),false),WORKER);
+            future=CompletableFuture.supplyAsync(()->new Result(null,new DuelModel(data),activate),WORKER);
         }
         private void open() {
             if (opened) return;
@@ -231,8 +275,13 @@ public final class DuelTraining {
                 if (loading) {
                     for (Frame f:result.frames) add(f);
                     enabled=result.enabled;
-                }
+                } else if (result.enabled) enabled=true;
                 model=result.model;
+                trainedMoving=0;
+                for (int i=0;model!=null && i<model.size();i++) {
+                    Frame frame=samples.get(i);
+                    if (Math.abs(frame.yaw())>=.05f || Math.abs(frame.pitch())>=.05f) trainedMoving++;
+                }
                 if (!loading) {
                     dirty=true;
                     flush();
@@ -273,15 +322,33 @@ public final class DuelTraining {
             boolean active=in.readBoolean();
             if (n<0 || n>LIMIT || trained<0 || trained>n || (trained>0 && trained<DuelModel.MIN_SAMPLES))
                 throw new IOException("Invalid recording size");
-            Frame[] frames=new Frame[n];
-            for (int i=0;i<n;i++) {
-                frames[i]=new Frame(number(in),number(in),number(in),number(in),number(in),number(in),
-                        number(in),number(in),number(in),number(in),number(in),number(in),in.readBoolean());
-            }
+            Frame[] frames=readFrames(in,n);
             if (in.read()!=-1) throw new IOException("Trailing recording data");
             DuelModel model=trained==0 ? null : new DuelModel(java.util.Arrays.copyOf(frames,trained));
             return new Result(frames,model,active && model!=null);
         } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+
+    static Frame[] readFrames(DataInputStream in,int count) throws IOException {
+        if (count<0 || count>LIMIT) throw new IOException("Invalid frame count");
+        Frame[] frames=new Frame[count];
+        for (int i=0;i<count;i++) {
+            frames[i]=new Frame(number(in),number(in),number(in),number(in),number(in),number(in),
+                    number(in),number(in),number(in),number(in),number(in),number(in),in.readBoolean());
+        }
+        return frames;
+    }
+
+    static void writeFrames(DataOutputStream out,Frame[] data) throws IOException {
+        for (Frame f:data) {
+            out.writeFloat(f.yawError()); out.writeFloat(f.pitchError());
+            out.writeFloat(f.targetYaw()); out.writeFloat(f.targetPitch());
+            out.writeFloat(f.lastYaw()); out.writeFloat(f.lastPitch());
+            out.writeFloat(f.range()); out.writeFloat(f.vertical());
+            out.writeFloat(f.strength()); out.writeFloat(f.sinceHit());
+            out.writeFloat(f.yaw()); out.writeFloat(f.pitch());
+            out.writeBoolean(f.cut());
+        }
     }
 
     private static float number(DataInputStream in) throws IOException {
@@ -300,15 +367,7 @@ public final class DuelTraining {
                 out.writeInt(data.length);
                 out.writeInt(trained);
                 out.writeBoolean(active);
-                for (Frame f:data) {
-                    out.writeFloat(f.yawError()); out.writeFloat(f.pitchError());
-                    out.writeFloat(f.targetYaw()); out.writeFloat(f.targetPitch());
-                    out.writeFloat(f.lastYaw()); out.writeFloat(f.lastPitch());
-                    out.writeFloat(f.range()); out.writeFloat(f.vertical());
-                    out.writeFloat(f.strength()); out.writeFloat(f.sinceHit());
-                    out.writeFloat(f.yaw()); out.writeFloat(f.pitch());
-                    out.writeBoolean(f.cut());
-                }
+                writeFrames(out,data);
             }
             try { Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
             catch (AtomicMoveNotSupportedException ex) { Files.move(temp,file,StandardCopyOption.REPLACE_EXISTING); }

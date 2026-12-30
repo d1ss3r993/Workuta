@@ -56,26 +56,16 @@ class RotationPreviewTest {
         }
     }
 
-    @Test void simulatedMissesAreReproducibleAndNeverConsecutive() {
-        var preview = new RotationPreview();
+    @Test void automaticPreviewDoesNotRollRandomMisses() {
+        var preview=new RotationPreview();
         preview.scene(RotationPreview.Scene.FREE);
-        neuro.missChance.setValueQuiet(0d);
-        preview.toggleReference(neuro,matrix,true);
-        neuro.missChance.setValueQuiet(25d);
-        int misses=0;
-        boolean previous=false;
+        int hits=0;
         for (int i=0;i<2400;i++) {
             preview.advance(neuro,matrix,true,.15f,3);
-            assertTrue(preview.baseline().swing(0)>=0);
-            int swing = preview.swing(0);
-            if (swing==0) continue;
-            if (swing<0) {
-                assertFalse(previous);
-                misses++;
-            }
-            previous=swing<0;
+            assertTrue(preview.swing(0)>=0);
+            if (preview.swing(0)>0) hits++;
         }
-        assertTrue(misses>0);
+        assertTrue(hits>150);
     }
 
     @Test void referenceUsesTheSameTargetsButKeepsItsOwnSettingsAndHistory() {
@@ -88,7 +78,6 @@ class RotationPreviewTest {
             assertEquals(preview.coverage(),preview.baseline().coverage());
         }
         assertTrue(preview.coverage()>=0 && preview.coverage()<=100);
-        neuro.style.setValueQuiet("Steady");
         preview.scene(RotationPreview.Scene.JUMP);
         boolean different = false;
         for (int i=0;i<128;i++) {
@@ -96,8 +85,8 @@ class RotationPreviewTest {
             assertSame(preview.box(),preview.baseline().box());
             different |= !preview.current().equals(preview.baseline().current());
         }
-        assertTrue(different);
-        assertEquals("Balanced",preview.baselineName());
+        assertFalse(different);
+        assertEquals("Auto",preview.baselineName());
         preview.toggleReference(neuro,matrix,true);
         assertNull(preview.baseline());
         preview.toggleReference(neuro,matrix,false);

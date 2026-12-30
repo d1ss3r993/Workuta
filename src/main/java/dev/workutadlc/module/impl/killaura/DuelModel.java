@@ -27,6 +27,7 @@ public final class DuelModel {
     private final int trainSize;
     private final Turn[] validation;
     private final float error;
+    final float yawLimit,pitchLimit;
 
     DuelModel(Frame[] samples) {
         if (samples.length<MIN_SAMPLES) throw new IllegalArgumentException("Not enough frames");
@@ -35,6 +36,8 @@ public final class DuelModel {
         for (int i=0;i<samples.length;i++) vectors[i]=memory[i].features();
         // Chronological split. Neither the network nor the motion search sees validation turns.
         trainSize=samples.length*9/10;
+        yawLimit=pace(true,10,55);
+        pitchLimit=pace(false,4,25);
         Random rng=new Random(56321);
         for (float[] weights:hidden) for (int j=0;j<weights.length;j++) weights[j]=rng.nextFloat(-.3f,.3f);
         float[] layer=new float[HIDDEN];
@@ -68,6 +71,20 @@ public final class DuelModel {
         error=(float)(total/validation.length);
     }
 
+    // A few extreme turns should not set the speed for an entire recording.
+    private float pace(boolean yaw,float min,float max) {
+        float[] moving=new float[trainSize];
+        int n=0;
+        for (int i=0;i<trainSize;i++) {
+            float speed=Math.abs(yaw ? memory[i].yaw() : memory[i].pitch());
+            if (speed>.05f) moving[n++]=speed;
+        }
+        if (n==0) return min;
+        java.util.Arrays.sort(moving,0,n);
+        return Math.clamp(moving[(n-1)*95/100]*1.4f,min,max);
+    }
+
+    Frame[] snapshot() { return memory.clone(); }
     public int size() { return memory.length; }
     public int previewSize() { return validation.length; }
     public Frame actual(int i) { return memory[trainSize+i]; }
@@ -93,6 +110,8 @@ public final class DuelModel {
         private final float[] layer=new float[HIDDEN];
         private int previous=-1;
         private DuelModel owner;
+        private float confidence;
+        float confidence() { return confidence; }
 
         public void reset() { previous=-1; owner=null; }
 
@@ -122,6 +141,7 @@ public final class DuelModel {
             Frame sample=model.memory[best];
             // Keep exact pauses and short flick sequences when the situation matches.
             float blend=1/(1+cost*1.65f);
+            confidence=blend;
             float yaw=Mth.lerp(blend,y,sample.yaw), pitch=Mth.lerp(blend,p,sample.pitch);
             if (cost<.06f) return new Turn(sample.yaw,sample.pitch);
             // Outside the training distribution, steer gently back toward the observed target.

@@ -12,11 +12,14 @@ class NeuroSwingTest {
         assertFalse(KillAuraModule.pausesForFood("Matrix",ItemUseAnimation.EAT));
     }
 
-    @Test void missChanceCanBeDisabledAndNeverRepeats() {
-        for (int roll=0;roll<100;roll++) {
-            assertFalse(KillAuraModule.missSwing(0,false,roll));
-            assertFalse(KillAuraModule.missSwing(6,true,roll));
-            assertEquals(roll<6,KillAuraModule.missSwing(6,false,roll));
-        }
+    @Test void teachingNeverResumesAsAutomaticCombat() {
+        var aura=new KillAuraModule();
+        aura.getRotationSetting().setValueQuiet("Neuro");
+        aura.startTeaching();
+        assertTrue(aura.neuroSettings().training.teaching());
+        assertTrue(aura.isEnabled());
+        aura.finishTeaching();
+        assertFalse(aura.isEnabled());
+        assertFalse(aura.neuroSettings().training.teaching());
     }
 }

@@ -43,7 +43,7 @@ final class NeuroAim extends AuraAimStrategy {
             tickAim(player);
             return;
         }
-        DuelModel selected=env.neuroSettings().training.track(player.getMainHandItem().is(net.minecraft.world.item.Items.MACE)).active();
+        DuelModel selected=env.neuroSettings().training.active(player.getMainHandItem().is(net.minecraft.world.item.Items.MACE));
         if (target != tracked || selected!=learned) {
             learned=selected;
             pilot.reset();
@@ -92,7 +92,7 @@ final class NeuroAim extends AuraAimStrategy {
         private float flick;
         private final ArrayDeque<Rotation> observations = new ArrayDeque<>(6);
         private int age, restTicks, shakeTicks;
-        private float shake, pitchBias, horizontalSpeed, previousTurn;
+        private float shake, pitchBias, horizontalSpeed, verticalSpeed, previousTurn;
         private Rotation previousObservation;
         private boolean responding;
         private float overshoot, peakSpeed, correctionGain;
@@ -187,6 +187,16 @@ final class NeuroAim extends AuraAimStrategy {
             return responding && Math.abs(previousTurn) <= 12f;
         }
 
+        private static float velocity(float last,float change) {
+            if (Math.abs(change)>24 || change*last<0) return 0;
+            return Mth.lerp(.65f,last,Mth.clamp(change,-10,10));
+        }
+
+        private static float lead(float speed,float latest) {
+            if (speed*latest<=0) return 0;
+            return Math.copySign(Math.min(Math.abs(speed)*1.4f,Math.abs(latest)*1.3f),speed);
+        }
+
         Rotation follow(Rotation from, Rotation observed, float grid, int reactionTicks) {
             int acquisition = Math.clamp(reactionTicks,1,5);
             int lag = Math.max(1, acquisition/2);
@@ -203,11 +213,18 @@ final class NeuroAim extends AuraAimStrategy {
             // Carry a fraction of the previous sweep instead of instantly reversing.
             if (previousObservation != null) {
                 float movement = Mth.wrapDegrees(seen.yaw()-previousObservation.yaw());
-                horizontalSpeed = .54f*horizontalSpeed + .46f*Mth.clamp(movement,-10f,10f);
+                if (profile==NeuroProfile.AUTO) {
+                    horizontalSpeed=velocity(horizontalSpeed,movement);
+                    verticalSpeed=velocity(verticalSpeed,seen.pitch()-previousObservation.pitch());
+                } else horizontalSpeed = .54f*horizontalSpeed + .46f*Mth.clamp(movement,-10f,10f);
             }
             previousObservation = seen;
             float drift = horizontalSpeed * (inCombo() ? .65f : .40f) * profile.lead() * .01f;
-            Rotation aim = tremor(seen.withYaw(seen.yaw()+drift));
+            // Compensate for observation delay only while the latest movement agrees.
+            Rotation aim = profile==NeuroProfile.AUTO
+                    ? new Rotation(seen.yaw()+lead(horizontalSpeed,Mth.wrapDegrees(observed.yaw()-seen.yaw())),
+                            seen.pitch()+lead(verticalSpeed,observed.pitch()-seen.pitch())).clamped()
+                    : tremor(seen.withYaw(seen.yaw()+drift));
             float error = Mth.wrapDegrees(aim.yaw()-from.yaw());
             if (settling == 0 && strokeDirection == 0 && flick == 0 && Math.abs(horizontalSpeed)<.48f
                     && Math.abs(error)<.67f && Math.abs(vx)<.5f) {
@@ -289,7 +306,7 @@ final class NeuroAim extends AuraAimStrategy {
             age = 0;
             observations.clear();
             previousObservation = null;
-            horizontalSpeed = previousTurn = 0;
+            horizontalSpeed = verticalSpeed = previousTurn = 0;
             responding = false;
             farDelay = combo = comboTime = shakeTicks = restTicks = 0;
             settling = 0;

@@ -175,6 +175,13 @@ public final class UiCheck implements FabricClientGameTest {
             shot(ctx,"neuro-editor");
             if (!ctx.computeOnClient(mc -> mc.gui.screen() != parent && mc.gui.screen() instanceof PulseClickGuiScreen))
                 throw new AssertionError("Open rotation editor from KillAura");
+            var training=aura.neuroSettings().training;
+            ctx.waitFor(mc -> !training.busy(),200);
+            ctx.runOnClient(mc -> {
+                training.library.clear(0);
+                if (training.track(false).model()==null) throw new AssertionError("No recorded model");
+            });
+            ctx.waitFor(mc -> !training.busy(),200);
             click(ctx,760,100,MOUSE_BUTTON_LEFT);
             shot(ctx,"duel-training");
             click(ctx,804,783,MOUSE_BUTTON_LEFT);
@@ -182,32 +189,25 @@ public final class UiCheck implements FabricClientGameTest {
             shot(ctx,"personal-preview");
             click(ctx,711,787,MOUSE_BUTTON_LEFT);
             click(ctx,760,100,MOUSE_BUTTON_LEFT);
-            var training=aura.neuroSettings().training;
-            click(ctx,1100,782,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> training.track(false).active()!=null && !aura.isEnabled()))
-                throw new AssertionError("Enable trained model without activating KillAura");
-            click(ctx,1100,782,MOUSE_BUTTON_LEFT);
-            if (ctx.computeOnClient(mc -> training.track(false).active()!=null))
-                throw new AssertionError("Disable personal model");
             click(ctx,525,390,MOUSE_BUTTON_LEFT);
             shot(ctx,"duel-mace");
             click(ctx,315,285,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> training.teaching())) throw new AssertionError("Start manual teaching");
+            if (!ctx.computeOnClient(mc -> training.teaching() && aura.isEnabled()))
+                throw new AssertionError("Start manual teaching");
             click(ctx,534,285,MOUSE_BUTTON_LEFT);
-            if (ctx.computeOnClient(mc -> training.teaching())) throw new AssertionError("Finish manual teaching");
+            if (ctx.computeOnClient(mc -> training.teaching() || aura.isEnabled()))
+                throw new AssertionError("Finish manual teaching");
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitTicks(8);
-            ctx.runOnClient(mc -> training.track(false).clear());
-            click(ctx,710,787,MOUSE_BUTTON_LEFT); // Save a reference before selecting a preset.
-            click(ctx,375,226,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Sharp")))
-                throw new AssertionError("Switch to Sharp");
-            click(ctx,349,422,MOUSE_BUTTON_LEFT);
+            click(ctx,342,279,MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> !training.busy(),200);
+            if (ctx.computeOnClient(mc -> training.active(false)!=null)) throw new AssertionError("Auto selection");
+            click(ctx,595,279,MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> !training.busy(),200);
+            if (!ctx.computeOnClient(mc -> training.active(false)!=null && !aura.isEnabled()))
+                throw new AssertionError("Select model without enabling KillAura");
             click(ctx,901,226,MOUSE_BUTTON_LEFT);
             shot(ctx,"neuro-jump");
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual")
-                    && aura.neuroSettings().profile().pitch()==8 && aura.neuroSettings().profile().yaw()<40))
-                throw new AssertionError("Edit a copy of Sharp");
             click(ctx,1088,314,MOUSE_BUTTON_LEFT);
             click(ctx,267,787,MOUSE_BUTTON_LEFT);
             click(ctx,370,787,MOUSE_BUTTON_LEFT);
@@ -250,48 +250,37 @@ public final class UiCheck implements FabricClientGameTest {
             ctx.waitFor(mc -> mc.gui.screen()!=parent,40);
             click(ctx,555,100,MOUSE_BUTTON_LEFT);
             click(ctx,1130,328,MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> !training.busy() && training.library.filled(0),200);
             click(ctx,386,305,MOUSE_BUTTON_LEFT);
             ctx.getInput().typeChars("Air Rush");
             ctx.getInput().pressKey(InputConstants.KEY_RETURN);
-            if (!ctx.computeOnClient(mc -> aura.rotationPresets().name(0).equals("Air Rush")))
+            ctx.waitTicks(2);
+            ctx.waitFor(mc -> !training.busy(),200);
+            if (!ctx.computeOnClient(mc -> training.library.name(0).equals("Air Rush")))
                 throw new AssertionError("Rename a preset");
             click(ctx,386,305,MOUSE_BUTTON_LEFT);
             ctx.getInput().typeChars("Cancelled");
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            if (!ctx.computeOnClient(mc -> aura.rotationPresets().name(0).equals("Air Rush")))
+            if (!ctx.computeOnClient(mc -> training.library.name(0).equals("Air Rush")))
                 throw new AssertionError("Cancel editing without leaving the preset list");
             shot(ctx,"rotation-presets");
-            if (!ctx.computeOnClient(mc -> aura.rotationPresets().slot(0)!=null
-                    && aura.rotationPresets().slot(0).neuroStyle().equals("Manual")))
-                throw new AssertionError("Save an independent local rotation preset");
+            if (!ctx.computeOnClient(mc -> training.library.size(0,false)==training.active(false).size()))
+                throw new AssertionError("Saved model differs from recording");
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
             ctx.waitTicks(6);
-            click(ctx,277,226,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Balanced")))
-                throw new AssertionError("Return from presets without leaving the editor");
-            click(ctx,555,100,MOUSE_BUTTON_LEFT);
-            click(ctx,853,328,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual") && !aura.isEnabled()))
-                throw new AssertionError("Reload rotations without enabling a module");
-            click(ctx,950,100,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Balanced")))
-                throw new AssertionError("A preset load should undo as one edit");
+            ctx.runOnClient(mc -> training.track(false).clear());
             editorShortcut(ctx,InputConstants.KEY_1);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual")))
-                throw new AssertionError("Load preset using Ctrl+1");
-            editorShortcut(ctx,InputConstants.KEY_Z);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Balanced")))
-                throw new AssertionError("Undo preset using Ctrl+Z");
-            editorShortcut(ctx,InputConstants.KEY_Y);
-            if (!ctx.computeOnClient(mc -> aura.neuroSettings().style.is("Manual")))
-                throw new AssertionError("Redo preset using Ctrl+Y");
+            ctx.waitFor(mc -> !training.busy(),200);
+            if (!ctx.computeOnClient(mc -> training.active(false)!=null && training.track(false).size()==0 && !aura.isEnabled()))
+                throw new AssertionError("Reload learned rotation independently of working copy");
             editorShortcut(ctx,InputConstants.KEY_S);
             click(ctx,1147,328,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.rotationPresets().slot(0)!=null))
+            if (!ctx.computeOnClient(mc -> training.library.filled(0)))
                 throw new AssertionError("Clear requires confirmation");
             click(ctx,1147,328,MOUSE_BUTTON_LEFT);
-            if (!ctx.computeOnClient(mc -> aura.rotationPresets().slot(0)==null))
-                throw new AssertionError("Clear the selected preset only");
+            ctx.waitFor(mc -> !training.busy(),200);
+            if (ctx.computeOnClient(mc -> training.library.filled(0) || training.active(false)!=null))
+                throw new AssertionError("Clear the selected rotation");
             click(ctx,555,100,MOUSE_BUTTON_LEFT);
             ctx.runOnClient(mc -> PulseLocalization.setLanguageQuiet(PulseLocalization.Language.EN));
             ctx.getInput().resizeWindow(1024,648);
@@ -476,9 +465,9 @@ public final class UiCheck implements FabricClientGameTest {
                 }
                 return false;
             },100);
-            checkMaceHelper(ctx);
+            if (!Boolean.getBoolean("workuta.test.neuroOnly")) checkMaceHelper(ctx);
             var training=aura.neuroSettings().training;
-            ctx.waitFor(mc -> !training.track(false).busy(),200);
+            ctx.waitFor(mc -> !training.busy(),200);
             ctx.runOnClient(mc -> {
                 training.track(false).clear();
                 training.track(true).clear();
@@ -548,13 +537,13 @@ public final class UiCheck implements FabricClientGameTest {
                     assist.setEnabledQuiet(false);
                 }
                 System.out.println("UI CHECK training: Freecam cleared, five enabled assists allowed manual recording");
-                training.track(false).train();
+                if (!training.track(false).busy()) throw new AssertionError("Expected automatic training");
                 System.out.println("UI CHECK training: mace routed separately, food and drink paused");
             });
-            ctx.waitFor(mc -> !training.track(false).busy(),200);
+            ctx.waitFor(mc -> !training.busy(),200);
             System.out.println("UI CHECK training: idle gate, manual swings, flicks and fit");
             ctx.runOnClient(mc -> {
-                training.track(false).enable(true);
+                if (training.active(false)==null || training.active(true)!=null) throw new AssertionError("Auto-apply standard only");
                 mc.player.setYRot(yaw+55);
                 aura.setEnabledQuiet(true);
             });
@@ -562,7 +551,7 @@ public final class UiCheck implements FabricClientGameTest {
                     && Math.abs(aura.getSilentYaw()-yaw-55)>.5f,60);
             ctx.runOnClient(mc -> {
                 aura.setEnabledQuiet(false);
-                training.track(false).enable(false);
+                training.library.select(dev.workutadlc.module.impl.killaura.NeuroLibrary.AUTO);
                 System.out.println("UI CHECK training: applied learned turns on dummy");
             });
             ctx.waitTicks(15);
@@ -592,6 +581,7 @@ public final class UiCheck implements FabricClientGameTest {
             placeCover(ctx,base,slab,slab.setValue(SlabBlock.TYPE,SlabType.TOP));
             ctx.waitFor(mc -> aura.getActiveTarget()!=null && aura.getActiveTarget().hurtTime>0,100);
             System.out.println("UI CHECK Neuro: regained contact through slab gap");
+            if (Boolean.getBoolean("workuta.test.neuroOnly")) return;
             for (String mode : java.util.List.of("Matrix","Custom")) {
                 ctx.runOnClient(mc -> {
                     aura.setEnabledQuiet(false);
@@ -945,6 +935,16 @@ public final class UiCheck implements FabricClientGameTest {
         }
         if (Boolean.getBoolean("workuta.test.winterOnly")) {
             checkWinter(ctx);
+            return;
+        }
+        if (Boolean.getBoolean("workuta.test.neuroOnly")) {
+            ctx.setScreen(TitleScreen::new);
+            try (var world=ctx.worldBuilder().create()) {
+                ctx.waitFor(mc -> mc.player!=null && mc.level!=null && mc.gui.screen()==null,600);
+                ctx.waitTicks(40);
+                checkNeuro(ctx);
+                checkRotationEditor(ctx);
+            }
             return;
         }
         if (Boolean.getBoolean("workuta.test.rotationOnly")) {

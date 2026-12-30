@@ -12,10 +12,11 @@ class DuelTrainingTest {
         return new DuelTraining.Observation(new Rotation(angle,0),new Rotation(0,0),2.8f,0,1);
     }
     static void waitFor(DuelTraining data) throws InterruptedException {
-        for (int i=0;i<1000 && (data.track(false).busy() || data.track(true).busy());i++) {
+        for (int i=0;i<1000 && data.busy();i++) {
             data.poll();
             Thread.sleep(5);
         }
+        assertFalse(data.library.busy());
         assertFalse(data.track(false).busy());
         assertFalse(data.track(true).busy());
     }

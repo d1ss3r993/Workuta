@@ -8,84 +8,49 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NeuroProfileTest {
-    @Test void profileEditsPreservePresetsAndVisibility() {
-        var aura = new KillAuraModule();
+    @Test void neuroNeedsNoTuningAndStartsWithoutRecordings() {
+        var aura=new KillAuraModule();
         aura.getRotationSetting().setValueQuiet("Neuro");
-        var settings = aura.neuroSettings();
-        assertSame(NeuroProfile.BALANCED, settings.profile());
-        settings.style.setValueQuiet("Sharp");
-        assertFalse(settings.controls.getFirst().setting().isVisible());
-        settings.edit(settings.controls.getFirst(), 18);
-        assertEquals(18, settings.profile().yaw());
-        assertEquals(NeuroProfile.SHARP.pitch(), settings.profile().pitch());
-        assertTrue(settings.controls.stream().noneMatch(c -> c.setting().isVisible()));
-        assertFalse(settings.reaction.isVisible());
-        assertFalse(settings.missChance.isVisible());
-        settings.style.setValueQuiet("Sharp");
-        assertSame(NeuroProfile.SHARP, settings.profile());
-        settings.style.setValueQuiet("Manual");
-        assertEquals(18, settings.profile().yaw());
-        aura.getRotationSetting().setValueQuiet("Custom");
-        assertFalse(settings.focus.isVisible());
-        assertFalse(settings.style.isVisible());
-        assertFalse(settings.controls.getFirst().setting().isVisible());
-        aura.resetToDefaults();
-        assertSame(NeuroProfile.BALANCED, settings.profile());
-        settings.style.setValueQuiet("Manual");
-        assertEquals(NeuroProfile.BALANCED, settings.profile());
+        assertSame(NeuroProfile.AUTO,aura.neuroSettings().profile());
+        assertNull(aura.neuroSettings().training.active(false));
+        assertNull(aura.neuroSettings().training.active(true));
+        assertTrue(aura.getSettings().stream().noneMatch(s->s.getName().startsWith("Neuro")
+                || s.getName().equals("Yaw limit") || s.getName().equals("Pitch limit")));
     }
 
-    @Test void inactiveControlsAlsoRoundTripWithTheGameConfig() {
-        var modules = dev.workutadlc.module.ModuleManager.getInstance();
+    @Test void oldConfigsCannotTuneNeuroOrOverridePersonalModels() {
+        var modules=dev.workutadlc.module.ModuleManager.getInstance();
         modules.init();
-        var aura = modules.getKillAura();
-        var config = dev.workutadlc.config.PulseConfig.getInstance();
-        var original = config.serialize(false);
+        var aura=modules.getKillAura();
+        var config=dev.workutadlc.config.PulseConfig.getInstance();
+        var original=config.serialize(false);
         try {
             aura.resetToDefaults();
-            var style = aura.neuroSettings();
-            style.style.setValueQuiet("Airborne");
-            style.focus.setValueQuiet("Full box");
-            style.edit(style.controls.getFirst(),24d);
-            var expected = style.profile();
             aura.matrixSettings().pitch.setValueQuiet(17d);
-            aura.getRotationSetting().setValueQuiet("Custom");
-            var saved = config.serialize(false);
-            aura.resetToDefaults();
+            var saved=config.serialize(false);
+            var settings=saved.getAsJsonObject("modules").getAsJsonObject("kill_aura").getAsJsonObject("settings");
+            settings.addProperty("Rotation","Neuro");
+            settings.addProperty("Neuro profile","Manual");
+            settings.addProperty("Neuro focus","Full box");
+            settings.addProperty("Neuro reaction",250);
+            settings.addProperty("Neuro miss chance",25);
+            settings.addProperty("Yaw limit",8);
             config.deserialize(saved,false);
-            assertTrue(aura.getRotationSetting().is("Custom"));
+            assertTrue(aura.getRotationSetting().is("Neuro"));
             assertEquals(17,aura.matrixSettings().pitch.getInt());
-            assertEquals(NeuroProfile.Focus.WHOLE,style.region());
-            assertEquals(expected,style.profile());
-
-            var legacy = saved.getAsJsonObject("modules").getAsJsonObject("kill_aura").getAsJsonObject("settings");
-            legacy.remove("Neuro profile");
-            legacy.remove("Neuro focus");
-            for (var c : style.controls) legacy.remove(c.setting().getName());
-            for (var setting : aura.matrixSettings().controls) legacy.remove(setting.getName());
-            legacy.addProperty("Rotation","Neuro");
-            legacy.addProperty("Neuro reaction",200);
-            config.deserialize(saved,false);
-            assertEquals(200,aura.neuroSettings().reaction.getInt());
-            assertEquals(NeuroProfile.Focus.TORSO,style.region());
-            assertEquals(NeuroProfile.BALANCED,style.profile());
-            assertEquals(5,aura.matrixSettings().pitch.getInt());
-            style.style.setValueQuiet("Manual");
-            assertEquals(NeuroProfile.BALANCED,style.profile());
+            assertSame(NeuroProfile.AUTO,aura.neuroSettings().profile());
+            assertEquals(NeuroProfile.Focus.TORSO,aura.neuroSettings().region());
+            assertEquals(2,aura.neuroSettings().reactionTicks());
+            var clean=config.serialize(false).getAsJsonObject("modules").getAsJsonObject("kill_aura").getAsJsonObject("settings");
+            assertFalse(clean.has("Neuro profile"));
+            assertFalse(clean.has("Neuro miss chance"));
+            assertFalse(clean.has("Yaw limit"));
+            aura.neuroSettings().training.start();
+            aura.setEnabledQuiet(true);
+            assertFalse(config.serialize(true).getAsJsonObject("modules").getAsJsonObject("kill_aura").get("enabled").getAsBoolean());
         } finally {
+            aura.neuroSettings().training.finish();
             config.deserialize(original,false);
-        }
-    }
-
-    @Test void everyPresetCanBeCopiedWithoutRoundingAnyOtherSetting() {
-        var settings = new NeuroSettings();
-        for (String name : settings.style.getModes()) {
-            if ("Manual".equals(name)) continue;
-            settings.style.setValueQuiet(name);
-            var base = settings.profile();
-            var first = settings.controls.getFirst();
-            settings.edit(first,first.read().applyAsInt(base));
-            assertEquals(base,settings.profile());
         }
     }
 

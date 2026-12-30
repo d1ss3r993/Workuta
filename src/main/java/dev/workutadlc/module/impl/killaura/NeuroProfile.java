@@ -3,6 +3,7 @@ package dev.workutadlc.module.impl.killaura;
 /** Limits in degrees per game tick. Other controls are percentages of the base response. */
 public record NeuroProfile(int yaw, int pitch, int jump, int lead, int filter, int correction,
                            int overshoot, int tremor, int impulse, int spread) {
+    public static final NeuroProfile AUTO = new NeuroProfile(32, 8, 115, 100, 55, 110, 12, 8, 0, 24);
     public static final NeuroProfile BALANCED = new NeuroProfile(32, 7, 110, 100, 0, 100, 100, 100, 100, 100);
     public static final NeuroProfile SHARP = new NeuroProfile(44, 8, 125, 115, 15, 120, 125, 85, 125, 95);
     public static final NeuroProfile STEADY = new NeuroProfile(21, 5, 90, 55, 90, 85, 20, 10, 15, 50);

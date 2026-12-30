@@ -24,7 +24,6 @@ public final class RotationPresets {
         private Snapshot(JsonObject data) { this.data = data; }
 
         public String mode() { return data.get("Rotation").getAsString(); }
-        public String neuroStyle() { return data.get("Neuro profile").getAsString(); }
         public String matrixFocus() { return data.get("Matrix focus").getAsString(); }
         public String customPath() { return data.getAsJsonObject(CUSTOM).get("pointPath").getAsString(); }
 
@@ -36,12 +35,8 @@ public final class RotationPresets {
     }
 
     public RotationPresets(KillAuraModule aura) {
-        var neuro=aura.neuroSettings();
         var matrix=aura.matrixSettings();
-        modes=List.of(aura.getRotationSetting(),neuro.style,neuro.focus,matrix.focus);
-        sliders.add(neuro.reaction);
-        sliders.add(neuro.missChance);
-        for (var control : neuro.controls) sliders.add(control.setting());
+        modes=List.of(aura.getRotationSetting(),matrix.focus);
         sliders.addAll(matrix.controls);
     }
 
@@ -56,16 +51,6 @@ public final class RotationPresets {
     public void applyToEditor(Snapshot snapshot, KillAuraModule aura) {
         if (aura.getRotationSetting().is("Custom")) {
             CustomRotationProfile.get().fromJson(snapshot.data.getAsJsonObject(CUSTOM));
-        } else if (aura.getRotationSetting().is("Neuro")) {
-            var neuro = aura.neuroSettings();
-            for (var mode : List.of(neuro.style, neuro.focus))
-                mode.setValueQuiet(snapshot.data.get(mode.getName()).getAsString());
-            for (var slider : List.of(neuro.reaction, neuro.missChance))
-                slider.setValueQuiet(snapshot.data.get(slider.getName()).getAsDouble());
-            for (var control : neuro.controls) {
-                var slider = control.setting();
-                slider.setValueQuiet(snapshot.data.get(slider.getName()).getAsDouble());
-            }
         }
     }
 

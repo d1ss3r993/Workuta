@@ -31,23 +31,38 @@ public final class RotationPreview {
     private boolean contact;
     private int lastSwing = -20;
     private static final int SWING_INTERVAL = 12;
-    private final Random swings = new Random(SEED+1);
     private final byte[] events = new byte[HISTORY];
-    private boolean missed;
     private final byte[] contacts = new byte[HISTORY];
     private int inRange, onTarget;
     private record Reference(NeuroProfile profile, NeuroProfile.Focus focus, MatrixSettings matrix,
-                             int delay, int missChance, String name, RotationPreview trace) {}
+                             int delay, String name, RotationPreview trace) {}
     private Reference reference;
     private final DuelPilot pilot=new DuelPilot();
     private DuelModel personal;
+    private boolean mace;
+    public void previewMace(boolean heavy) {
+        if (mace==heavy) return;
+        mace=heavy;
+        clearReference();
+    }
+    public void clearReference() {
+        reference=null;
+        restart();
+    }
+
+    private void useModel(DuelModel model) {
+        if (personal==model) return;
+        personal=model;
+        pilot.reset();
+        hand.reset();
+    }
 
     /** A fixed reference never changes the active weapon model or live aura. */
     public void comparePersonal(DuelModel model,String name) {
         if (model==null) return;
         var trace=new RotationPreview();
         trace.personal=model;
-        reference=new Reference(null,null,null,0,0,name,trace);
+        reference=new Reference(null,null,null,0,name,trace);
         restart();
     }
 
@@ -85,8 +100,9 @@ public final class RotationPreview {
                             double sensitivity, double range) {
             AABB frame = targetAt(tick);
             float grid = RotationSmoother.sensitivityStep(sensitivity);
-            advanceBox(frame,neuro.profile(),neuro.region(),matrix,neuro.reactionTicks(),neuro.missChance.getInt(),grid,range);
-            matrixRun.advanceBox(frame,null,null,matrix,0,0,grid,range);
+            useModel(neuro.training.active(mace));
+            advanceBox(frame,neuro.profile(),neuro.region(),matrix,neuro.reactionTicks(),grid,range);
+            matrixRun.advanceBox(frame,null,null,matrix,0,grid,range);
             customRun.advanceCustomBox(frame,custom,null,sensitivity,range);
         }
     }
@@ -128,7 +144,7 @@ public final class RotationPreview {
             snapshot.controls.get(i).setValueQuiet(matrix.controls.get(i).get());
         }
         reference = new Reference(adaptive ? neuro.profile() : null, neuro.region(), snapshot,
-                neuro.reactionTicks(), neuro.missChance.getInt(), adaptive ? neuro.style.get() : "Matrix", new RotationPreview());
+                neuro.reactionTicks(), adaptive ? "Auto" : "Matrix", new RotationPreview());
         restart();
     }
 
@@ -151,8 +167,6 @@ public final class RotationPreview {
 
     public void restart() {
         rng.setSeed(SEED);
-        swings.setSeed(SEED+1);
-        missed = false;
         hand.reset();
         pilot.reset();
         direct = new RotationRandom(SEED);
@@ -205,7 +219,7 @@ public final class RotationPreview {
     public boolean pulse() { return tick-lastSwing <= 3; }
     /** -1 is an intentional miss, +1 a simulated hit, 0 no swing. */
     public int swing(int ago) { return events[Math.floorMod(tick-1-ago,HISTORY)]; }
-    public boolean lastMiss() { return missed; }
+    public boolean lastMiss() { return count>0 && swing(0)<0; }
 
     /** Keep sub-tick time across frames. Limit catch-up after a long pause or a window resize. */
     public int steps(long now) {
@@ -223,15 +237,16 @@ public final class RotationPreview {
     }
 
     public void advance(NeuroSettings neuro, MatrixSettings matrix, boolean useNeuro, float grid, double range) {
+        useModel(useNeuro && (reference==null || reference.trace.personal==null) ? neuro.training.active(mace) : null);
         AABB frame = targetAt(tick);
         if (reference != null) {
-            reference.trace.advanceBox(frame,reference.profile,reference.focus,reference.matrix,reference.delay,reference.missChance,grid,range);
+            reference.trace.advanceBox(frame,reference.profile,reference.focus,reference.matrix,reference.delay,grid,range);
         }
-        advanceBox(frame,useNeuro ? neuro.profile() : null,neuro.region(),matrix,neuro.reactionTicks(),neuro.missChance.getInt(),grid,range);
+        advanceBox(frame,useNeuro ? neuro.profile() : null,neuro.region(),matrix,neuro.reactionTicks(),grid,range);
     }
 
     private void advanceBox(AABB frame, NeuroProfile profile, NeuroProfile.Focus focus, MatrixSettings matrix,
-                            int reaction, int missChance, float grid, double range) {
+                            int reaction, float grid, double range) {
         box = frame;
         boolean reachable = box.distanceToSqr(EYE) <= range*range;
         boolean ready = tick - lastSwing >= SWING_INTERVAL && reachable;
@@ -251,18 +266,16 @@ public final class RotationPreview {
             desired = matrix.desired(EYE,box,current);
             current = matrix.step(current,desired,ready,tick,direct,grid);
         }
-        finishStep(reachable,ready,profile!=null,missChance,range);
+        finishStep(reachable,ready,profile!=null,range);
     }
 
-    private void finishStep(boolean reachable, boolean ready, boolean adaptive, int missChance, double range) {
+    private void finishStep(boolean reachable, boolean ready, boolean adaptive, double range) {
         contact = box.clip(EYE,EYE.add(current.directionVector().scale(range))).isPresent();
         recordContact(reachable);
         events[tick % HISTORY] = 0;
         if (contact && ready) {
-            missed = adaptive && !hand.inCombo()
-                    && dev.workutadlc.module.impl.KillAuraModule.missSwing(missChance,missed,swings.nextInt(100));
-            events[tick % HISTORY] = (byte)(missed ? -1 : 1);
-            if (adaptive && !missed) hand.onSwing();
+            events[tick % HISTORY] = 1;
+            if (adaptive && personal==null) hand.onSwing();
             if (personal!=null) pilot.swing();
             lastSwing = tick;
         }
@@ -280,7 +293,7 @@ public final class RotationPreview {
         float distance = (float)Math.min(1,EYE.distanceTo(aim)/Math.max(.5,range));
         current = profile.step(current.yaw(),current.pitch(),desired.yaw(),desired.pitch(),distance,sensitivity,tick).rotation();
         boolean reachable = box.distanceToSqr(EYE) <= range*range;
-        finishStep(reachable,reachable && tick-lastSwing>=SWING_INTERVAL,false,0,range);
+        finishStep(reachable,reachable && tick-lastSwing>=SWING_INTERVAL,false,range);
     }
 
     private void save() {

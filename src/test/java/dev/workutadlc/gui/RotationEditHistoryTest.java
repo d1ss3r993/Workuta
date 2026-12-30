@@ -15,8 +15,8 @@ class RotationEditHistoryTest {
             var history=new RotationEditHistory(aura);
             history.record();
             assertFalse(history.canUndo());
-            aura.neuroSettings().style.setValueQuiet("Sharp");
-            aura.neuroSettings().focus.setValueQuiet("Center");
+            aura.getRotationSetting().setValueQuiet("Custom");
+            aura.matrixSettings().yaw.setValueQuiet(30d);
             history.record();
             profile.setPointPath("Shuffle");
             profile.applyTemplate(CustomRotationProfile.Template.QUICK);
@@ -25,11 +25,11 @@ class RotationEditHistoryTest {
             assertTrue(history.move(false));
             assertTrue(profile.matches(CustomRotationProfile.Template.BALANCED));
             assertEquals("Cycle",profile.pointPath());
-            assertTrue(aura.neuroSettings().style.is("Sharp"));
+            assertTrue(aura.getRotationSetting().is("Custom"));
             assertTrue(history.move(false));
             assertFalse(history.canUndo());
-            assertTrue(aura.neuroSettings().style.is("Balanced"));
-            assertTrue(aura.neuroSettings().focus.is("Torso"));
+            assertTrue(aura.getRotationSetting().is("Grim"));
+            assertEquals(aura.matrixSettings().yaw.getDefaultValue(),aura.matrixSettings().yaw.getValue());
             assertTrue(history.move(true));
             assertTrue(history.move(true));
             assertTrue(profile.matches(CustomRotationProfile.Template.QUICK));

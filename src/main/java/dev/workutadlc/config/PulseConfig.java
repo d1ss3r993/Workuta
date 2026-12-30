@@ -265,6 +265,7 @@ public final class PulseConfig {
             // A gesture is a one-shot action. Restoring it would force the camera on login.
             boolean persistEnabled = !(module instanceof dev.workutadlc.module.impl.EmotesModule)
                     && module.isRawEnabled()
+                    && !(module instanceof dev.workutadlc.module.impl.KillAuraModule aura && aura.neuroSettings().training.teaching())
                     && (!includeClickGuiKey || module.getBind() == null || module.getBind().mode() != BindMode.HOLD);
             mObj.addProperty("enabled", persistEnabled);
 

@@ -16,8 +16,6 @@ class RotationPresetsTest {
         try {
             custom.resetAll();
             var neuro=aura.neuroSettings();
-            neuro.style.setValueQuiet("Sharp");
-            neuro.edit(neuro.controls.getFirst(),27);
             var profile=neuro.profile();
             aura.matrixSettings().yaw.setValueQuiet(30d);
             aura.getRotationSetting().setValueQuiet("Matrix");
@@ -35,7 +33,7 @@ class RotationPresetsTest {
             assertNull(presets.slot(1));
             saved.getAsJsonObject("0").addProperty("Rotation","Custom");
             assertEquals("Matrix",presets.slot(0).mode());
-            assertEquals("Manual",presets.slot(0).neuroStyle());
+            assertFalse(saved.getAsJsonObject("0").has("Neuro profile"));
             assertEquals("Nearest",presets.slot(0).matrixFocus());
             assertEquals("Glide",presets.slot(0).customPath());
             assertTrue(custom.matches(CustomRotationProfile.Template.BALANCED));
@@ -86,6 +84,8 @@ class RotationPresetsTest {
         for (var name : java.util.List.of("Shard", "Spooky", "SpookyTime", "FunTime", "Smooth", "Плавный")) {
             var data = original.deepCopy();
             data.getAsJsonObject("0").addProperty("Rotation", name);
+            data.getAsJsonObject("0").addProperty("Neuro profile","Manual");
+            data.getAsJsonObject("0").addProperty("Neuro reaction",250);
             presets.fromJson(data);
             assertEquals(original, presets.toJson(), name);
             assertEquals("Grim", KillAuraRotationEngine.savedMode(name));
@@ -120,7 +120,7 @@ class RotationPresetsTest {
         var config=PulseConfig.getInstance();
         var original=config.serialize(true);
         try {
-            aura.neuroSettings().style.setValueQuiet("Steady");
+            aura.getRotationSetting().setValueQuiet("Custom");
             presets.save(2);
             var expected=presets.slot(2);
             var local=config.serialize(true);
