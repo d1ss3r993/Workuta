@@ -134,6 +134,7 @@ public final class WorkutaDLCClient implements ClientModInitializer {
         });
 
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            ModuleManager.getInstance().getAmbience().installFoliage(client);
             if (org.lwjgl.system.Platform.get() == org.lwjgl.system.Platform.MACOSX) return;
             try (var stream = WorkutaDLCClient.class.getResourceAsStream("/assets/workutadlc/icon.png")) {
                 if (stream == null) return;

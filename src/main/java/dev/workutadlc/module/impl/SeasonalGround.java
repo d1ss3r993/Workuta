@@ -6,9 +6,6 @@ import dev.workutadlc.render.ColorUtil;
 import dev.workutadlc.render.Draw3D;
 import dev.workutadlc.render.WorldRender3D;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ParticleStatus;
@@ -37,13 +34,7 @@ final class SeasonalGround {
     private static final int NONE = Integer.MIN_VALUE;
     private static final class Cell {
         int x,z,top=NONE,floor=NONE,seed;
-        boolean tree,spruce,water,solid,grass;
-        int layers;
-        BlockState leaves;
-        boolean hasLeaf(int height) {
-            int depth=top-height;
-            return top!=NONE && depth>=0 && depth<6 && (layers&(1<<depth))!=0;
-        }
+        boolean tree,water,solid,grass;
     }
     private record Patch(Cell first,int width,int depth) {}
 
@@ -52,8 +43,7 @@ final class SeasonalGround {
 
         private static boolean matches(Cell c,Cell n) {
             return n.floor==c.floor && n.top==c.top && n.water==c.water && n.solid==c.solid
-                    && n.grass==c.grass && n.layers==c.layers
-                    && (!c.tree || n.leaves.getBlock()==c.leaves.getBlock());
+                    && n.grass==c.grass && n.tree==c.tree;
         }
 
         // Greedy rectangles stay valid until a column in this chunk changes.
@@ -64,7 +54,7 @@ final class SeasonalGround {
                 Cell c=cells[i];
                 if(c.top==NONE) continue;
                 int width=1,depth=1;
-                int limit=c.tree?4:16;
+                int limit=16;
                 while(width<limit && (i&15)+width<16 && !used.get(i+width)
                         && matches(c,cells[i+width])) width++;
                 rows: while(depth<limit && i+depth*16<256) {
@@ -81,7 +71,7 @@ final class SeasonalGround {
         final Cell[] cells=new Cell[256];
         final BitSet dirty=new BitSet(256);
         AABB bounds;
-        boolean trees;
+        boolean water;
         Tile(int x, int z) {
             for(int i=0;i<256;i++) {
                 Cell c=cells[i]=new Cell();
@@ -126,20 +116,11 @@ final class SeasonalGround {
         int x=c.x,z=c.z;
         c.top=chunk.getHeight(Heightmap.Types.MOTION_BLOCKING,x&15,z&15)+1;
         c.floor=c.top;
-        c.tree=c.spruce=c.grass=c.water=c.solid=false;
-        c.leaves=null;
-        c.layers=0;
+        c.tree=c.grass=c.water=c.solid=false;
         if(c.top<=chunk.getMinY()) { c.top=c.floor=NONE; return; }
         var state=chunk.getBlockState(pos.set(x,c.top-1,z));
         c.tree=state.is(BlockTags.LEAVES);
-        c.spruce=state.is(Blocks.SPRUCE_LEAVES);
         if(c.tree) {
-            c.layers=1;
-            c.leaves=state;
-            for(int depth=1;depth<6;depth++) {
-                if(!chunk.getBlockState(pos.set(x,c.top-1-depth,z)).is(BlockTags.LEAVES)) break;
-                c.layers|=1<<depth;
-            }
             c.floor=chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,x&15,z&15)+1;
             state=chunk.getBlockState(pos.set(x,c.floor-1,z));
         }
@@ -154,11 +135,11 @@ final class SeasonalGround {
         tile.dirty.clear();
         tile.rebuildPatches();
         int low=world.getMaxY(), high=world.getMinY();
-        tile.trees=false;
+        tile.water=false;
         for(Cell c:tile.cells) if(c.top!=NONE) {
             low=Math.min(low,c.floor);
             high=Math.max(high,c.top);
-            tile.trees|=c.tree;
+            tile.water|=c.water;
         }
         int x=tile.cells[0].x,z=tile.cells[0].z;
         tile.bounds=new AABB(x-2,low-7,z-2,x+18,Math.max(high,low)+9,z+18);
@@ -242,33 +223,13 @@ final class SeasonalGround {
         Vector3f right=new Vector3f(),up=new Vector3f();
         ctx.fillCameraBasis(right,up);
         Frame f=new Frame(a,scene,right,up,rainRadius,seconds);
-        if(ground && (scene==Scene.JAPAN || scene==Scene.AUTUMN || scene==Scene.HALLOWEEN)) {
-            var models=ctx.mc().getModelManager().getBlockStateModelSet();
-            var atlas=models.getParticleMaterial(Blocks.OAK_LEAVES.defaultBlockState()).sprite().atlasLocation();
-            // Tint only exposed faces with the active resource pack's transparent leaf sprites.
-            ctx.collector().submitCustomGeometry(ctx.poseStack(),RenderTypes.entityTranslucent(atlas,false),(p,v)->{
-                for(Tile tile:visible) {
-                    if(!tile.trees) continue;
-                    double dx=tile.cells[0].x+8-ctx.camX(), dz=tile.cells[0].z+8-ctx.camZ();
-                    boolean near=dx*dx+dz*dz<40*40;
-                    int count=near?256:tile.patches.size();
-                    for(int i=0;i<count;i++) {
-                        Patch patch=near?null:tile.patches.get(i);
-                        Cell c=near?tile.cells[i]:patch.first;
-                        if(!c.tree || scene==Scene.AUTUMN && c.spruce && a.evergreen.get()) continue;
-                        float x=(float)(c.x-ctx.camX()),z=(float)(c.z-ctx.camZ()),y=(float)(c.top-ctx.camY());
-                        TextureAtlasSprite sprite=models.getParticleMaterial(c.leaves).sprite();
-                        if(atlas.equals(sprite.atlasLocation()))
-                            f.canopy(p,v,c,sprite,x,y,z,near?1:patch.width,near?1:patch.depth);
-                    }
-                }
-            });
-        }
         ctx.collector().submitCustomGeometry(ctx.poseStack(), RenderTypes.debugQuads(),(p,v)->{
             if(flash>0) f.bolt(p,v,ctx.nowMs(),flash);
             for(Tile tile:visible) {
                 double dx=tile.cells[0].x+8-ctx.camX(), dz=tile.cells[0].z+8-ctx.camZ();
                 double distance2=dx*dx+dz*dz;
+                double height=Math.max(0,ctx.camY()-tile.bounds.maxY);
+                distance2+=height*height;
                 boolean detailed=distance2<21*21;
                 if(ground && !detailed) f.distant(p,v,tile,ctx);
                 if(ground && detailed) {
@@ -324,47 +285,6 @@ final class SeasonalGround {
             return mask;
         }
 
-        private void canopy(PoseStack.Pose p,VertexConsumer v,Cell c,TextureAtlasSprite uv,float x,float y,float z,int w,int d) {
-            for(int j=0;c.hasLeaf(c.top-j);j++) {
-                int h=c.top-j;
-                float k=unit(c.seed+j*71);
-                int color=switch(scene) {
-                    case JAPAN -> scaleAlpha(lerp(a.flower.get(),0xffff538d,.25f+k*.32f),Math.min(1,fraction(a.blossom)*1.26f));
-                    case AUTUMN -> scaleAlpha(leaf(k),1-fraction(a.bare)*unit(c.seed+4)*1.5f);
-                    default -> scaleAlpha(0xff38243d,fraction(a.wither));
-                };
-                if((color>>>24)==0) continue;
-                float cy=y-j, mx=x+w*.5f, mz=z+d*.5f;
-                if(j==0 && cy<0) face(p,v,uv,mx,cy+.002f,mz,0,1,0,color,w,d);
-                if(!c.hasLeaf(h-1) && cy>1) face(p,v,uv,mx,cy-1.002f,mz,0,-1,0,color,w,d);
-                if(x>0 && openEdge(c.x-1,c.z,0,1,d,h))
-                    face(p,v,uv,x-.002f,cy-.5f,mz,-1,0,0,color,d,1);
-                if(x< -w && openEdge(c.x+w,c.z,0,1,d,h))
-                    face(p,v,uv,x+w+.002f,cy-.5f,mz,1,0,0,color,d,1);
-                if(z>0 && openEdge(c.x,c.z-1,1,0,w,h))
-                    face(p,v,uv,mx,cy-.5f,z-.002f,0,0,-1,color,w,1);
-                if(z< -d && openEdge(c.x,c.z+d,1,0,w,h))
-                    face(p,v,uv,mx,cy-.5f,z+d+.002f,0,0,1,color,w,1);
-            }
-        }
-
-        private boolean openEdge(int x,int z,int dx,int dz,int length,int height) {
-            for(int i=0;i<length;i++)
-                if(!cell(x+dx*i,z+dz*i).hasLeaf(height)) return true;
-            return false;
-        }
-
-        private void face(PoseStack.Pose p,VertexConsumer v,TextureAtlasSprite uv,float x,float y,float z,
-                          int nx,int ny,int nz,int color,int width,int height) {
-            for(int j=0;j<4;j++) {
-                float u=(j<2?-.5f:.5f)*width,b=(j==0||j==3?-.5f:.5f)*height;
-                float px=ny!=0?x+u:x+nz*u,py=ny!=0?y:y+b,pz=ny!=0?z-ny*b:z-nx*u;
-                v.addVertex(p,px,py,pz).setColor(color)
-                        .setUv(u<0?uv.getU0():uv.getU1(),b<0?uv.getV1():uv.getV0())
-                        .setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000e0).setNormal(p,nx,ny,nz);
-            }
-        }
-
         // A corner belongs to four tiles. Shared heights avoid cracks between adjacent snow caps.
         private float height(int x,int z,int floor,float base) {
             if(base==0) return 0;
@@ -394,6 +314,7 @@ final class SeasonalGround {
 
         // Distant ground uses cached rectangles: no per-block snow skirts, sparkles or individual litter.
         private void distant(PoseStack.Pose p, VertexConsumer v, Tile tile, WorldRender3D.Context ctx) {
+            if(!tile.water && (scene==Scene.JAPAN || scene==Scene.FIREFLIES)) return;
             boolean winter=scene==Scene.WINTER, snow=winter || scene==Scene.SNOW;
             for(Patch patch:tile.patches) {
                 Cell c=patch.first;

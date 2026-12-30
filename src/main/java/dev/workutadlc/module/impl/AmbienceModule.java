@@ -148,6 +148,14 @@ public final class AmbienceModule extends Module {
     final BooleanSetting rain = addSetting(new BooleanSetting("Дождь","Дождь и круги на земле",true),()->atmosphere.is("Гроза"));
     final NumberSetting wet = pct("Мокрая земля", "Сила отражений после дождя",60,"Гроза");
     private final BooleanSetting noFog = addSetting(new BooleanSetting("Убрать туман","Убрать дымку вдали, кроме тумана в воде и лаве",false));
+    public void installFoliage(Minecraft mc) {
+        SeasonalFoliage.install(mc, this);
+    }
+
+    String foliageScene() {
+        return isEnabled() && groundCover.get() ? atmosphere.get() : "";
+    }
+
     private final SeasonalGround season=new SeasonalGround();
 
     public void invalidateSurface(ClientLevel level, BlockPos pos) {
