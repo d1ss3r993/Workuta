@@ -51,21 +51,27 @@ section{display:grid;grid-template-columns:repeat(6,1fr);gap:16px;margin:26px 0 
 .arcade .face{border-radius:0}
 .hearts{display:flex;justify-content:space-between;margin-top:.5em;font-size:1.28em}
 .hearts i{width:1em;text-align:center;line-height:1;font-style:normal;background:linear-gradient(90deg,#ff637d var(--fill),#574355 0);background-clip:text;color:transparent}
-.strip{font-size:min(21px,4cqw);width:22em;flex-direction:column;gap:.55em;--t:#8ad4ff}
-.miniTop,.miniDock{display:flex;align-items:center;background:#101523ed;border-radius:.65em;box-shadow:inset 0 0 0 1px #ffffff1a}
-.miniTop{gap:.8em;width:100%;padding:.7em .8em}
-.miniDock{padding:.38em .55em}
-.miniDock .gear{margin:0;gap:.25em}
-.miniDock svg{width:1.95em;height:1.95em;padding:.16em;fill:#65e2ec;background:#ffffff0c;border-radius:.35em}
-.miniDock svg:last-child{fill:#b98251;stroke:#cfdae7;stroke-width:1.5}
-#gold{display:flex;align-items:center;border-left:1px solid #ffffff42;margin-left:.45em;padding-left:.55em;color:#ffda62;font-weight:bold;gap:.15em}
+.strip{font-size:min(21px,3.45cqw);width:27em;align-items:flex-start;flex-direction:column;gap:.55em;--t:#8ad4ff}
+.miniTop,.miniDock,#gold{display:flex;align-items:center;background:#101523ed;border-radius:.65em;box-shadow:inset 0 0 0 1px #ffffff1a}
+.miniTop{gap:.8em;width:22em;padding:.7em .8em;position:relative}
+.miniDock{padding:.34em .55em;gap:.25em}
+.miniDock svg{display:block;width:1.95em;height:1.95em;padding:.16em;fill:#65e2ec;background:#ffffff0c;border-radius:.35em}
+#hands svg:last-child{fill:#b98251;stroke:#cfdae7;stroke-width:1.5}
+#armor div:after{content:"";display:block;margin:.2em .14em .08em;height:.25em;border-radius:.15em;background:linear-gradient(90deg,var(--color) var(--wear),#ffffff35 0)}
+#gold{position:absolute;left:calc(100% + .55em);top:0;height:100%;width:4.5em;justify-content:center;flex-wrap:wrap;align-content:center;color:#ffda62;font-weight:bold;gap:.1em}
 #gold:empty{display:none}
-#gold i{font:1.4em/1 "Segoe UI Symbol";background:linear-gradient(90deg,#ffda62 var(--fill),#675334 0);background-clip:text;color:transparent}
-#gold b{margin-left:.22em}
+#gold i{font:1.35em/1 "Segoe UI Symbol";background:linear-gradient(90deg,#ffda62 var(--fill),#675334 0);background-clip:text;color:transparent}
+#gold b{width:100%;text-align:center}
+@media(prefers-reduced-motion:no-preference){
+ #gold{animation:appear .22s ease-out}
+ #gold i{animation:pop .32s ease-out both;animation-delay:var(--delay)}
+ @keyframes appear{from{opacity:0;transform:translateX(-.55em)}}
+ @keyframes pop{0%{opacity:0;transform:translateY(.5em) scale(.2)}65%{transform:scale(1.16)}100%{opacity:1;transform:scale(1)}}
+}
 #abs{accent-color:#ffda62}
 #bonus{color:#ffda62}
 .card:nth-child(4){grid-column:1/-1;grid-row:1}
-.card:nth-child(4) .scene{height:clamp(185px,27vw,310px)}
+.card:nth-child(4) .scene{height:clamp(200px,30vw,330px)}
 .strip .face{width:2.4em;height:2.4em}
 .strip .track{height:.3em;margin-top:.48em}
 .strip strong{font-size:1.4em;min-width:2.2em;text-align:right}
@@ -97,7 +103,7 @@ const models=[
 ['Стекло','glass',face+body(line(name,hp)+line(gear,dist)+bar)],
 ['Орбита','orbit','<div class="ring">'+face+'</div>'+body(line(name,dist)+line(hp,'<span>из 20 HP</span>'))],
 ['Аркада','arcade','<div class="row">'+face+body(line(name,dist)+'<div class="hearts">'+'<i>♥</i>'.repeat(10)+'</div>')+'</div>'],
-['Мини','strip','<div class="miniTop">'+face+body(line(name,dist)+bar)+hp+'</div><div class="miniDock">'+gear+'<div id="gold"></div></div>'],
+['Мини','strip','<div class="miniDock" id="hands"></div><div class="miniTop">'+face+body(line(name,dist)+bar)+hp+'<div id="gold"></div></div><div class="miniDock" id="armor"></div>'],
 ['Импульс','flare','<div class="row">'+face+body(line(name,dist)+gear)+hp+'</div>'+bar]];
 const portrait=document.createElement('canvas');portrait.width=portrait.height=10;
 const pen=portrait.getContext('2d');
@@ -125,6 +131,15 @@ models.forEach(([title,style,html],i)=>{
  card.onclick=()=>{document.querySelectorAll('.card').forEach(el=>el.setAttribute('aria-pressed',el===card));$('#choice').textContent='Выбран №'+(i+1)+' · '+title};
  $('section').append(card);
 });
+const equipment=document.createElement('div');
+equipment.innerHTML=gear;
+equipment.querySelectorAll('svg').forEach((icon,i)=>{
+ if(i>=4){$('#hands').append(icon);return}
+ const slot=document.createElement('div'), percent=[92,68,34,7][i];
+ slot.style.setProperty('--wear',percent+'%');
+ slot.style.setProperty('--color',percent<=20?'#ff6475':percent<=50?'#ffbf52':'#66e4af');
+ slot.title='Прочность '+percent+'%';slot.append(icon);$('#armor').append(slot);
+});
 function health(v){
  const range=$('#range');range.value=v;v=+range.value;
  $('#value').textContent=v+' / 20';document.body.style.setProperty('--hp',v*5+'%');document.body.style.setProperty('--trail',v*5+'%');
@@ -138,7 +153,7 @@ function absorption(v){
  const gold=$('#gold');gold.replaceChildren();
  if(!v)return;
  for(let i=0;i<(v>6?1:Math.ceil(v/2));i++){
-  const heart=document.createElement('i');heart.textContent='♥';
+  const heart=document.createElement('i');heart.textContent='♥';heart.style.setProperty('--delay',i*50+'ms');
   heart.style.setProperty('--fill',Math.min(100,(v-i*2)*50)+'%');gold.append(heart);
  }
  const amount=document.createElement('b');amount.textContent='+'+v;gold.append(amount);

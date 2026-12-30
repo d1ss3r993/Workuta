@@ -1415,7 +1415,7 @@ public final class InterfaceModule extends Module {
                 targetDamageTrailAnim.snapTo(hpRatio);
                 targetDisplayHpAnim.snapTo(resolvedHp.health());
                 targetDisplayAbsAnim.snapTo(resolvedHp.absorption());
-                targetAbsVisAnim.snapTo(resolvedHp.absorption() > .05f ? 1 : 0);
+                targetAbsVisAnim.snapTo(0);
                 targetHurtAnim.snapTo(0.0f);
                 lastTargetHp = resolvedHp.health();
                 lastTargetDmgMs = now;
@@ -1499,23 +1499,25 @@ public final class InterfaceModule extends Module {
 
         boolean hasAbs = abs > 0.05f || shownAbs > 0.05f;
         targetAbsVisAnim.setTarget(abs > 0.05f ? 1.0f : 0.0f);
-        float absVis = preview ? (abs > 0.05f ? 1.0f : 0.0f) : Mth.clamp(targetAbsVisAnim.update(dt), 0.0f, 1.0f);
+        float absVis = Mth.clamp(targetAbsVisAnim.update(dt), 0.0f, 1.0f);
 
-        float cardW = 160;
-        float headerH = 28, gap = 4, gearH = 20;
-        float cardH = headerH + gap + gearH;
+        float cardW = 160, headerH = 28, gap = 4, handsH = 19, armorH = 23, bonusW = 33;
+        float cardH = handsH + headerH + armorH + 2 * gap;
+        // Reserve the side badge so gaining absorption never moves the main card.
+        float boundsW = cardW + gap + bonusW;
         HudDragManager drag = HudDragManager.getInstance();
-        float x = drag.resolveX("target_hud", cardW * sc, ctx.getLogicalWidth());
-        float y = drag.resolveY("target_hud", cardH * sc, ctx.getLogicalHeight());
-        drag.recordBounds("target_hud", "Target HUD", x, y, cardW * sc, cardH * sc);
+        float x = drag.resolveX("target_hud", boundsW * sc, ctx.getLogicalWidth());
+        float top = drag.resolveY("target_hud", cardH * sc, ctx.getLogicalHeight());
+        drag.recordBounds("target_hud", "Target HUD", x, top, boundsW * sc, cardH * sc);
+        float y = top + handsH + gap;
 
         float alpha = Math.max(0.0f, Math.min(1.0f, vis)) * modAlpha;
         float enterScale = (0.84f + 0.16f * vis) * swScale * (1.0f + 0.024f * hurt);
         boolean isFriend = cachedTargetFriend && !preview;
 
         ctx.pushTransform();
-        ctx.scaleAround(x, y, sc, sc);
-        ctx.scaleAround(x + cardW * 0.5f, y + cardH * 0.5f, enterScale, enterScale);
+        ctx.scaleAround(x, top, sc, sc);
+        ctx.scaleAround(x + cardW * 0.5f, top + cardH * 0.5f, enterScale, enterScale);
 
         float boxSize = 18, boxX = x + 6, boxY = y + 5;
         var theme = M3ThemeManager.getInstance();
@@ -1538,16 +1540,14 @@ public final class InterfaceModule extends Module {
         int heartCount = hearts.overflowHearts() > 0 ? 1 : hearts.visibleSlots();
         boolean bonus = hasAbs && absVis > .05f && heartCount > 0;
         String extra = "+" + formatAbsorptionHp(shownAbs);
-        float extraWidth = Math.min(25, ctx.measureBoldText(extra, 8));
-        float gearW = TARGET_GEAR.length * 16 + 6;
-        float bonusW = bonus ? 12 + heartCount * 9 + extraWidth : 0;
-        float dockW = gearW + bonusW;
-        float dockX = x + (cardW - dockW) / 2, dockY = y + headerH + gap;
+        float bonusX = x + cardW + gap - 4 * (1 - absVis);
+        float armorY = y + headerH + gap;
         float opacity = theme.getEffectiveHudAlpha();
         ctx.beginSdfBatch();
         ctx.drawElevationShadow(x, y, cardW, headerH, 5, 1, ColorUtil.scaleAlpha(scheme.shadow(), alpha * .65f));
         hudSurface(ctx, scheme, x, y, cardW, headerH, 4, opacity, alpha);
-        hudSurface(ctx, scheme, dockX, dockY, dockW, gearH, 4, opacity, alpha);
+        hudSurface(ctx, scheme, x, top, 38, handsH, 4, opacity, alpha);
+        hudSurface(ctx, scheme, x, armorY, 70, armorH, 4, opacity, alpha);
         ctx.fillPill(barX, barY, barW, barH, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .16f));
         if (trailRatio > animHpRatio + 0.005f) {
             float trailW = Math.min(barW, Math.max(barH, barW * trailRatio));
@@ -1562,13 +1562,16 @@ public final class InterfaceModule extends Module {
                     ColorUtil.scaleAlpha(barLeft, alpha), ColorUtil.scaleAlpha(barRight, alpha));
         }
         if (bonus) {
-            float divider = dockX + gearW;
-            ctx.fillPill(divider, dockY+4, .7f, 12, ColorUtil.scaleAlpha(scheme.onSurface(), .22f * alpha * absVis));
+            hudSurface(ctx, scheme, bonusX, y, bonusW, headerH, 4, opacity, alpha * absVis);
             for (int i = 0; i < heartCount; i++) {
                 float fill = i < hearts.fullHearts() ? 1 : .5f;
-                ctx.drawHeart(divider+8+i*9, dockY+10, 7, fill,
-                        ColorUtil.scaleAlpha(GOLD_HEART_LIGHT, alpha * absVis),
-                        ColorUtil.scaleAlpha(GOLD_HEART_OUTLINE, alpha * absVis),
+                float t = Mth.clamp((absVis - .13f * i) / .74f, 0, 1);
+                if (t <= .01f) continue;
+                float pop = t + .38f * (float) Math.sin(Math.PI * t);
+                float cx = bonusX + bonusW / 2 + (i - (heartCount - 1) * .5f) * 9;
+                ctx.drawHeart(cx, y + 9 + 4 * (1 - pop), 7 * pop, fill,
+                        ColorUtil.scaleAlpha(GOLD_HEART_LIGHT, alpha * t),
+                        ColorUtil.scaleAlpha(GOLD_HEART_OUTLINE, alpha * t),
                         ColorUtil.scaleAlpha(0xFFFFF6B0, alpha * absVis));
             }
         }
@@ -1602,20 +1605,29 @@ public final class InterfaceModule extends Module {
         ctx.drawText(distance, distanceX, y + 6, 7, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha));
         ctx.drawCenteredText(health, hpX+hpWidth/2, y+headerH/2, hpSize, ColorUtil.scaleAlpha(accent, alpha), true);
         if (bonus) {
-            ctx.drawCenteredText(ctx.truncateText(extra, 25, 8, true), dockX+dockW-5-extraWidth/2, dockY+10, 8,
+            ctx.drawCenteredText(ctx.truncateText(extra, 25, 8, true), bonusX + bonusW / 2, y + 19, 8,
                     ColorUtil.scaleAlpha(gold, alpha * absVis), true);
         }
         ctx.endTextBatch();
         if (isFriend) ctx.drawIcon(PulseIcon.FRIENDS, boxX + boxSize-2, boxY + boxSize-2, 10, ColorUtil.scaleAlpha(accent,alpha));
         LivingEntity model = trackedTarget != null ? trackedTarget : preview && mc != null ? mc.player : null;
         for (int i = 0; i < TARGET_GEAR.length; i++) {
-            float sx = dockX + 4 + i * 16;
+            boolean armor = i < ARMOR_SLOTS.length;
+            float sx = x + 4 + (armor ? i : i - ARMOR_SLOTS.length) * 16;
+            float sy = armor ? armorY : top;
             ItemStack item = model == null ? ItemStack.EMPTY : model.getItemBySlot(TARGET_GEAR[i]);
-            ctx.fillRoundedRect(sx, dockY+3, 14, 14, 3, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .08f));
+            ctx.fillRoundedRect(sx, sy+3, 14, 14, 3, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .08f));
             if (item.isEmpty()) {
-                ctx.fillPill(sx+5, dockY+9.25f, 4, 1.5f, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha * .48f));
+                ctx.fillPill(sx+5, sy+9.25f, 4, 1.5f, ColorUtil.scaleAlpha(scheme.onSurfaceVariant(), alpha * .48f));
             } else if (alpha > .1f) {
-                ctx.drawItem(item, sx+1, dockY+4, 12);
+                ctx.drawItem(item, sx+1, sy+4, 12);
+                if (armor && item.isDamageableItem() && item.getMaxDamage() > 0) {
+                    float remaining = Mth.clamp(1f - (float) item.getDamageValue() / item.getMaxDamage(), 0, 1);
+                    int color = remaining <= .2f ? 0xFFFF6475 : remaining <= .5f ? 0xFFFFBF52 : 0xFF66E4AF;
+                    ctx.fillPill(sx+1, sy+18, 12, 1.8f, ColorUtil.scaleAlpha(scheme.onSurface(), alpha * .22f));
+                    if (remaining > 0) ctx.fillPill(sx+1, sy+18, Math.max(1, 12 * remaining), 1.8f,
+                            ColorUtil.scaleAlpha(color, alpha));
+                }
             }
         }
         ctx.popTransform();
