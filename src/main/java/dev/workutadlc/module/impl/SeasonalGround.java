@@ -423,6 +423,28 @@ final class SeasonalGround {
             }
         }
 
+        // Fade the straw over exposed grass edges, leaving the soil texture visible.
+        private void fieldEdge(PoseStack.Pose p,VertexConsumer v,Cell c,float x,float y,float z,float alpha) {
+            for(int side=0;side<4;side++) {
+                int nx=side==0?-1:side==1?1:0, nz=side==2?-1:side==3?1:0;
+                Cell next=cell(c.x+nx,c.z+nz);
+                if(next.floor==NONE || next.floor>=c.floor) continue;
+                float ax=x+.5f+nx*.504f-nz*.5f, az=z+.5f+nz*.504f+nx*.5f;
+                float drop=.32f;
+                int straw=scaleAlpha(0xffd6a44b,alpha), shade=scaleAlpha(0xff97622b,alpha*.65f);
+                int seed=c.seed+side*91;
+                for(int n=1;n<=6;n++) {
+                    float bx=ax+nz/6f,bz=az-nx/6f;
+                    float end=n==6?.32f:.24f+.24f*unit(seed+n);
+                    Draw3D.emitQuad(p,v,ax,y,az,straw,ax,y-.17f,az,shade,
+                            bx,y-.17f,bz,shade,bx,y,bz,straw);
+                    Draw3D.emitQuad(p,v,ax,y-.17f,az,shade,ax,y-drop,az,0x00865b27,
+                            bx,y-end,bz,0x00865b27,bx,y-.17f,bz,shade);
+                    ax=bx; az=bz; drop=end;
+                }
+            }
+        }
+
         // Ground decorations never place blocks or change collision. Geometry and
         // seed positions are fixed in the world, so crossing a chunk cannot reshuffle flowers.
         private void pasture(PoseStack.Pose p,VertexConsumer v,Cell c,float x,float y,float z,float fade) {
@@ -432,6 +454,7 @@ final class SeasonalGround {
             float dist=x*x+y*y+z*z;
             float near=Math.clamp((361-dist)/180,0,1);
             if(near<=0 || amount<=0) return;
+            if(wheat) fieldEdge(p,v,c,x,y,z,fade*near*Math.min(1,amount*1.3f));
             float breeze=(float)Math.sin(c.x*.71+c.z*.54+t*1.63)*fraction(a.wind);
             float count=wheat?amount*(1+4*Math.clamp((166-dist)/128,0,1)):amount*.45f;
             for(int i=0;i<5 && i<count;i++) {
@@ -443,11 +466,28 @@ final class SeasonalGround {
                 float tx=bx+.19f*breeze+.06f*(unit(k)-.5f),ty=y+height;
                 int base=scaleAlpha(wheat?0xff906126:0xff385824,fade*age);
                 int tip=scaleAlpha(wheat?0xffffe39b:0xffa1c25f,fade*age);
-                float r=wheat?.016f:.011f;
+                float r=wheat?.012f:.011f;
                 float dx=right.x*r,dz=right.z*r;
                 Draw3D.emitDoubleSidedQuad(p,v,bx-dx,y,bz-dz,base,bx+dx,y,bz+dz,base,
                         tx+dx,ty,bz+dz,tip,tx-dx,ty,bz-dz,tip);
                 if(wheat) {
+                    if(dist<121) {
+                        float opacity=fade*age*Math.min(1,(121-dist)/40);
+                        int root=scaleAlpha(0xff99732e,opacity);
+                        int leafTip=scaleAlpha(lerp(0xffcab34d,0xffffd577,unit(k+33)),opacity);
+                        for(int n=0;n<3;n++) {
+                            float f=.07f+n*.165f, stem=bx+(tx-bx)*f, sy=y+height*f;
+                            double angle=unit(k+58)*6.283185+n*2.4;
+                            float ux=(float)Math.cos(angle),uz=(float)Math.sin(angle);
+                            float reach=.14f+.12f*unit(k+73+n), rise=.19f+.13f*unit(k+97+n);
+                            float mx=stem+ux*reach*.42f+.035f*breeze,mz=bz+uz*reach*.42f;
+                            float my=sy+rise*.74f, width=.032f;
+                            Draw3D.emitDoubleSidedQuad(p,v,stem,sy,bz,root,
+                                    mx-uz*width,my,mz+ux*width,leafTip,
+                                    stem+ux*reach+.08f*breeze,sy+rise,bz+uz*reach,leafTip,
+                                    mx+uz*width,my,mz-ux*width,root);
+                        }
+                    }
                     int grain=scaleAlpha(lerp(0xffe6a544,0xffffeeaf,unit(k+19)),fade*age);
                     float bend=.25f*breeze+(unit(k+7)-.5f)*.38f;
                     sprite(p,v,tx,ty-.04f,bz,.034f,.147f,-bend,grain);
