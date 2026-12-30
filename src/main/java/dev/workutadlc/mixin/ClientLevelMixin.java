@@ -17,6 +17,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ClientLevel.class)
 public final class ClientLevelMixin {
+    @Inject(method = "setBlocksDirty", at = @At("HEAD"))
+    private void workuta$surfaceChanged(BlockPos pos, BlockState before, BlockState after, CallbackInfo ci) {
+        var ambience = ModuleManager.getInstance().getAmbience();
+        if (ambience != null) ambience.invalidateSurface((ClientLevel)(Object)this, pos);
+    }
+
+    @Inject(method = "onChunkLoaded", at = @At("HEAD"))
+    private void workuta$refreshChunk(net.minecraft.world.level.ChunkPos pos, CallbackInfo ci) {
+        var ambience = ModuleManager.getInstance().getAmbience();
+        if (ambience != null) ambience.forgetSurface((ClientLevel)(Object)this, pos);
+    }
+
+    @Inject(method = "unload", at = @At("HEAD"))
+    private void workuta$dropChunk(net.minecraft.world.level.chunk.LevelChunk chunk, CallbackInfo ci) {
+        var ambience = ModuleManager.getInstance().getAmbience();
+        if (ambience != null) ambience.forgetSurface((ClientLevel)(Object)this, chunk.getPos());
+    }
+
     @Inject(method = "addDestroyBlockEffect", at = @At("HEAD"), cancellable = true)
     private void pulse$hideDestroyParticles(BlockPos pos, BlockState state, CallbackInfo ci) {
         if (VisualStealth.isWorldVisualSuppressed()) {

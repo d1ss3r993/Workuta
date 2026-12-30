@@ -35,7 +35,7 @@ public final class HudMixin {
         if (workuta$vitals == null) {
             if (VisualStealth.isHudSuppressed()) return true;
             InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
-            if (ui == null || !ui.usesCustomHotbar()) return true;
+            if (ui == null || !ui.useCustomVitals(sprite.getPath().startsWith("hud/food_"))) return true;
             workuta$vitals = HotbarRenderer.beginVitals(graphics);
         }
         return !HotbarRenderer.drawVital(workuta$vitals, sprite, x, y);

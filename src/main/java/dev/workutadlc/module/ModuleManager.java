@@ -128,6 +128,7 @@ public final class ModuleManager {
     private static final ModuleManager INSTANCE = new ModuleManager();
 
     private final List<Module> modules = new ArrayList<>();
+    private List<Module> components = List.of();
     private final List<Module> modulesView = Collections.unmodifiableList(modules);
     private final Map<Category, List<Module>> byCategory = new EnumMap<>(Category.class);
     private final Map<Category, List<Module>> byCategoryView = new EnumMap<>(Category.class);
@@ -302,7 +303,7 @@ public final class ModuleManager {
         jesus = register(new JesusModule());
 
         // Render (33)
-        interfaceModule = register(new InterfaceModule());
+        interfaceModule = new InterfaceModule();
         fullbright = register(new FullbrightModule());
         nameTags = register(new NameTagsModule());
         entityEsp = register(new EntityEspModule());
@@ -379,6 +380,11 @@ public final class ModuleManager {
         // Sort modules alphabetically across global list and each category
         Comparator<Module> alpha = Comparator.comparing(Module::getName, String.CASE_INSENSITIVE_ORDER);
         modules.sort(alpha);
+        // The HUD shares lifecycle and profile storage, but is not a toggleable module.
+        var entries = new ArrayList<>(modules);
+        entries.add(interfaceModule);
+        entries.sort(alpha);
+        components = List.copyOf(entries);
         for (List<Module> catList : byCategory.values()) {
             catList.sort(alpha);
         }
@@ -419,6 +425,10 @@ public final class ModuleManager {
         modules.add(module);
         byCategory.get(module.getCategory()).add(module);
         return module;
+    }
+
+    public List<Module> getComponents() {
+        return components;
     }
 
     public List<Module> getModules() {
@@ -672,7 +682,7 @@ public final class ModuleManager {
             }
         }
         wasManualDuel = manual;
-        for (Module m : modules) {
+        for (Module m : components) {
             if (manual && isDuelAssist(m)) continue;
             if (m.isEnabled() || (m instanceof EmotesModule em && em.isWheelOpen())) {
                 m.onTick(mc);
@@ -701,7 +711,7 @@ public final class ModuleManager {
             return;
         }
         float toggleDt = dev.workutadlc.theme.M3ThemeManager.getInstance().animationDelta(dt);
-        for (Module m : modules) {
+        for (Module m : components) {
             m.updateToggleAnim(toggleDt);
             if (m.isEnabled() || !m.getToggleAnim().isSettled()
                     || (m instanceof EmotesModule em && em.shouldRenderWheel())) {

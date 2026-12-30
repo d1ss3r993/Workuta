@@ -143,6 +143,13 @@ public final class InterfaceModule extends Module {
     private final BooleanSetting customHotbar = addSetting(new BooleanSetting(
             "Custom Hotbar", "Use themed slots, smooth selection and rounded hearts", true
     ));
+    private final BooleanSetting customHearts = addSetting(new BooleanSetting(
+            "Custom Hearts", "Use rounded player hearts", true));
+    private final BooleanSetting customFood = addSetting(new BooleanSetting(
+            "Custom Hunger", "Use diamond-shaped hunger icons", true));
+    public boolean useCustomVitals(boolean food) {
+        return usesCustomHotbar() && (food ? customFood : customHearts).get();
+    }
     public boolean usesCustomHotbar() { return isEnabled() && customHotbar.get(); }
 
     private final MultiSelectSetting hudOptions = addSetting(new MultiSelectSetting(
@@ -317,9 +324,23 @@ public final class InterfaceModule extends Module {
     private float[] cachedWordProg = new float[16];
     private float cachedWordTotalW = 0.0f;
 
+    private final Map<String, NumberSetting> widgetScales = new java.util.HashMap<>();
+
+    public NumberSetting widgetScale(String id) {
+        return widgetScales.get(id);
+    }
+
+    private float scaled(String id, float base) {
+        return base * widgetScales.get(id).getFloat();
+    }
+
     public InterfaceModule() {
         super("interface", "Interface", "WorkutaDLC draggable compact HUD widgets (drag in chat)",
                 Category.RENDER, Bind.NONE, true);
+        for (String id : List.of("watermark", "coordinates", "arraylist", "target_hud", "potion_hud",
+                "keybinds_hud", "armor_hud", "keystrokes", "media_hud", "island")) {
+            widgetScales.put(id, addSetting(new NumberSetting("Scale " + id, "", .65, 1.5, .05, 1, "x")));
+        }
     }
 
     public boolean isHudEnabled(String element) {
@@ -706,32 +727,32 @@ public final class InterfaceModule extends Module {
             return;
         }
 
-        if (isHudEnabled("Watermark") || watermarkVisAnim.getValue() > 0.02f) {
+        if (isHudEnabled("Watermark") || isHudOption("Coordinates") || !editorPreview && watermarkVisAnim.getValue() > .02f) {
             renderWatermark(ctx, mc, theme, scheme, expressive, sc, dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("ArrayList") || arrayListVisAnim.getValue() > 0.02f) {
-            renderArrayList(ctx, scheme, expressive, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("ArrayList") || !editorPreview && arrayListVisAnim.getValue() > 0.02f) {
+            renderArrayList(ctx, scheme, expressive, scaled("arraylist", sc), dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Target HUD") || targetVisAnim.getValue() > 0.02f) {
-            renderTargetHud(ctx, mc, scheme, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("Target HUD") || !editorPreview && targetVisAnim.getValue() > 0.02f) {
+            renderTargetHud(ctx, mc, scheme, scaled("target_hud", sc), dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Potion HUD") || potionVisAnim.getValue() > 0.02f) {
-            renderPotionHud(ctx, mc, scheme, expressive, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("Potion HUD") || !editorPreview && potionVisAnim.getValue() > 0.02f) {
+            renderPotionHud(ctx, mc, scheme, expressive, scaled("potion_hud", sc), dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Keybinds HUD") || keybindsVisAnim.getValue() > 0.02f) {
-            renderKeybindsHud(ctx, scheme, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("Keybinds HUD") || !editorPreview && keybindsVisAnim.getValue() > 0.02f) {
+            renderKeybindsHud(ctx, scheme, scaled("keybinds_hud", sc), dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Armor HUD") || armorVisAnim.getValue() > 0.02f) {
-            renderArmorHud(ctx, mc, scheme, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("Armor HUD") || !editorPreview && armorVisAnim.getValue() > 0.02f) {
+            renderArmorHud(ctx, mc, scheme, scaled("armor_hud", sc), dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Keystrokes") || keystrokesVisAnim.getValue() > 0.02f) {
-            renderKeystrokes(ctx, mc, scheme, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("Keystrokes") || !editorPreview && keystrokesVisAnim.getValue() > 0.02f) {
+            renderKeystrokes(ctx, mc, scheme, scaled("keystrokes", sc), dt, modAlpha, editorPreview);
         }
-        if (isHudEnabled("Media Player") || mediaVisAnim.getValue() > 0.02f) {
-            renderMediaPlayer(ctx, scheme, sc, dt, modAlpha, editorPreview);
+        if (isHudEnabled("Media Player") || !editorPreview && mediaVisAnim.getValue() > 0.02f) {
+            renderMediaPlayer(ctx, scheme, scaled("media_hud", sc), dt, modAlpha, editorPreview);
         }
         if (dynamicIsland.get() && (editorPreview || !(mc.gui.screen() instanceof dev.workutadlc.gui.PulseClickGuiScreen))) {
-            renderIsland(ctx,mc,scheme,sc,dt,modAlpha,false);
+            renderIsland(ctx,mc,scheme,scaled("island", sc),dt,modAlpha,false);
         }
     }
 
@@ -813,6 +834,10 @@ public final class InterfaceModule extends Module {
 
     public void drawIslandJournal(PulseDrawContext ctx, M3ColorScheme scheme, float mx, float my, float dt, float alpha) {
         if (dynamicIsland.get()) journal.draw(ctx, scheme, mx, my, dt, alpha, isHudEnabled("Media Player"));
+    }
+
+    public boolean isIslandAt(float x, float y) {
+        return dynamicIsland.get() && journal.onIsland(x, y);
     }
 
     public boolean clickIsland(float mx, float my, int button) {
@@ -1111,7 +1136,7 @@ public final class InterfaceModule extends Module {
             PulseDrawContext ctx, Minecraft mc, M3ThemeManager theme, M3ColorScheme scheme,
             boolean expressive, float sc, float dt, float modAlpha, boolean preview
     ) {
-        watermarkVisAnim.setTarget((isHudEnabled("Watermark") || preview) ? 1.0f : 0.0f);
+        watermarkVisAnim.setTarget((isHudEnabled("Watermark") || isHudOption("Coordinates")) ? 1.0f : 0.0f);
         float vis = preview ? 1.0f : Math.max(0.0f, Math.min(1.06f, watermarkVisAnim.update(dt)));
         if (vis <= 0.02f) {
             return;
@@ -1164,6 +1189,8 @@ public final class InterfaceModule extends Module {
         float wCoords = coordText.isEmpty() ? 0.0f : ctx.measureText(coordText, subSize);
         float targetW=padH+iconSize+4.5f+wBrand+7.6f+userPillW+7.6f+wFps+padH;
         if(!coordText.isEmpty() && cVis>.03f) {
+            float baseScale = sc;
+            sc = scaled("coordinates", sc);
             float cw=wCoords+ctx.measureText(speedText,subSize)+31,ch=16;
             var manager=HudDragManager.getInstance();
             float left=manager.resolveX("coordinates",cw*sc,ctx.getLogicalWidth());
@@ -1191,7 +1218,10 @@ public final class InterfaceModule extends Module {
             ctx.drawText(speedText,divider+5,textY,subSize,ColorUtil.scaleAlpha(scheme.onSurfaceVariant(),a));
             ctx.popTransform();
             if (clipSnow) ctx.popScissor();
+            sc = baseScale;
         }
+        if (!isHudEnabled("Watermark")) return;
+        sc = scaled("watermark", sc);
         watermarkWidthAnim.setTarget(targetW);
         float totalW = preview ? targetW : Math.max(48.0f, watermarkWidthAnim.update(dt));
 
@@ -1264,7 +1294,7 @@ public final class InterfaceModule extends Module {
         }
         if (arrayListBuf.isEmpty() && preview) {
             for (Module m : ModuleManager.getInstance().getModules()) {
-                if (m != this && isCategoryVisibleInArrayList(m.getCategory())) {
+                if (m != this) {
                     arrayListBuf.add(m);
                     if (arrayListBuf.size() >= 3) {
                         break;

@@ -353,7 +353,7 @@ public final class ConfigManager {
     }
 
     public void resetToDefault() {
-        for (Module m : ModuleManager.getInstance().getModules()) {
+        for (Module m : ModuleManager.getInstance().getComponents()) {
             m.resetToDefaults();
         }
         HudDragManager.getInstance().resetAll();

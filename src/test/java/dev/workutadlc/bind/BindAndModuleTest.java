@@ -77,8 +77,11 @@ class BindAndModuleTest {
             assertFalse(list.isEmpty(), "Expected at least 1 module in category " + category);
         }
         ModuleManager mm = ModuleManager.getInstance();
-        assertEquals(104, mm.getModules().size());
-        assertEquals(35, mm.getModules(Category.RENDER).size());
+        assertEquals(103, mm.getModules().size());
+        assertNull(mm.getById("interface"));
+        assertFalse(mm.getModules().contains(mm.getInterfaceModule()));
+        assertTrue(mm.getComponents().contains(mm.getInterfaceModule()));
+        assertEquals(34, mm.getModules(Category.RENDER).size());
         assertNotNull(mm.getScaffold());
         assertNotNull(mm.getAimAssist());
         assertNotNull(mm.getTriggerBot());
@@ -2807,7 +2810,7 @@ class BindAndModuleTest {
         assertFalse(dev.workutadlc.util.SilentRotationManager.isVisualActive());
 
         // 12. Legit / Rage separation, Work In GUI, Recast keep-alive, Mace altitude, standalone AutoMace, MoveFix & Localization
-        assertEquals(74, mm.getModules(dev.workutadlc.module.ModuleTier.LEGIT).size());
+        assertEquals(73, mm.getModules(dev.workutadlc.module.ModuleTier.LEGIT).size());
         assertEquals(30, mm.getModules(dev.workutadlc.module.ModuleTier.RAGE).size());
         assertEquals(6, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.LEGIT).size());
         assertEquals(8, mm.getModules(Category.COMBAT, dev.workutadlc.module.ModuleTier.RAGE).size());

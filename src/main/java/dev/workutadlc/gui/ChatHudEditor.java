@@ -15,6 +15,7 @@ import dev.workutadlc.theme.M3ColorScheme;
 import dev.workutadlc.theme.M3ThemeManager;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -49,6 +50,7 @@ public final class ChatHudEditor {
     private final SpringAnimation guides = new SpringAnimation(0, SpringAnimation.EFFECTS_FAST);
     private final SpringAnimation grid = new SpringAnimation(0, SpringAnimation.EFFECTS_DEFAULT);
     private final Map<String, SpringAnimation> toolbarSelection = new HashMap<>();
+    private final HudContextMenu menu = new HudContextMenu();
     private boolean toolsOpen;
     private long resetDeadline;
     private boolean registered;
@@ -97,6 +99,7 @@ public final class ChatHudEditor {
         if (!isEditableChatScreen(screen)) {
             return;
         }
+        menu.close();
         resetDragState(false);
         toolbarButtons.clear();
         toolsOpen = false;
@@ -117,12 +120,24 @@ public final class ChatHudEditor {
         ScreenMouseEvents.allowMouseClick(screen).register(this::onAllowMouseClick);
         ScreenMouseEvents.allowMouseDrag(screen).register(this::onAllowMouseDrag);
         ScreenMouseEvents.allowMouseRelease(screen).register(this::onAllowMouseRelease);
+        ScreenKeyboardEvents.allowKeyPress(screen).register((scr,event) -> {
+            if (menu.open() && event.key() == InputConstants.KEY_ESCAPE) {
+                menu.close();
+                return false;
+            }
+            return true;
+        });
         ScreenMouseEvents.allowMouseScroll(screen).register((scr, mx, my, dx, dy) -> {
+            if (menu.open()) {
+                menu.scroll(dy);
+                return false;
+            }
             InterfaceModule ui = ModuleManager.getInstance().getInterfaceModule();
             return PanicManager.isPanicked() || VisualStealth.isHudSuppressed() || ui == null
                     || !ui.scrollJournal(toLogicalX(mx), toLogicalY(my), dy);
         });
         ScreenEvents.remove(screen).register(s -> {
+            menu.close();
             resetDragState(true);
             var ui = ModuleManager.getInstance().getInterfaceModule();
             if (ui != null) ui.closeJournal();
@@ -219,7 +234,7 @@ public final class ChatHudEditor {
         }
 
         boolean locked = ui != null && ui.isHudLocked();
-        HudDragManager.Bounds hoveredBounds = draggingHudId != null ? null : drag.findTopmostAt(mx, my);
+        HudDragManager.Bounds hoveredBounds = draggingHudId != null || menu.open() ? null : drag.findTopmostAt(mx, my);
         for (HudDragManager.Bounds b : drag.getRenderedBounds()) {
             if (locked) break;
             boolean isDragged = b.id().equals(draggingHudId);
@@ -257,6 +272,7 @@ public final class ChatHudEditor {
         if (ui != null && ui.isEnabled()) {
             if (draggingHudId == null) renderToolbar(ctx, scheme, ui, mx, my, frameDt);
             ui.drawIslandJournal(ctx, scheme, mx, my, frameDt, frameAlpha);
+            menu.draw(ctx,scheme,mx,my,frameDt);
         }
     }
 
@@ -321,7 +337,7 @@ public final class ChatHudEditor {
                     } else resetDeadline = System.currentTimeMillis()+2500;
                 });
         String hint = locked ? PulseLocalization.ui("Положение элементов закреплено", "Widget positions are locked")
-                : PulseLocalization.ui("Shift • без привязки    ПКМ • сброс элемента", "Shift • free move    RMB • reset widget");
+                : PulseLocalization.ui("Shift • без привязки    ПКМ • настройки и добавление", "Shift • free move    RMB • settings and widgets");
         ctx.drawCenteredText(ctx.truncateText(hint,w-10,8,false), x+w/2, top+61, 8,
                 ColorUtil.scaleAlpha(s.onSurfaceVariant(),a),false);
     }
@@ -348,21 +364,40 @@ public final class ChatHudEditor {
     }
 
     private boolean onAllowMouseClick(Screen screen, MouseButtonEvent event) {
-        if (PanicManager.isPanicked() || VisualStealth.isHudSuppressed() || event.y() >= screen.height - 16.0) return true;
+        if (PanicManager.isPanicked() || VisualStealth.isHudSuppressed()) return true;
         float mx = toLogicalX(event.x());
         float my = toLogicalY(event.y());
         InterfaceModule hud = ModuleManager.getInstance().getInterfaceModule();
-        if (hud != null && hud.clickIsland(mx, my, event.button())) return false;
-        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
-            if (hud == null || hud.isHudLocked() || !hud.isEnabled()) return true;
+        boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
+        boolean hotbar = right && hud != null && hud.usesCustomHotbar() && event.y() >= screen.height-22
+                && Math.abs(event.x()-screen.width/2.0) <= 91;
+        if (!hotbar && event.y() >= screen.height-16) {
+            menu.close();
+            return true;
+        }
+        if (menu.open()) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                menu.click(mx,my);
+                playUiClick();
+                return false;
+            }
+            if (menu.contains(mx,my)) { menu.close(); return false; }
+            menu.close();
+        }
+        if (right && hud != null && hud.isEnabled()) {
             for (var control : toolbarButtons) if (control.contains(mx,my)) return false;
-            var manager = HudDragManager.getInstance();
-            var widget = manager.findTopmostAt(mx,my);
-            if (widget == null) return true;
-            manager.restoreDefault(widget.id());
+            var widget = HudDragManager.getInstance().findTopmostAt(mx,my);
+            String id = widget == null ? "" : widget.id();
+            if (hud.isIslandAt(mx,my)) id = "island";
+            else if (widget == null && hotbar) id = "hotbar";
+            resetDragState(true);
+            toolsOpen = false;
+            hud.closeJournal();
+            menu.show(hud,id,mx,my);
             playUiClick();
             return false;
         }
+        if (hud != null && hud.clickIsland(mx, my, event.button())) return false;
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
 
         for (int i = toolbarButtons.size() - 1; i >= 0; i--) {
@@ -450,7 +485,8 @@ public final class ChatHudEditor {
 
     private boolean onAllowMouseRelease(Screen screen, MouseButtonEvent event) {
         if (PanicManager.isPanicked()) {
-            resetDragState(false);
+            menu.close();
+        resetDragState(false);
             return true;
         }
         if (draggingHudId != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -471,6 +507,7 @@ public final class ChatHudEditor {
     }
 
     public void resetOnPanic() {
+        menu.close();
         resetDragState(false);
         toolbarButtons.clear();
         widgetHoverAnims.clear();

@@ -483,7 +483,7 @@ public final class BindManager {
 
     private void dispatchNonHoldPress(Bind.InputType type, int code, int activeModifiers) {
         boolean chordMatched = hasMatchingChord(type, code, activeModifiers);
-        for (Module module : ModuleManager.getInstance().getModules()) {
+        for (Module module : ModuleManager.getInstance().getComponents()) {
             Bind bind = module.getBind();
             if (bind.mode() == BindMode.TOGGLE && bind.matchesPress(type, code, activeModifiers, chordMatched)) {
                 module.toggle();
@@ -508,7 +508,7 @@ public final class BindManager {
 
     private void dispatch(Bind.InputType type, int code, int action, int activeModifiers) {
         boolean chordMatched = action == InputConstants.PRESS && hasMatchingChord(type, code, activeModifiers);
-        for (Module module : ModuleManager.getInstance().getModules()) {
+        for (Module module : ModuleManager.getInstance().getComponents()) {
             Bind bind = module.getBind();
             if (action == InputConstants.PRESS && bind.matchesPress(type, code, activeModifiers, chordMatched)) {
                 if (bind.mode() == BindMode.TOGGLE) {

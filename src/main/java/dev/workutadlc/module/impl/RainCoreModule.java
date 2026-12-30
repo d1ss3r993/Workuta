@@ -42,6 +42,13 @@ public final class RainCoreModule extends Module {
 
     @Override protected void onDisable() { previous=null; grid=new Surface[0]; }
 
+    void invalidateSurface(ClientLevel level, BlockPos pos) {
+        if (previous != null && previous.get() == level && Math.abs(pos.getX()-originX) <= range
+                && Math.abs(pos.getZ()-originZ) <= range) refresh = 0;
+    }
+
+    int localRadius() { return radius.getInt(); }
+
     private void sample(WorldRender3D.Context ctx,int r,int tint) {
         ClientLevel world=ctx.level();
         int ox=(int)Math.floor(ctx.camX()), oz=(int)Math.floor(ctx.camZ());

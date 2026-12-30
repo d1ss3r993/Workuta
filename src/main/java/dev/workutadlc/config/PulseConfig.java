@@ -260,7 +260,7 @@ public final class PulseConfig {
         }
 
         JsonObject modulesObj = new JsonObject();
-        for (Module module : ModuleManager.getInstance().getModules()) {
+        for (Module module : ModuleManager.getInstance().getComponents()) {
             JsonObject mObj = new JsonObject();
             // A gesture is a one-shot action. Restoring it would force the camera on login.
             boolean persistEnabled = !(module instanceof dev.workutadlc.module.impl.EmotesModule)
@@ -542,7 +542,7 @@ public final class PulseConfig {
 
         if (root.has("modules") && root.get("modules").isJsonObject()) {
             JsonObject modulesObj = root.getAsJsonObject("modules");
-            for (Module module : ModuleManager.getInstance().getModules()) {
+            for (Module module : ModuleManager.getInstance().getComponents()) {
                 JsonElement elem = modulesObj.get(module.getId());
                 if (elem == null || !elem.isJsonObject()) {
                     if (!applyClickGuiKey) {
@@ -662,7 +662,10 @@ public final class PulseConfig {
                         }
                     }
                 }
-                    if (mObj.has("enabled")) {
+                    if (module == ModuleManager.getInstance().getInterfaceModule()) {
+                        module.setBindQuiet(Bind.NONE);
+                        module.setEnabledQuiet(true);
+                    } else if (mObj.has("enabled")) {
                         boolean persisted = !(module instanceof dev.workutadlc.module.impl.EmotesModule)
                                 && mObj.get("enabled").getAsBoolean();
                         if (applyClickGuiKey && module.getBind() != null && module.getBind().mode() == BindMode.HOLD) {

@@ -62,9 +62,13 @@ final class IslandJournal {
         return open && mx >= x && mx < x + width && my >= y && my < y + height;
     }
 
+    boolean onIsland(float mx, float my) {
+        return islandW > 0 && mx >= islandX && mx <= islandX + islandW && my >= islandY && my <= islandY + islandH;
+    }
+
     boolean click(float mx, float my, int button, IslandEvents events) {
         if (islandW <= 0) return false;
-        if (mx >= islandX && mx <= islandX + islandW && my >= islandY && my <= islandY + islandH) {
+        if (onIsland(mx, my)) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 open = !open;
                 if (open) {

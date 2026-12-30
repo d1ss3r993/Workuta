@@ -149,6 +149,16 @@ public final class AmbienceModule extends Module {
     final NumberSetting wet = pct("Мокрая земля", "Сила отражений после дождя",60,"Гроза");
     private final BooleanSetting noFog = addSetting(new BooleanSetting("Убрать туман","Убрать дымку вдали, кроме тумана в воде и лаве",false));
     private final SeasonalGround season=new SeasonalGround();
+
+    public void invalidateSurface(ClientLevel level, BlockPos pos) {
+        season.invalidate(level,pos);
+        var rainCore = ModuleManager.getInstance().getRainCore();
+        if (rainCore != null) rainCore.invalidateSurface(level, pos);
+    }
+
+    public void forgetSurface(ClientLevel level, net.minecraft.world.level.ChunkPos chunk) {
+        season.forget(level,chunk);
+    }
     // Own only particles created by this module. Never clear vanilla or other mods' effects.
     private final List<Particle> seasonalParticles = new ArrayList<>();
     private WeakReference<ClientLevel> particleLevel = new WeakReference<>(null);
@@ -492,9 +502,9 @@ public final class AmbienceModule extends Module {
         if (quality == ParticleStatus.DECREASED) rate *= .5f;
         int count = (int) (rate + rng.nextFloat());
         for (int i = 0; i < count && seasonalParticles.size() < 384; i++) {
-            double x = mc.player.getX() + rng.nextDouble(-9, 9);
-            double z = mc.player.getZ() + rng.nextDouble(-9, 9);
-            double y = mc.player.getY() + rng.nextDouble(.15, 2);
+            double x = eye.x + rng.nextDouble(-9, 9);
+            double z = eye.z + rng.nextDouble(-9, 9);
+            double y = eye.y + rng.nextDouble(-1.45, .4);
             // Keep the sparks away from the first-person hand and watch.
             double dist = eye.distanceToSqr(x, y, z);
             if (dist < 2.25 || dist > 1024) continue;
